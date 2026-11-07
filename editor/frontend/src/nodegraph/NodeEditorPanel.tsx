@@ -260,14 +260,21 @@ function NodeEditor() {
     [graph, apply],
   );
 
-  // Delete / Backspace で消す (ノードを消すと、つながっている参照も消える)
+  // Delete / Backspace で消すのは線だけ。ノードを選んでいれば、そのノードにつながる線を消す (ノードと〇は残る)。
+  // ノードを消すのは右クリックのメニューの「ノードを削除」
+  const onBeforeDelete = useCallback(async ({ edges: de }: { nodes: Node[]; edges: Edge[] }) => ({ nodes: [], edges: de }), []);
   const onDelete = useCallback(
-    ({ nodes: dn, edges: de }: { nodes: Node[]; edges: Edge[] }) => {
+    ({ edges: de }: { nodes: Node[]; edges: Edge[] }) => {
+      if (!graph || de.length === 0) return;
+      void apply(removeEdges(graph.graph, de.map((e) => e.id)), `線を削除 (${de.length})`);
+    },
+    [graph, apply],
+  );
+  const deleteNode = useCallback(
+    (nodeId: string) => {
       if (!graph) return;
-      if (dn.length > 0) {
-        void apply(removeNodes(graph.graph, dn.map((n) => n.id)), `削除: ${dn.map((n) => n.id.replace(/^\w+:/, '')).join(', ')}`);
-        studioStore.select(null);
-      } else if (de.length > 0) void apply(removeEdges(graph.graph, de.map((e) => e.id)), `線を削除 (${de.length})`);
+      void apply(removeNodes(graph.graph, [nodeId]), `削除: ${nodeId.replace(/^\w+:/, '')}`);
+      studioStore.select(null);
     },
     [graph, apply],
   );
@@ -431,6 +438,7 @@ function NodeEditor() {
           onConnect={onConnect}
           onConnectEnd={onConnectEnd}
           isValidConnection={isValidConnection}
+          onBeforeDelete={onBeforeDelete}
           onDelete={onDelete}
           onNodeClick={onNodeClick}
           onPaneClick={() => {
@@ -546,6 +554,16 @@ function NodeEditor() {
                 ビューポートを最終出力に戻す
               </button>
             )}
+            <button
+              className="rf-menu-delete"
+              title="ノードを消す (Delete キーで消えるのは線だけです)"
+              onClick={() => {
+                setNodeMenu(null);
+                deleteNode(nodeMenu.nodeId);
+              }}
+            >
+              ノードを削除
+            </button>
           </FloatingMenu>
         )}
       </div>

@@ -899,6 +899,11 @@ input.viewer-range {
   margin-top: 4px;
   border-top: 1px solid var(--border);
 }
+.rf-menu .rf-menu-delete {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  color: var(--error, #f87171);
+}
 .chip {
   display: inline-flex;
   align-items: center;

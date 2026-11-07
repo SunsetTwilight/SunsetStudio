@@ -665,6 +665,7 @@ MyWork/
 | いつ合わせるか | `graph.set` のたび (定義名を入れる前)、`graph.syncPorts` (シェーダーの再読み込み、パイプラインの変更、プロジェクトを開いたとき。変えたら「シェーダーに合わせて入力 / 出力を足す」として履歴に入る)。元に戻すときは合わせない |
 | 足すだけ | 宣言が消えた入力 / 出力は残し、`graph.portTypes` / `pass.linkage` の `missing` で ⚠ (ノードの行とツールチップ)。インスペクターの × は、シェーダーにある入力 / 出力では押せない (消してもすぐ戻るため) |
 | 線 / リソースを消す | 入力 / 出力は残して未接続にする (`removeEdges` / `removeNodes`)。つなぎ直すと、未接続のときの `format` は外してリソースのフォーマットにする |
+| Delete キー | 消すのは線だけ (`onBeforeDelete` でノードを外す)。ノードを選んで押すと、そのノードにつながる線を消す (ノードと〇は残る)。ノードを消すのは右クリックのメニューの「ノードを削除」 |
 | 未接続にできないもの (エンジン v0.4.4) | 入力の CopySrc / DSVRead / IndirectArgs / ResolveSrc、出力の CopyDst / ResolveDst が未接続なら、グラフのエラーにせず、警告を出してそのパスだけ飛ばす (`SkippedPass::Reason::Unconnected`、UI では「未接続の入力 / 出力がある」) |
 | テスト | エンジン: `test_rendergraph.cpp` (未接続の DSVRead / Copy のパスを飛ばす)。UI: `model.test.ts` (線を消しても残す、つなぎ直すと format を外す)。手元では CDP で deferred のテンプレートを開き、エラーなし、Lighting の線を消しても〇が 5 つのまま、Copy のパスに src / dst ができて飛ばされる、gbuffer.ps.hlsl に `SV_Target3` を足すと出力が増え、消すと ⚠ で残ることを確かめた |
 
