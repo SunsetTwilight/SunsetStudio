@@ -2,6 +2,7 @@
 //  パスの入力 / 出力の型 (シェーダーの変数の型) とフォーマット (graph.portTypes)
 //
 //    loadPortTypes()  すべてのパスの分を読んでストアに入れる (グラフ、シェーダー、パイプラインが変わったとき)
+//    syncPorts()      パスの入力 / 出力 (ノードの〇) をシェーダーの宣言に合わせて足す (graph.syncPorts)
 //    shortType()      ノードに出す短い型 ("Texture2D<float>" → "float"、"Texture2D" → "float4")
 //    shortFormat()    ノードに出す短いフォーマット ("R16G16B16A16_Float" → "RGBA16F")
 // ============================================================
@@ -13,6 +14,15 @@ export async function loadPortTypes(): Promise<void> {
     studioStore.setPortTypes(await call('graph.portTypes'));
   } catch {
     studioStore.setPortTypes(null);
+  }
+}
+
+// シェーダー / パイプラインが変わったときと、プロジェクトを開いたときに呼ぶ。変わればグラフの更新の通知が届く
+export async function syncPorts(): Promise<void> {
+  try {
+    await call('graph.syncPorts');
+  } catch {
+    // コンパイルできないなどは、グラフのパネルの診断に出る
   }
 }
 

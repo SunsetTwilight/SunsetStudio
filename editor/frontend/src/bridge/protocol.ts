@@ -118,7 +118,7 @@ export interface PipelineInfo {
 }
 
 // ---- レンダーグラフ (ビューポート) ----
-export type SkipReason = 'disabled' | 'condition' | 'culled';
+export type SkipReason = 'disabled' | 'condition' | 'culled' | 'unconnected';
 
 export interface GraphDiagnostic {
   level: 'error' | 'warning';
@@ -326,6 +326,7 @@ export interface PortTypeInfo {
   type?: string; // "Texture2D<float>" / "float4" / "uint" …
   format?: string; // つないだリソース (未接続の出力はエンジンが作るテクスチャ) のフォーマット
   mismatch?: string; // 型が合わないときの理由
+  missing?: string; // シェーダーに宣言がない (宣言を消した)。ノードの〇は残し ⚠ を出す
 }
 export interface PortTypes {
   revision: number;
@@ -445,6 +446,7 @@ export interface Methods {
   };
   'pass.linkage': { params: { pass: string }; result: PassLinkage };
   'graph.portTypes': { params: Record<string, never>; result: PortTypes };
+  'graph.syncPorts': { params: Record<string, never>; result: { changed: boolean } };
   'pass.declare': { params: { pass: string; kind: 'input' | 'output'; index: number }; result: { file: string; name: string; line: number } };
   'graph.get': { params: Record<string, never>; result: GraphInfo };
   'graph.set': { params: { graph: JsonObject; label?: string }; result: GraphInfo };

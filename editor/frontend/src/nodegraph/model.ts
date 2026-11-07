@@ -9,7 +9,9 @@
 //    r:<パス>:<番号>  リソース → パスの入力 (読む)
 //  ノードの位置はグラフの JSON の editor.nodes に { "pass:GBuffer": [x, y] } の形で持つ (エンジンは保つだけ)。
 //  入力 / 出力は定義名 (name) を持ち、リソース (res) は省略できる (未接続)。未接続の入力 (SRV / UAV) は 0 を読み、
-//  未接続の出力はエンジンがパス専用のテクスチャ "<パス>.<定義名>" を作って書く。線を消すと未接続にする
+//  未接続の出力はエンジンがパス専用のテクスチャ "<パス>.<定義名>" を作って書く。
+//  入力 / 出力 (〇) はシェーダーで決まる (エディターの graph.set / graph.syncPorts がシェーダーの宣言から足す)。
+//  線やリソースを消しても〇は残し、未接続にする (Copy のコピー元 / 先など未接続にできないものは、エンジンがそのパスを飛ばす)
 //
 //  編集の関数はすべて、グラフの JSON を受け取って新しい JSON を返す (元は変えない)。
 //  送るのは state/graph.ts の applyGraph (graph.set) なので、元に戻す / やり直すもそのまま効く。
@@ -316,6 +318,19 @@ function nextOutputAs(pass: JsonObject, format: string): string {
   return 'RTV0';
 }
 
+// 入力 / 出力にリソースをつなぐ。format (未接続のときに作るテクスチャのフォーマット) は外し、リソースのフォーマットにする
+function connected(ref: JsonObject, res: string): JsonObject {
+  const { format: _format, ...rest } = ref;
+  void _format;
+  return { ...rest, res };
+}
+
+function disconnected(ref: JsonValue): JsonObject {
+  const { res: _res, ...rest } = asObject(ref);
+  void _res;
+  return rest;
+}
+
 export type ConnectResult = { graph: JsonObject; label: string } | { error: string };
 
 // source (ノードとハンドル) → target をつなぐ。リソース → パスの入力、パスの出力 → リソースだけ
@@ -332,7 +347,7 @@ export function connect(graph: JsonObject, source: string, sourceHandle: string,
       const inputs = asArray(p.inputs).map(asObject);
       if (targetHandle.startsWith('in:') && targetHandle !== 'in:new') {
         const i = Number(targetHandle.slice(3));
-        return { ...p, inputs: inputs.map((r, k) => (k === i ? { ...r, res } : r)) };
+        return { ...p, inputs: inputs.map((r, k) => (k === i ? connected(r, res) : r)) };
       }
       const as = p.type === 'Copy' ? 'CopySrc' : 'SRV';
       const ref: JsonObject = { res, as };
@@ -350,7 +365,7 @@ export function connect(graph: JsonObject, source: string, sourceHandle: string,
     const outputs = asArray(p.outputs).map(asObject);
     if (sourceHandle.startsWith('out:') && sourceHandle !== 'out:new') {
       const i = Number(sourceHandle.slice(4));
-      return { ...p, outputs: outputs.map((r, k) => (k === i ? { ...r, res } : r)) };
+      return { ...p, outputs: outputs.map((r, k) => (k === i ? connected(r, res) : r)) };
     }
     const as = nextOutputAs(p, formatOf(graph, res));
     const ref: JsonObject = { res, as };
@@ -361,7 +376,7 @@ export function connect(graph: JsonObject, source: string, sourceHandle: string,
   return { graph: setPasses(graph, next), label: `${pass} → ${res} (出力)` };
 }
 
-// 線を消す。未接続にできる入力 / 出力 (canDisconnect) は定義名を残して未接続に、ほかは入力 / 出力ごと外す
+// 線を消す。入力 / 出力 (ノードの〇) は残して未接続にする
 export function removeEdges(graph: JsonObject, edgeIds: string[]): JsonObject {
   const drop = new Map<string, { inputs: Set<number>; outputs: Set<number> }>();
   for (const id of edgeIds) {
@@ -376,25 +391,17 @@ export function removeEdges(graph: JsonObject, edgeIds: string[]): JsonObject {
     passesOf(graph).map((p) => {
       const d = drop.get(String(p.name));
       if (!d) return p;
-      const cut = (refs: JsonValue[], hit: Set<number>, output: boolean) =>
-        refs.flatMap((v, i) => {
-          if (!hit.has(i)) return [v];
-          const r = asObject(v);
-          if (!canDisconnect(String(r.as ?? ''), output)) return [];
-          const { res: _res, ...rest } = r;
-          void _res;
-          return [rest];
-        });
+      const cut = (refs: JsonValue[], hit: Set<number>) => refs.map((v, i) => (hit.has(i) ? disconnected(v) : v));
       return {
         ...p,
-        inputs: cut(asArray(p.inputs), d.inputs, false),
-        outputs: cut(asArray(p.outputs), d.outputs, true),
+        inputs: cut(asArray(p.inputs), d.inputs),
+        outputs: cut(asArray(p.outputs), d.outputs),
       };
     }),
   );
 }
 
-// ノードを消す。パスは after の参照も、リソースは参照している入力 / 出力も消す
+// ノードを消す。パスは after の参照も消す。リソースを読み書きしていた入力 / 出力は、〇を残して未接続にする
 export function removeNodes(graph: JsonObject, nodeIds: string[]): JsonObject {
   const passes = new Set<string>();
   const resources = new Set<string>();
@@ -403,13 +410,13 @@ export function removeNodes(graph: JsonObject, nodeIds: string[]): JsonObject {
     if (n?.kind === 'pass') passes.add(n.name);
     if (n?.kind === 'resource') resources.add(n.name);
   }
-  const keepRef = (v: JsonValue) => !resources.has(String(asObject(v).res ?? ''));
+  const cutRef = (v: JsonValue) => (resources.has(String(asObject(v).res ?? '')) ? disconnected(v) : v);
   const nextPasses = passesOf(graph)
     .filter((p) => !passes.has(String(p.name)))
     .map((p) => ({
       ...p,
-      inputs: asArray(p.inputs).filter(keepRef),
-      outputs: asArray(p.outputs).filter(keepRef),
+      inputs: asArray(p.inputs).map(cutRef),
+      outputs: asArray(p.outputs).map(cutRef),
       ...(p.after ? { after: asArray(p.after).filter((a) => !passes.has(String(a))) } : {}),
     }));
   const res = { ...asObject(graph.resources) };

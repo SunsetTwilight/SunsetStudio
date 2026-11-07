@@ -28,7 +28,7 @@ import { LibraryPanel } from './panels/LibraryPanel';
 import { loadLibrary } from './state/library';
 import { loadScene } from './state/scene';
 import { loadPipelineShaders, loadShaderErrors } from './state/assets';
-import { loadPortTypes } from './state/portTypes';
+import { loadPortTypes, syncPorts } from './state/portTypes';
 import { ViewerPanel } from './panels/ViewerPanel';
 import { TitleBar } from './panels/TitleBar';
 import { UnsavedDialog } from './panels/UnsavedDialog';
@@ -164,12 +164,21 @@ export function App() {
     if (!isConnected() || !project?.open || graphRevision < 0) return;
     void loadPortTypes();
   }, [graphRevision, project?.open]);
+  // プロジェクトを開いたら、入力 / 出力をシェーダーに合わせる (足りなければ足す。履歴に入る)
+  const projectPath = project?.open ? (project.file ?? '') : '';
+  useEffect(() => {
+    if (isConnected() && projectPath) void syncPorts();
+  }, [projectPath]);
   useEffect(() => {
     if (!isConnected()) return;
     const reload = () => {
       if (studioStore.get().project?.open) void loadPortTypes();
     };
-    const offs = [on('shader.reloaded', reload), on('shader.status', reload), on('pipeline.changed', reload)];
+    // ノードの入力 / 出力はシェーダーで決まる: シェーダー / パイプラインが変わったら、足りない〇を足す
+    const sync = () => {
+      if (studioStore.get().project?.open) void syncPorts().then(loadPortTypes);
+    };
+    const offs = [on('shader.reloaded', sync), on('shader.status', reload), on('pipeline.changed', sync)];
     return () => offs.forEach((off) => off());
   }, []);
 

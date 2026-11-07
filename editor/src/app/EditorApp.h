@@ -79,6 +79,8 @@ struct EditorOptions
 
 // 定義名のない入力 / 出力に既定の名前を入れる (シェーダーの変数名など。EditorLinkage.cpp)
 void fillPortNames(ViewportRenderer& scene, gfx::rg::GraphDesc& graph);
+// パスの入力 / 出力 (ノードの〇) を、シェーダーの宣言に合わせて足す。消えた宣言のものは残す (⚠)。変えたら true (EditorLinkage.cpp)
+bool syncPortsWithShaders(ViewportRenderer& scene, gfx::rg::GraphDesc& graph);
 
 class EditorApp
 {

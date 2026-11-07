@@ -10,6 +10,12 @@
 //                          "noSlot" (bind がテーブルの外) / "none" (シェーダーの変数を使わない使い方)
 //    pass.declare  { pass, kind: "input" | "output", index } → シェーダーのファイルに宣言を書き足す (ホットリロードで反映)
 //                  入力 (SRV) は `Texture2D <名前> : register(tN);`、出力の RTV は SV_Target のメンバー、UAV は RWTexture2D
+//    graph.syncPorts {} → { changed }。入力 / 出力をシェーダーに合わせて足す (変えたら履歴に入れる)。シェーダーの再読み込みのあとに呼ぶ
+//  ノードの入力 / 出力 (〇) はシェーダーで決まる (syncPortsWithShaders。graph.set でも行う):
+//    ・入力: グラフのテーブルが指す t レジスタの宣言 → SRV。出力: u レジスタ → UAV、PS の SV_Target<n> → RTV<n>、深度を使うパイプライン → DSV
+//    ・グラフのテーブル: 描画ノード (drawList) はグラフがつないでいるテーブルだけ (ほかは物体ごとのリソース)、ほかのパスはすべてのテーブル
+//    ・Copy のパスは、コピー元 (CopySrc) と先 (CopyDst) を 1 つずつ
+//    ・足すだけ。シェーダーから消えた宣言の入力 / 出力は残し、graph.portTypes の missing で ⚠ を出す
 //  シェーダーの宣言は、ファイル (と 1 段の #include) の文字と、リフレクションの両方から集める (services/PassLinkage.h)。
 // ============================================================
 #include "EditorApp.h"
@@ -17,6 +23,7 @@
 #include "services/PassLinkage.h"
 
 #include "gfx/rendergraph/GraphAsset.h"
+#include "gfx/rendergraph/GraphJson.h"
 #include "gfx/schema/GfxSchema.h"
 
 #include <algorithm>
@@ -225,6 +232,25 @@ Json portTypeJson(ViewportRenderer& scene, const PassInfo& info, const gfx::rg::
 		if (const auto slot = tableSlotRegister(info.asset->layout, static_cast<uint32_t>(r.bind.param), r.bind.offset))
 			if (const ShaderDecl* d = findDecl(info, slot->cls, slot->reg, slot->space)) type = d->type;
 	}
+	// シェーダーにない (宣言を消した): RTV の SV_Target、bind の届く先の変数
+	std::string missing;
+	if (info.asset && !info.stages.empty())
+	{
+		if (output && r.as == gfx::rg::Access::RTV)
+		{
+			if (std::none_of(info.targets.begin(), info.targets.end(), [&](const TargetDecl& t) { return t.index == r.rtvIndex; }))
+				missing = "シェーダーに SV_Target" + std::to_string(r.rtvIndex) + " がありません";
+		}
+		else if (r.bind.valid())
+		{
+			const auto slot = tableSlotRegister(info.asset->layout, static_cast<uint32_t>(r.bind.param), r.bind.offset);
+			if (!slot)
+				missing = "bind がパイプラインのテーブルの外です";
+			else if (!findDecl(info, slot->cls, slot->reg, slot->space))
+				missing = "シェーダーに " + regName(slot->cls, slot->reg, slot->space) + " の宣言がありません";
+		}
+	}
+	if (!missing.empty()) x["missing"] = missing;
 	const std::string format = refFormat(scene, *info.pass, r, index, output);
 	if (!type.empty())   x["type"]   = type;
 	if (!format.empty()) x["format"] = format;
@@ -401,6 +427,128 @@ void fillPortNames(ViewportRenderer& scene, gfx::rg::GraphDesc& graph)
 	}
 }
 
+namespace
+{
+// 名前を refs の中で重ならないようにする
+std::string uniquePortName(const std::vector<gfx::rg::PassResourceRef>& refs, const std::string& base)
+{
+	auto taken = [&](const std::string& n) { return std::any_of(refs.begin(), refs.end(), [&](const auto& r) { return r.name == n; }); };
+	std::string name = base;
+	for (int k = 2; taken(name); ++k)
+		name = base + std::to_string(k);
+	return name;
+}
+
+bool syncPass(ViewportRenderer& scene, gfx::rg::PassDesc& pass)
+{
+	using namespace gfx::rg;
+	bool changed = false;
+	auto add = [&](std::vector<PassResourceRef>& refs, PassResourceRef r) {
+		r.name = uniquePortName(refs, r.name);
+		refs.push_back(std::move(r));
+		changed = true;
+	};
+	auto has = [](const std::vector<PassResourceRef>& refs, auto pred) { return std::any_of(refs.begin(), refs.end(), pred); };
+
+	if (pass.type == PassType::Copy)
+	{
+		if (!has(pass.inputs, [](const auto& r) { return r.as == Access::CopySrc || r.as == Access::ResolveSrc; }))
+		{
+			PassResourceRef r;
+			r.name = "src";
+			r.as   = Access::CopySrc;
+			add(pass.inputs, r);
+		}
+		if (!has(pass.outputs, [](const auto& r) { return r.as == Access::CopyDst || r.as == Access::ResolveDst; }))
+		{
+			PassResourceRef r;
+			r.name = "dst";
+			r.as   = Access::CopyDst;
+			add(pass.outputs, r);
+		}
+		return changed;
+	}
+
+	const PassInfo info = collectFor(scene, pass, false);
+	if (!info.asset)
+		return false;
+	const GfxBindingLayoutDesc& l = info.asset->layout;
+
+	// グラフのテーブル: 描画ノードはグラフがつないでいるものだけ (ほかは物体ごとのリソース)
+	const bool drawList = pass.content.kind == ContentKind::DrawList;
+	std::vector<uint32_t> tables;
+	for (uint32_t prm = 0; prm < l.numParameters; ++prm)
+		if (l.parameters[prm].parameterType == GfxRootParameterType::DescriptorTable && (!drawList || info.graphBound.count(prm)))
+			tables.push_back(prm);
+
+	// 今の入力 / 出力が指しているレジスタ
+	auto key = [](char cls, uint32_t reg, uint32_t space) { return std::string(1, cls) + std::to_string(reg) + "/" + std::to_string(space); };
+	std::set<std::string> covered;
+	for (const auto* refs : { &pass.inputs, &pass.outputs })
+		for (const auto& r : *refs)
+			if (r.bind.valid())
+				if (const auto slot = tableSlotRegister(l, static_cast<uint32_t>(r.bind.param), r.bind.offset))
+					covered.insert(key(slot->cls, slot->reg, slot->space));
+
+	// t レジスタ → 入力の SRV、u レジスタ → 出力の UAV (宣言の順)
+	for (const ShaderDecl& d : info.decls)
+	{
+		if (d.cls != 't' && d.cls != 'u')
+			continue;
+		if (covered.count(key(d.cls, d.reg, d.space)))
+			continue;
+		const auto pos = tablePosOfRegister(l, tables, d.cls, d.reg, d.space);
+		if (!pos)
+			continue;   // グラフのテーブルの外 (物体ごとのリソース、またはパイプラインに場所がない)
+		covered.insert(key(d.cls, d.reg, d.space));
+		PassResourceRef r;
+		r.name = d.name;
+		r.as   = d.cls == 'u' ? Access::UAV : Access::SRV;
+		r.bind = { static_cast<int32_t>(pos->param), pos->offset };
+		add(d.cls == 'u' ? pass.outputs : pass.inputs, r);
+	}
+	if (info.asset->compute)
+		return changed;
+
+	// SV_Target<n> → 出力の RTV<n>。フォーマットはパイプラインの RTV のフォーマット (未接続のときのテクスチャ)
+	const GfxGraphicsPipelineDesc& st = info.asset->state;
+	for (const TargetDecl& t : info.targets)
+	{
+		if (has(pass.outputs, [&](const auto& r) { return r.as == Access::RTV && r.rtvIndex == t.index; }))
+			continue;
+		PassResourceRef r;
+		r.name     = t.name.empty() ? "target" + std::to_string(t.index) : t.name;
+		r.as       = Access::RTV;
+		r.rtvIndex = t.index;
+		r.load     = LoadOp::Clear;
+		if (t.index < GFX_MAX_RENDER_TARGETS)
+			r.viewFormat = st.rtvFormats[t.index];
+		add(pass.outputs, r);
+	}
+	// 深度を使うパイプライン → 出力の DSV (読むだけの DSVRead があればそれでよい)
+	if ((st.depthStencilState.depthEnable || st.depthStencilState.stencilEnable) &&
+	    !has(pass.outputs, [](const auto& r) { return r.as == Access::DSV; }) &&
+	    !has(pass.inputs, [](const auto& r) { return r.as == Access::DSVRead; }))
+	{
+		PassResourceRef r;
+		r.name       = "depth";
+		r.as         = Access::DSV;
+		r.load       = LoadOp::Clear;
+		r.viewFormat = st.dsvFormat;
+		add(pass.outputs, r);
+	}
+	return changed;
+}
+} // namespace
+
+bool syncPortsWithShaders(ViewportRenderer& scene, gfx::rg::GraphDesc& graph)
+{
+	bool changed = false;
+	for (auto& pass : graph.passes)
+		changed |= syncPass(scene, pass);
+	return changed;
+}
+
 void EditorApp::registerLinkageMethods()
 {
 	Bridge& b = m_host.bridge();
@@ -420,6 +568,26 @@ void EditorApp::registerLinkageMethods()
 				passes[pass.name] = { { "inputs", std::move(inputs) }, { "outputs", std::move(outputs) } };
 			}
 			r.ok({ { "revision", scene->graph().revision() }, { "passes", std::move(passes) } });
+		});
+	});
+
+	// 入力 / 出力をシェーダーに合わせる (シェーダーやパイプラインを変えたあと、プロジェクトを開いたとき)。変えたら履歴に入れる
+	b.registerMethod("graph.syncPorts", [this](const Json&, Bridge::Reply r) {
+		m_render.postScene([this, r](GraphicsEngine&, ViewportRenderer* scene) {
+			if (!scene)
+				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+			gfx::rg::GraphDesc desc = scene->graph().desc();
+			if (!syncPortsWithShaders(*scene, desc))
+				return r.ok({ { "changed", false } });
+			fillPortNames(*scene, desc);
+			Json before = Json::parse(gfx::rg::graphToString(scene->graph().desc()));
+			const bool ok = scene->graph().set(std::move(desc), scene->compileOptions());
+			scene->graph().clearStatus();
+			if (!ok)
+				return r.error(BridgeError::InvalidParams, "シェーダーに合わせた入力 / 出力では、グラフをコンパイルできません");
+			m_render.notifyGraph();
+			recordEdit({ "シェーダーに合わせて入力 / 出力を足す", "graph", "", std::move(before), Json::parse(gfx::rg::graphToString(scene->graph().desc())) });
+			r.ok({ { "changed", true } });
 		});
 	});
 

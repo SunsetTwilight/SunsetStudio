@@ -2,7 +2,8 @@
 //  ノードエディターのノード (React Flow のカスタムノード)
 //
 //    PassNode      パス。左に入力 (in:<番号>)、右に出力 (out:<番号>)、最後の行に新しい入力 / 出力 (+)。
-//                  行には定義名を出す (未接続は薄く。つないだリソースは線とツールチップで分かる)
+//                  行には定義名を出す (未接続は薄く。つないだリソースは線とツールチップで分かる)。
+//                  入力 / 出力はシェーダーの宣言で決まり、線を消しても〇は残る。シェーダーにないものは ⚠
 //    ResourceNode  リソース。左 (in) に書くパス、右 (out) から読むパス
 //  実行の情報 (GPU 時間、実行しない理由、コンパイルの診断) は data の runtime に入れて渡す。
 // ============================================================
@@ -24,12 +25,13 @@ export interface NodeRuntime {
 
 // 行に出す型 (シェーダーの型 · フォーマット)。型が合わなければ ⚠
 function TypeTag({ t }: { t?: PortTypeInfo }) {
-  if (!t || (!t.type && !t.format)) return null;
+  if (!t || (!t.type && !t.format && !t.missing)) return null;
   const text = [shortType(t.type), shortFormat(t.format)].filter(Boolean).join('·');
-  const title = [t.type ? `型 ${t.type}` : '', t.format ? `フォーマット ${t.format}` : '', t.mismatch ?? ''].filter(Boolean).join('\n');
+  const warn = t.missing ?? t.mismatch;
+  const title = [t.type ? `型 ${t.type}` : '', t.format ? `フォーマット ${t.format}` : '', t.missing ?? '', t.mismatch ?? ''].filter(Boolean).join('\n');
   return (
-    <span className={`rf-type${t.mismatch ? ' mismatch' : ''}`} title={title}>
-      {t.mismatch ? '⚠' : ''}
+    <span className={`rf-type${warn ? ' mismatch' : ''}`} title={title}>
+      {warn ? '⚠' : ''}
       {text}
     </span>
   );

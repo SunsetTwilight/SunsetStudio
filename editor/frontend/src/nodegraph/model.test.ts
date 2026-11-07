@@ -125,7 +125,7 @@ describe('connect', () => {
 });
 
 describe('削除と追加', () => {
-  it('線を消すと未接続にする (定義名と使い方は残す)。未接続にできない使い方は外す', () => {
+  it('線を消すと未接続にする (定義名と使い方、ノードの〇は残す)。Copy のコピー元 / 先も残す', () => {
     const g = removeEdges(graph, ['r:Lighting:1', 'w:GBuffer:0']);
     expect(refs(g, 'Lighting', 'inputs').map((r) => r.res ?? '')).toEqual(['gbAlbedo', '', 'depth']);
     expect(refs(g, 'Lighting', 'inputs')[1]).toMatchObject({ as: 'SRV', bind: { param: 1, offset: 1 } });
@@ -137,7 +137,11 @@ describe('削除と追加', () => {
       passes: [{ name: 'C', type: 'Copy', inputs: [{ res: 'gbAlbedo', as: 'CopySrc' }], outputs: [{ res: 'sceneColor', as: 'CopyDst' }] }],
     };
     const c = removeEdges(copy, ['r:C:0']);
-    expect(refs(c, 'C', 'inputs')).toEqual([]);
+    expect(refs(c, 'C', 'inputs')).toEqual([{ as: 'CopySrc' }]);
+    // つなぎ直すと、未接続のときのフォーマットは外す
+    const f = connect({ ...graph, passes: [{ name: 'P', type: 'Raster', outputs: [{ name: 'o', as: 'RTV0', format: 'R32_Uint' }] }] }, 'pass:P', 'out:0', 'res:gbAlbedo', 'in');
+    if ('error' in f) throw new Error(f.error);
+    expect(refs(f.graph, 'P', 'outputs')[0]).toEqual({ name: 'o', as: 'RTV0', res: 'gbAlbedo' });
   });
 
   it('未接続の入力 / 出力を加え、定義名を変える', () => {
@@ -158,13 +162,14 @@ describe('削除と追加', () => {
     expect(previewTargets(n, 'pass:GBuffer')[0]).toEqual({ resource: 'GBuffer.mask', format: 'R16G16B16A16_Float', role: 'output' });
   });
 
-  it('パスを消すと after と位置からも消す、リソースを消すと参照も消す', () => {
+  it('パスを消すと after と位置からも消す、リソースを消すと参照していた〇は未接続で残す', () => {
     const withPos = withPositions(graph, { 'pass:Lighting': [1, 2], 'res:depth': [3, 4] });
     const g = removeNodes(withPos, ['pass:Lighting', 'res:depth']);
     expect(passesOf(g).map((p) => p.name)).toEqual(['GBuffer', 'Composite']);
     expect(pass(g, 'Composite').after).toEqual([]);
     expect(asObject(g.resources).depth).toBeUndefined();
-    expect(refs(g, 'GBuffer', 'outputs').map((r) => r.res)).toEqual(['gbAlbedo', 'gbNormal']);
+    expect(refs(g, 'GBuffer', 'outputs').map((r) => r.res)).toEqual(['gbAlbedo', 'gbNormal', undefined]);
+    expect(refs(g, 'GBuffer', 'outputs')[2]).toMatchObject({ as: 'DSV' });
     expect(savedPositions(g)).toEqual({});
   });
 

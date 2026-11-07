@@ -76,6 +76,7 @@ const char* skipReasonName(gfx::rg::SkippedPass::Reason r)
 	case gfx::rg::SkippedPass::Reason::Disabled:  return "disabled";
 	case gfx::rg::SkippedPass::Reason::Condition: return "condition";
 	case gfx::rg::SkippedPass::Reason::Culled:    return "culled";
+	case gfx::rg::SkippedPass::Reason::Unconnected: return "unconnected";
 	}
 	return "";
 }
@@ -148,7 +149,10 @@ EditOutcome applyGraphEdit(ViewportRenderer& scene, const std::string& text, boo
 		return o;
 	}
 	if (fillNames)
+	{
+		syncPortsWithShaders(scene, desc);
 		fillPortNames(scene, desc);
+	}
 	gfx::rg::GraphAsset& g = scene.graph();
 	o.before = Json::parse(gfx::rg::graphToString(g.desc()));
 	const bool ok = g.set(std::move(desc), scene.compileOptions());

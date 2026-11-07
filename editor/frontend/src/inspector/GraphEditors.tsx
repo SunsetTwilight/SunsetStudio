@@ -251,7 +251,16 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
                     <NumberBox value={Number(bind.offset ?? 0)} min={0} onCommit={(v) => setRef(i, { ...r, bind: { ...bind, offset: v } }, `${path}.bind.offset = ${v}`)} />
                   </span>
                 )}
-                <button className="ref-remove" title="削除" onClick={() => removeRef(i)}>
+                <button
+                  className="ref-remove"
+                  disabled={portLink?.status === 'ok' || portLink?.status === 'unused'}
+                  title={
+                    portLink?.status === 'ok' || portLink?.status === 'unused'
+                      ? 'シェーダーにある入力 / 出力は消せません (シェーダーから宣言を消すと ⚠ になり、消せるようになります)'
+                      : '削除'
+                  }
+                  onClick={() => removeRef(i)}
+                >
                   ×
                 </button>
               </div>

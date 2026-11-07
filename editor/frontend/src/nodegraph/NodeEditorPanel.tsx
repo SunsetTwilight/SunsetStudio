@@ -60,7 +60,7 @@ import {
 } from './model';
 import { nodeTypes, type NodeRuntime } from './nodes';
 
-const SKIP_LABEL: Record<string, string> = { disabled: '無効', condition: '条件が偽', culled: '結果に届かない' };
+const SKIP_LABEL: Record<string, string> = { disabled: '無効', condition: '条件が偽', culled: '結果に届かない', unconnected: '未接続の入力 / 出力がある' };
 
 type Status = { kind: 'idle' | 'busy' | 'ok' | 'error'; text: string };
 
