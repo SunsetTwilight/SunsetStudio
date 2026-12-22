@@ -9,6 +9,8 @@
 //           ビューポートに表示する (リソースビューアー)、タブに表示する、または別ウィンドウに表示する (preview.open)
 //    シェーダー パスを右クリック → パイプラインを開く、VS / PS / CS を開く (Monaco のタブ)、
 //           新しいシェーダーを作る (パイプラインを複製し、新しいシェーダーに差し替えて、パスにつなぐ)
+//    メッシュ シーンの物体を 1 つずつノードにして、描くパスへ線を出す (meshes.ts)。線をつなぐ / 消す / つなぎ替えると
+//           物体の描画レイヤーが変わる。何もない所で離すと、新しい描画ノードを作ってつなぐ。ヘッダーの「メッシュ」で隠せる
 //    操作   自動配置 (dagre)、全体を表示
 //  編集はすべてグラフ全体の JSON を graph.set で送る (コンパイルできなければエラーで前のまま、元に戻す / やり直すが効く)。
 // ============================================================
@@ -26,10 +28,11 @@ import {
   type IsValidConnection,
   type Node,
   type NodeChange,
+  type EdgeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { isConnected } from '../bridge/client';
-import type { GraphInfo, JsonObject } from '../bridge/protocol';
+import type { GraphInfo, JsonObject, SceneJson, SceneObjectJson } from '../bridge/protocol';
 import { setViewer, showInViewer, openPreview } from '../panels/ViewerPanel';
 import { saveAll } from '../state/commands';
 import { openAssetTab, openPipelineTab, openPreviewTab, showPanel } from '../state/dock';
@@ -37,7 +40,11 @@ import { call } from '../bridge/client';
 import { fileName, loadPipelineShaders, shaderErrorsOf, withShaderFile, type Stage } from '../state/assets';
 import { NewShaderDialog } from '../panels/NewShaderDialog';
 import { applyGraph, applyInputGraph } from '../state/graph';
+import { graphDrawLayers } from '../state/layers';
+import { objectSlots } from '../state/library';
+import { applyScene } from '../state/scene';
 import { studioStore, useStudio } from '../state/store';
+import { MESH_HANDLE, buildMeshes, connectMesh, disconnectMeshes, meshPositions, parseMeshId, type MeshEdge } from './meshes';
 import {
   addDrawPass,
   addOutput,
@@ -73,6 +80,16 @@ export function NodeEditorPanel() {
     </ReactFlowProvider>
   );
 }
+
+// ノードを選ぶ (インスペクターに出す)
+function selectNode(nodeId: string) {
+  const mesh = parseMeshId(nodeId);
+  const n = parseNodeId(nodeId);
+  if (mesh !== null) studioStore.select({ kind: 'object', id: mesh });
+  else if (n) studioStore.select({ kind: n.kind, name: n.name });
+}
+
+const SHOW_MESHES_KEY = 'studio.nodeEditor.showMeshes';
 
 // グラフの情報から、ノードごとの実行の情報を作る
 function runtimeOf(graph: GraphInfo, gpu: Map<string, number>): Map<string, NodeRuntime> {
@@ -116,7 +133,10 @@ function NodeEditor() {
   const portTypes = useStudio((s) => s.portTypes);
   const [newShader, setNewShader] = useState<{ pass: string; pipeline: string; stage: Stage } | null>(null);
   const wrapper = useRef<HTMLDivElement>(null);
-  const fitted = useRef(false);
+  const scene = useStudio((s) => s.scene?.scene ?? null);
+  const library = useStudio((s) => s.library);
+  const [showMeshes, setShowMeshes] = useState(() => localStorage.getItem(SHOW_MESHES_KEY) !== '0');
+  const fitted = useRef(0); // 全体を表示したか (1 = グラフ、2 = メッシュも)
   const placed = useRef<Record<string, XY>>({}); // ノードに最後に反映した、グラフの位置
 
   const gpu = useMemo(() => {
@@ -129,12 +149,15 @@ function NodeEditor() {
   }, [stats]);
 
   const model = useMemo(() => (graph ? buildModel(graph.graph) : null), [graph]);
+  const slotsOf = useCallback((o: SceneObjectJson) => objectSlots(o, library), [library]);
+  const meshes = useMemo(() => (scene && model ? buildMeshes(scene, model.nodes, slotsOf) : null), [scene, model, slotsOf]);
   const positions = useMemo(() => {
     if (!graph || !model) return {};
     const saved = savedPositions(graph.graph);
     const missing = model.nodes.some((n) => !saved[n.id]);
-    return missing ? autoLayout(model, saved, true) : saved;
-  }, [graph, model]);
+    const own = missing ? autoLayout(model, saved, true) : Object.fromEntries(model.nodes.map((n) => [n.id, saved[n.id]]));
+    return meshes && showMeshes ? { ...own, ...meshPositions(meshes.nodes, saved, own) } : own;
+  }, [graph, model, meshes, showMeshes]);
 
   // グラフや実行の情報が変わったらノードを作り直す。GPU 時間などで何度も作り直すので、位置はグラフの位置が変わった
   // ノードだけ動かす (そうしないと、ドラッグ中や保存を待つあいだに元の位置へ戻る。placeNode)
@@ -161,7 +184,13 @@ function NodeEditor() {
       if (!r) rt.set(n.id, (r = { errors: [], warnings: [] }));
       r.types = t;
     }
-    const selectedId = selection?.kind === 'pass' ? `pass:${selection.name}` : selection?.kind === 'resource' ? `res:${selection.name}` : '';
+    // 描くメッシュの数
+    for (const [name, count] of Object.entries(meshes?.counts ?? {})) {
+      let r = rt.get(`pass:${name}`);
+      if (!r) rt.set(`pass:${name}`, (r = { errors: [], warnings: [] }));
+      r.meshes = count;
+    }
+    const selectedId = selection?.kind === 'object' ? `mesh:${selection.id}` : selection?.kind === 'pass' ? `pass:${selection.name}` : selection?.kind === 'resource' ? `res:${selection.name}` : '';
     // 作り直しても、React Flow が測った大きさ (measured) を引き継ぐ。引き継がないと、大きさが変わらないノードは
     // 測り直されず、「大きさの分からないノード」として隠れたままになる (ノードを足すと全部が消えて見えた)。
     // 測る前のノード (新しく足したもの) は、見積もった高さで表示する
@@ -170,28 +199,46 @@ function NodeEditor() {
     setNodes((prev) => {
       const old = new Map(prev.map((n) => [n.id, n]));
       const multi = prev.filter((n) => n.selected).length > 1; // 複数選択はエディターの選択 (1 つ) では表せないので、そのまま保つ
-      return model.nodes.map((n) => ({
+      return [...model.nodes, ...(showMeshes ? (meshes?.nodes ?? []) : [])].map((n) => ({
         id: n.id,
-        type: n.data.kind === 'pass' ? 'pass' : 'resource',
+        type: n.data.kind,
         position: placeNode(old.get(n.id), last[n.id], positions[n.id]),
         dragging: old.get(n.id)?.dragging,
-        data: { ...n.data, runtime: rt.get(n.id) ?? { errors: [], warnings: [] } },
+        data: n.data.kind === 'mesh' ? n.data : { ...n.data, runtime: rt.get(n.id) ?? { errors: [], warnings: [] } },
         selected: multi ? !!old.get(n.id)?.selected : n.id === selectedId,
         width: n.width,
         initialHeight: n.height,
         ...(old.get(n.id)?.measured ? { measured: old.get(n.id)!.measured } : {}),
       }));
     });
-  }, [graph, model, positions, gpu, selection, pipelineShaders, shaderErrors, portTypes]);
+  }, [graph, model, meshes, showMeshes, positions, gpu, selection, pipelineShaders, shaderErrors, portTypes]);
 
   useEffect(() => {
-    if (!fitted.current && nodes.length > 0) {
-      fitted.current = true;
+    // シーンはグラフのあとに届くことがあるので、メッシュが出たときにもう一度合わせる
+    const level = nodes.some((n) => n.type === 'mesh') ? 2 : nodes.length > 0 ? 1 : 0;
+    if (fitted.current < level) {
+      fitted.current = level;
       requestAnimationFrame(() => flow.fitView({ padding: 0.15 }));
     }
-  }, [nodes.length, flow]);
+  }, [nodes, flow]);
 
-  const edges: Edge[] = useMemo(
+  const selectedMesh = selection?.kind === 'object' ? selection.id : '';
+  const meshEdges: Edge[] = useMemo(
+    () =>
+      (showMeshes ? (meshes?.edges ?? []) : []).map((e) => ({
+        id: e.id,
+        source: e.source,
+        sourceHandle: e.sourceHandle,
+        target: e.target,
+        targetHandle: MESH_HANDLE,
+        className: ['rf-edge mesh', e.idle ? 'idle' : '', e.objectId === selectedMesh ? 'active' : ''].filter(Boolean).join(' '),
+        // 〇には多くの線が集まるので、選んだメッシュの線だけをつなぎ替えられるようにする (別の線をつかまないように)
+        reconnectable: e.objectId === selectedMesh ? ('target' as const) : false,
+        zIndex: e.objectId === selectedMesh ? 1 : 0,
+      })),
+    [meshes, showMeshes, selectedMesh],
+  );
+  const graphEdges: Edge[] = useMemo(
     () =>
       (model?.edges ?? []).map((e) => ({
         id: e.id,
@@ -203,9 +250,22 @@ function NodeEditor() {
         className: e.write ? 'rf-edge write' : 'rf-edge read',
         labelBgPadding: [4, 2] as [number, number],
         labelBgBorderRadius: 3,
+        reconnectable: false,
       })),
     [model],
   );
+  // 選んだ線は、作り直しても選んだまま (Delete で消せるように) にする
+  const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set());
+  const edges = useMemo(() => [...meshEdges, ...graphEdges].map((e) => (selectedEdges.has(e.id) ? { ...e, selected: true } : e)), [meshEdges, graphEdges, selectedEdges]);
+  const onEdgesChange = useCallback((changes: EdgeChange[]) => {
+    const picks = changes.filter((c) => c.type === 'select');
+    if (picks.length === 0) return;
+    setSelectedEdges((prev) => {
+      const next = new Set(prev);
+      for (const c of picks) c.selected ? next.add(c.id) : next.delete(c.id);
+      return next;
+    });
+  }, []);
 
   const apply = useCallback(async (next: JsonObject, label: string) => {
     setStatus({ kind: 'busy', text: `${label}…` });
@@ -214,12 +274,46 @@ function NodeEditor() {
     return !err;
   }, []);
 
+  // シーン (メッシュの線 = 描画レイヤー) の編集を送る
+  const editScene = useCallback(async (next: SceneJson, label: string) => {
+    const err = await applyScene(next, label);
+    setStatus(err ? { kind: 'error', text: err } : { kind: 'ok', text: label });
+    return !err;
+  }, []);
+  // メッシュの〇から描画レイヤー layer のパスへつなぐ。moved = つなぎ替える前の線 (外す)
+  const linkMesh = useCallback(
+    (objectId: string, handle: string, layer: string, moved?: MeshEdge) => {
+      const cur = studioStore.get().scene?.scene; // 描画ノードを作ったあとにも呼ぶので、今のシーンを読む
+      const obj = cur?.objects.find((o) => o.id === objectId);
+      if (!cur || !obj) return;
+      const r = connectMesh(cur, objectId, handle, layer, slotsOf(obj));
+      if ('error' in r) return setStatus({ kind: 'error', text: r.error });
+      void editScene(moved ? disconnectMeshes(r.scene, [moved], slotsOf) : r.scene, r.label);
+    },
+    [slotsOf, editScene],
+  );
+  const layerOfPass = useCallback(
+    (nodeId: string) => {
+      const d = model?.nodes.find((n) => n.id === nodeId)?.data;
+      return d?.kind === 'pass' ? (d.layer ?? '') : '';
+    },
+    [model],
+  );
+  // メッシュの線の端をドラッグして、別のパスへつなぎ替える
+  const onReconnect = useCallback(
+    (old: Edge, c: Connection) => {
+      const e = meshes?.edges.find((x) => x.id === old.id);
+      if (!e || c.target === old.target) return;
+      linkMesh(e.objectId, e.sourceHandle, layerOfPass(c.target), e);
+    },
+    [meshes, linkMesh, layerOfPass],
+  );
+
   const onNodesChange = useCallback((changes: NodeChange[]) => setNodes((ns) => applyNodeChanges(changes, ns)), []);
 
   // 選んでいないノードを動かし始めたら、そのノードを選ぶ (クリックと同じ)
   const onNodeDragStart = useCallback((_: unknown, node: Node, dragged: Node[]) => {
-    const n = parseNodeId(node.id);
-    if (n && dragged.length <= 1) studioStore.select({ kind: n.kind, name: n.name });
+    if (dragged.length <= 1) selectNode(node.id);
   }, []);
 
   // 離したら位置を保存する。保存できなければグラフの位置へ戻す
@@ -229,37 +323,49 @@ function NodeEditor() {
       const next = { ...savedPositions(graph.graph), ...positions };
       for (const n of nodes) next[n.id] = [n.position.x, n.position.y];
       for (const n of dragged) next[n.id] = [n.position.x, n.position.y];
+      if (showMeshes && meshes) for (const id of Object.keys(next)) if (parseMeshId(id) !== null && !positions[id]) delete next[id]; // 消した物体の位置
       void apply(withPositions(graph.graph, next), dragged.length > 1 ? `${dragged.length} 個のノードを移動` : `${dragged[0]?.id.replace(/^\w+:/, '')} を移動`).then((ok) => {
         if (!ok) setNodes((ns) => ns.map((n) => (positions[n.id] && !n.dragging ? { ...n, position: { x: positions[n.id][0], y: positions[n.id][1] } } : n)));
       });
     },
-    [graph, nodes, positions, apply],
+    [graph, nodes, positions, apply, meshes, showMeshes],
   );
 
   const isValidConnection: IsValidConnection = useCallback((c) => {
+    if (parseMeshId(c.source) !== null || c.targetHandle === MESH_HANDLE) return parseMeshId(c.source) !== null && c.targetHandle === MESH_HANDLE;
     const s = parseNodeId(c.source);
     const t = parseNodeId(c.target);
     return !!s && !!t && s.kind !== t.kind;
   }, []);
 
+  const reconnecting = useRef(false); // 線のつなぎ替え中 (何もない所で離しても、描画ノードを作らない)
   // 「出力 +」を何もない所で離したら、そこに新しいテクスチャを作って出力にする
   const onConnectEnd = useCallback(
     (e: MouseEvent | TouchEvent, state: FinalConnectionState) => {
-      if (!graph || state.isValid || state.toNode || state.fromHandle?.id !== 'out:new' || !state.fromNode) return;
-      const n = parseNodeId(state.fromNode.id);
-      if (n?.kind !== 'pass') return;
+      if (!graph || state.isValid || state.toNode || !state.fromNode || reconnecting.current) return;
       const point = 'changedTouches' in e ? e.changedTouches[0] : e;
       const p = flow.screenToFlowPosition({ x: point.clientX, y: point.clientY });
+      // メッシュの線を何もない所で離したら、そこに描画ノードを作ってつなぐ
+      const mesh = parseMeshId(state.fromNode.id);
+      if (mesh !== null) {
+        const handle = state.fromHandle?.id ?? 'out';
+        void doAddDrawNode([p.x, p.y - 20]).then((layer) => layer && linkMesh(mesh, handle, layer));
+        return;
+      }
+      const n = parseNodeId(state.fromNode.id);
+      if (n?.kind !== 'pass' || state.fromHandle?.id !== 'out:new') return;
       const r = addOutput(withShownPositions(graph.graph), n.name, [p.x, p.y - 20]);
       if ('error' in r) return setStatus({ kind: 'error', text: r.error });
       void apply(r.graph, r.label).then((ok) => ok && studioStore.select({ kind: 'resource', name: r.resource }));
     },
-    [graph, apply, flow, nodes],
+    [graph, apply, flow, nodes, linkMesh],
   );
 
   const onConnect = useCallback(
     (c: Connection) => {
       if (!graph) return;
+      const mesh = parseMeshId(c.source);
+      if (mesh !== null) return linkMesh(mesh, c.sourceHandle ?? 'out', layerOfPass(c.target));
       const r = connect(graph.graph, c.source, c.sourceHandle ?? '', c.target, c.targetHandle ?? '');
       if ('error' in r) return setStatus({ kind: 'error', text: r.error });
       const label = `つなぐ: ${r.label}`;
@@ -272,7 +378,7 @@ function NodeEditor() {
       }
       void apply(r.graph, label);
     },
-    [graph, apply],
+    [graph, apply, linkMesh, layerOfPass],
   );
 
   // Delete / Backspace で消すのは線だけ。ノードを選んでいれば、そのノードにつながる線を消す (ノードと〇は残る)。
@@ -281,9 +387,16 @@ function NodeEditor() {
   const onDelete = useCallback(
     ({ edges: de }: { nodes: Node[]; edges: Edge[] }) => {
       if (!graph || de.length === 0) return;
-      void apply(removeEdges(graph.graph, de.map((e) => e.id)), `線を削除 (${de.length})`);
+      const ids = new Set(de.map((e) => e.id));
+      const mesh = (meshes?.edges ?? []).filter((e) => ids.has(e.id));
+      const own = de.length - mesh.length;
+      void (async () => {
+        if (own > 0 && !(await apply(removeEdges(graph.graph, [...ids]), `線を削除 (${own})`))) return;
+        const cur = studioStore.get().scene?.scene;
+        if (cur && mesh.length > 0) await editScene(disconnectMeshes(cur, mesh, slotsOf), `メッシュの線を削除 (${mesh.length})`);
+      })();
     },
-    [graph, apply],
+    [graph, apply, meshes, editScene, slotsOf],
   );
   const deleteNode = useCallback(
     (nodeId: string) => {
@@ -294,10 +407,7 @@ function NodeEditor() {
     [graph, apply],
   );
 
-  const onNodeClick = useCallback((_: unknown, node: Node) => {
-    const n = parseNodeId(node.id);
-    if (n) studioStore.select({ kind: n.kind, name: n.name });
-  }, []);
+  const onNodeClick = useCallback((_: unknown, node: Node) => selectNode(node.id), []);
 
   const relayout = useCallback(() => {
     if (!graph || !model) return;
@@ -324,8 +434,7 @@ function NodeEditor() {
     const rect = canvasRect();
     setMenu(null);
     setNodeMenu({ x: e.clientX - (rect?.left ?? 0), y: e.clientY - (rect?.top ?? 0), nodeId: node.id, screen: { x: e.screenX, y: e.screenY } });
-    const n = parseNodeId(node.id);
-    if (n) studioStore.select({ kind: n.kind, name: n.name });
+    selectNode(node.id);
   }, []);
 
   const showInViewport = (t: PreviewTarget) => {
@@ -383,9 +492,10 @@ function NodeEditor() {
     void apply(r.graph, `パス ${r.name} を追加`).then((ok) => ok && studioStore.select({ kind: 'pass', name: r.name }));
   };
   // 描画ノード: 既定の VS / PS / パイプラインをテンプレートから作り、メッシュを描くパス (layer = ノードの名前) を加える
-  const doAddDrawNode = async (at: XY) => {
+  // 作ったら描画レイヤーの名前を返す
+  const doAddDrawNode = async (at: XY): Promise<string | null> => {
     setMenu(null);
-    if (!graph) return;
+    if (!graph) return null;
     try {
       const files = (await call('asset.list', { dir: '', extensions: ['.hlsl', '.json'] })).files;
       const n = drawNodeNames(graph.graph, files);
@@ -394,17 +504,19 @@ function NodeEditor() {
       await call('asset.create', { template: 'shader.draw.ps', path: n.ps });
       const target = drawNodeTarget(graph.graph);
       await call('asset.create', { template: target.depth ? 'pipeline.draw' : 'pipeline.draw.nodepth', path: n.pipeline, shader: n.ps, vs: n.vs });
-      if (!(await apply(addDrawPass(withShownPositions(graph.graph), n.name, n.pipeline, at), `描画ノード ${n.name} を追加`))) return;
+      if (!(await apply(addDrawPass(withShownPositions(graph.graph), n.name, n.pipeline, at), `描画ノード ${n.name} を追加`))) return null;
       studioStore.select({ kind: 'pass', name: n.name });
       void loadPipelineShaders([...graph.pipelines, n.pipeline]);
       setStatus({
         kind: 'ok',
         text:
-          `描画ノード ${n.name} を追加しました (${n.vs}、${n.ps}、${n.pipeline})。物体のインスペクターの描画レイヤーで ${n.name} を選ぶと、このノードで描きます` +
+          `描画ノード ${n.name} を追加しました (${n.vs}、${n.ps}、${n.pipeline})。メッシュのノードからつなぐと、このノードで描きます` +
           (target.depth ? '' : '。sceneColor がないので $backbuffer に深度なしで描きます'),
       });
+      return n.name;
     } catch (e) {
       setStatus({ kind: 'error', text: e instanceof Error ? e.message : String(e) });
+      return null;
     }
   };
   const doAddResource = (kind: 'texture' | 'buffer', at: XY) => {
@@ -436,6 +548,17 @@ function NodeEditor() {
           ● 未保存
         </span>
         <span className="spacer" />
+        <button
+          className={showMeshes ? 'active' : ''}
+          aria-pressed={showMeshes}
+          onClick={() => {
+            localStorage.setItem(SHOW_MESHES_KEY, showMeshes ? '0' : '1');
+            setShowMeshes(!showMeshes);
+          }}
+          title="シーンのメッシュをノードで表示する。右の〇から描画ノードの「メッシュ」へつなぐと、そのノードで描く"
+        >
+          メッシュ
+        </button>
         <button onClick={() => void doAddDrawNode(centerOfView())} title="メッシュを描くノードを加える (既定の VS / PS / パイプラインも作る。描画レイヤーの名前はノードの名前)">
           ＋ 描画ノード
         </button>
@@ -452,6 +575,10 @@ function NodeEditor() {
           edges={edges}
           nodeTypes={nodeTypes}
           onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onReconnectStart={() => (reconnecting.current = true)}
+          onReconnect={onReconnect}
+          onReconnectEnd={() => (reconnecting.current = false)}
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onConnect={onConnect}
@@ -471,7 +598,7 @@ function NodeEditor() {
           onNodeContextMenu={onNodeContextMenu}
           deleteKeyCode={['Delete', 'Backspace']}
           colorMode="dark"
-          minZoom={0.2}
+          minZoom={0.08}
           maxZoom={2}
           proOptions={{ hideAttribution: true }}
         >
@@ -500,7 +627,37 @@ function NodeEditor() {
             <button onClick={() => doAddResource('buffer', menu.at)}>バッファ</button>
           </FloatingMenu>
         )}
-        {nodeMenu && (
+        {nodeMenu && parseMeshId(nodeMenu.nodeId) !== null && (
+          <FloatingMenu className="rf-menu rf-node-menu" x={nodeMenu.x} y={nodeMenu.y}>
+            {(() => {
+              const obj = scene?.objects.find((o) => o.id === parseMeshId(nodeMenu.nodeId));
+              if (!obj) return null;
+              const own = (meshes?.edges ?? []).filter((e) => e.objectId === obj.id && e.sourceHandle === 'out');
+              return (
+                <>
+                  <div className="rf-menu-title">{obj.name} を描くノード</div>
+                  {graphDrawLayers(graph.graph).map((l) => {
+                    const linked = own.filter((e) => e.layer === l.layer);
+                    return (
+                      <button
+                        key={l.layer}
+                        onClick={() => {
+                          setNodeMenu(null);
+                          if (linked.length === 0) linkMesh(obj.id, 'out', l.layer);
+                          else if (scene) void editScene(disconnectMeshes(scene, linked, slotsOf), `${obj.name} を ${l.layer} から外す`);
+                        }}
+                      >
+                        {linked.length > 0 ? '✓ ' : '　 '}
+                        {l.passes.join(', ')}
+                      </button>
+                    );
+                  })}
+                </>
+              );
+            })()}
+          </FloatingMenu>
+        )}
+        {nodeMenu && parseMeshId(nodeMenu.nodeId) === null && (
           <FloatingMenu className="rf-menu rf-node-menu" x={nodeMenu.x} y={nodeMenu.y}>
             <div className="rf-menu-title">{nodeMenu.nodeId.replace(/^\w+:/, '')} の結果を表示</div>
             {(() => {

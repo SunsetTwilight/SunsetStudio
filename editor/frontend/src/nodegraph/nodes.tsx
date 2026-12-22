@@ -5,11 +5,15 @@
 //                  行には定義名を出す (未接続は薄く。つないだリソースは線とツールチップで分かる)。
 //                  入力 / 出力はシェーダーの宣言で決まり、線を消しても〇は残る。シェーダーにないものは ⚠
 //    ResourceNode  リソース。左 (in) に書くパス、右 (out) から読むパス
+//    MeshNode      シーンのメッシュ。右 (out、スロットごとに slot:<名前>) から、描くパスの「メッシュ」の〇へつながる
 //  実行の情報 (GPU 時間、実行しない理由、コンパイルの診断) は data の runtime に入れて渡す。
 // ============================================================
+import { memo } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import type { PortTypeInfo } from '../bridge/protocol';
 import { shortFormat, shortType } from '../state/portTypes';
+import { isSelectableLayer } from '../state/layers';
+import { MESH_HANDLE, type MeshNodeData } from './meshes';
 import type { PassNodeData, RefInfo, ResourceNodeData } from './model';
 
 export interface NodeRuntime {
@@ -20,6 +24,7 @@ export interface NodeRuntime {
   warnings: string[];
   shader?: string; // パイプラインの PS (Compute なら CS) のファイル名
   shaderErrors?: string[]; // コンパイルに失敗しているシェーダー
+  meshes?: number; // 描くメッシュの数 (メッシュを描くパス)
   types?: { inputs: PortTypeInfo[]; outputs: PortTypeInfo[] }; // 入力 / 出力の型とフォーマット (パス)
 }
 
@@ -87,6 +92,22 @@ export function PassNode({ data, selected }: NodeProps & { data: PassFlowData })
         )}
       </div>
       <div className="rf-rows">
+        {data.layer && (
+          <div className="rf-row rf-mesh-row">
+            {isSelectableLayer(data.layer) ? (
+              <span className="rf-in" title={`このパスで描くメッシュ (描画レイヤー ${data.layer})。メッシュのノードの右からここへつなぐ`}>
+                <Handle type="target" position={Position.Left} id={MESH_HANDLE} className="rf-handle mesh" />
+                メッシュ
+                <span className="rf-as">{rt.meshes ?? ''}</span>
+              </span>
+            ) : (
+              <span className="rf-in" title={data.layer === 'Shadow' ? '影を落とす物体を描く (物体のインスペクターの「影を落とす」で決まる)' : 'エディターのグリッドを描く'}>
+                {data.layer === 'Shadow' ? '影を落とすメッシュ' : 'グリッド'}
+                {data.layer === 'Shadow' && <span className="rf-as">{rt.meshes ?? ''}</span>}
+              </span>
+            )}
+          </div>
+        )}
         {Array.from({ length: rows }, (_, i) => {
           const input = data.inputs[i];
           const output = data.outputs[i];
@@ -149,4 +170,26 @@ export function ResourceNode({ data, selected }: NodeProps & { data: ResourceFlo
   );
 }
 
-export const nodeTypes = { pass: PassNode, resource: ResourceNode };
+// data は変わらなければ同じものを渡すので、GPU 時間の更新では描き直さない (メッシュは数が多い)
+export const MeshNode = memo(function MeshNode({ data, selected }: NodeProps & { data: MeshNodeData }) {
+  const cls = ['rf-node', 'rf-mesh', selected ? 'selected' : '', data.hidden ? 'skipped' : '', data.undrawn ? 'undrawn' : ''].filter(Boolean).join(' ');
+  const title = [data.name, data.hidden ? '非表示' : '', data.undrawn ? 'どの有効なパスにも描かれないメッシュがあります (ビューポートではピンク)' : ''].filter(Boolean).join('\n');
+  return (
+    <div className={cls} title={title}>
+      <div className="rf-head">
+        <span className="rf-badge type-mesh">M</span>
+        <span className="rf-name">{data.name}</span>
+        {data.undrawn && <span className="rf-undrawn">⚠</span>}
+        <Handle type="source" position={Position.Right} id="out" className="rf-handle mesh" />
+      </div>
+      {data.slots.map((s) => (
+        <div key={s.name} className="rf-row rf-slot" title={s.override ? `${s.name}: 物体と別の指定` : `${s.name}: 物体と同じ (ここからつなぐと、このスロットだけの指定になる)`}>
+          <span className={s.override ? 'rf-ref' : 'rf-ref unconnected'}>{s.name}</span>
+          <Handle type="source" position={Position.Right} id={`slot:${s.name}`} className={`rf-handle ${s.override ? 'mesh' : 'new'}`} />
+        </div>
+      ))}
+    </div>
+  );
+});
+
+export const nodeTypes = { pass: PassNode, resource: ResourceNode, mesh: MeshNode };

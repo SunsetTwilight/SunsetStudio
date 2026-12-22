@@ -10,6 +10,7 @@ import type { JsonObject, SceneJson, SceneObjectJson } from '../bridge/protocol'
 
 export const DEFAULT_DRAW_LAYER = 'Opaque';
 const SPECIAL_LAYERS = new Set(['Shadow', 'Grid']);
+export const isSelectableLayer = (layer: string) => !!layer && !SPECIAL_LAYERS.has(layer);
 
 // グラフで選べる描画レイヤーと、それを描くノード (有効なパスだけ。グラフの順)
 export interface DrawLayerInfo {
@@ -28,7 +29,7 @@ export function graphDrawLayers(graph: JsonObject | null | undefined): DrawLayer
     const drawList = content.drawList;
     if (!drawList || typeof drawList !== 'object' || Array.isArray(drawList)) continue;
     const layer = typeof drawList.layer === 'string' ? drawList.layer : '';
-    if (!layer || SPECIAL_LAYERS.has(layer)) continue;
+    if (!isSelectableLayer(layer)) continue;
     const name = typeof p.name === 'string' ? p.name : '';
     const found = out.find((x) => x.layer === layer);
     if (found) found.passes.push(name);

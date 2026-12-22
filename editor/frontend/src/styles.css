@@ -847,9 +847,33 @@ input.viewer-range {
 .rf-handle.write { background: var(--accent); }
 .rf-handle.read { background: #9aa3ad; }
 .rf-handle.new { background: #555b63; }
+.rf-handle.mesh { background: #5fb58a; }
+.rf-edge.mesh .react-flow__edge-path { stroke: #5fb58a; stroke-width: 1.2; opacity: 0.55; }
+.rf-edge.mesh.active .react-flow__edge-path { stroke-width: 2.2; opacity: 1; }
+.rf-edge.mesh.idle .react-flow__edge-path { stroke-dasharray: 4 4; opacity: 0.35; }
+.rf-mesh {
+  width: 170px; /* meshes.ts の MESH_WIDTH と同じ */
+  background: #24332c;
+}
+.rf-mesh .rf-head {
+  position: relative; /* 〇の位置の基準 */
+  padding: 6px 12px 6px 8px;
+}
+.rf-badge.type-mesh { background: #35624c; }
+.rf-mesh.undrawn { border-color: #ff4fa3; }
+.rf-undrawn { margin-left: auto; color: #ff4fa3; }
+.rf-slot {
+  position: relative;
+  padding: 0 12px;
+  border-top: 1px solid var(--border);
+  justify-content: flex-end;
+}
+.rf-mesh-row .rf-in { width: 100%; }
 .rf-edge.write .react-flow__edge-path { stroke: var(--accent); stroke-width: 1.6; }
 .rf-edge.read .react-flow__edge-path { stroke: #8c949e; stroke-width: 1.4; }
-.react-flow__edge.selected .react-flow__edge-path { stroke: #ffd36b; stroke-width: 2.4; }
+.node-editor .panel-header button.active { border-color: #5fb58a; color: #8fd8b2; }
+.react-flow__edge.selected .react-flow__edge-path,
+.react-flow__edge.rf-edge.mesh.selected .react-flow__edge-path { stroke: #ffd36b; stroke-width: 2.4; }
 .react-flow__edge-text { font-size: 9px; }
 .rf-menu {
   position: absolute;

@@ -4,6 +4,7 @@
 //  ノード
 //    pass:<名前>  パス。左に入力 (in:<番号>、新しい入力は in:new)、右に出力 (out:<番号>、out:new)
 //    res:<名前>   リソース。左 (in) に書くパス、右 (out) から読むパスがつながる。$ で始まるものはインポート
+//    mesh:<id>    シーンのメッシュ (meshes.ts。グラフには位置だけを持つ)
 //  線
 //    w:<パス>:<番号>  パスの出力 → リソース (書く)
 //    r:<パス>:<番号>  リソース → パスの入力 (読む)
@@ -37,6 +38,7 @@ export interface PassNodeData extends Record<string, unknown> {
   type: string;
   pipeline: string;
   enabled: boolean;
+  layer?: string; // メッシュを描くパス (drawList) の描画レイヤー
   inputs: RefInfo[];
   outputs: RefInfo[];
 }
@@ -54,8 +56,8 @@ export const PASS_WIDTH = 300;
 export const RES_WIDTH = 190;
 export const ROW_HEIGHT = 22;
 
-export function passNodeHeight(d: { inputs: unknown[]; outputs: unknown[] }) {
-  return 52 + ROW_HEIGHT * (Math.max(d.inputs.length, d.outputs.length) + 1);
+export function passNodeHeight(d: { inputs: unknown[]; outputs: unknown[]; layer?: string }) {
+  return 52 + ROW_HEIGHT * (Math.max(d.inputs.length, d.outputs.length) + (d.layer ? 2 : 1));
 }
 export const RES_HEIGHT = 58;
 
@@ -210,6 +212,7 @@ export function buildModel(graph: JsonObject): { nodes: ModelNode[]; edges: Mode
       type: String(p.type ?? 'Raster'),
       pipeline: String(p.pipeline ?? ''),
       enabled: p.enabled !== false,
+      layer: String(asObject(asObject(p.content).drawList).layer ?? '') || undefined,
       inputs: refsOf(p, 'inputs'),
       outputs: refsOf(p, 'outputs'),
     };
