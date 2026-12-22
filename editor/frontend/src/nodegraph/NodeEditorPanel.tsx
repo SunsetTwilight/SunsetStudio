@@ -280,15 +280,16 @@ function NodeEditor() {
     setStatus(err ? { kind: 'error', text: err } : { kind: 'ok', text: label });
     return !err;
   }, []);
-  // メッシュの〇から描画レイヤー layer のパスへつなぐ。moved = つなぎ替える前の線 (外す)
+  // メッシュの〇から描画レイヤー layer のパスへつなぐ (元の線は外れる)。
+  // change: 'add' = 元の線を残して足す、線 = その線だけを付け替える
   const linkMesh = useCallback(
-    (objectId: string, handle: string, layer: string, moved?: MeshEdge) => {
+    (objectId: string, handle: string, layer: string, change?: 'add' | MeshEdge) => {
       const cur = studioStore.get().scene?.scene; // 描画ノードを作ったあとにも呼ぶので、今のシーンを読む
       const obj = cur?.objects.find((o) => o.id === objectId);
       if (!cur || !obj) return;
-      const r = connectMesh(cur, objectId, handle, layer, slotsOf(obj));
+      const r = connectMesh(cur, objectId, handle, layer, slotsOf(obj), !!change);
       if ('error' in r) return setStatus({ kind: 'error', text: r.error });
-      void editScene(moved ? disconnectMeshes(r.scene, [moved], slotsOf) : r.scene, r.label);
+      void editScene(change && change !== 'add' ? disconnectMeshes(r.scene, [change], slotsOf) : r.scene, r.label);
     },
     [slotsOf, editScene],
   );
@@ -635,7 +636,7 @@ function NodeEditor() {
               const own = (meshes?.edges ?? []).filter((e) => e.objectId === obj.id && e.sourceHandle === 'out');
               return (
                 <>
-                  <div className="rf-menu-title">{obj.name} を描くノード</div>
+                  <div className="rf-menu-title">{obj.name} を描くノード (2 つ以上も選べます)</div>
                   {graphDrawLayers(graph.graph).map((l) => {
                     const linked = own.filter((e) => e.layer === l.layer);
                     return (
@@ -643,7 +644,7 @@ function NodeEditor() {
                         key={l.layer}
                         onClick={() => {
                           setNodeMenu(null);
-                          if (linked.length === 0) linkMesh(obj.id, 'out', l.layer);
+                          if (linked.length === 0) linkMesh(obj.id, 'out', l.layer, 'add');
                           else if (scene) void editScene(disconnectMeshes(scene, linked, slotsOf), `${obj.name} を ${l.layer} から外す`);
                         }}
                       >

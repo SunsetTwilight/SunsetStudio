@@ -30,8 +30,10 @@ describe('メッシュのノード', () => {
     expect(m.nodes.map((n) => n.data.undrawn)).toEqual([false, false, true]);
   });
 
-  it('つなぐと描画レイヤーを足し、線を消すと外す', () => {
-    const added = ok(connectMesh(scene, 'a', 'out', 'Draw', ['Default']));
+  it('つなぐと元の線は外れる。足した線を消すと、その描画レイヤーを外す', () => {
+    expect(lines(ok(connectMesh(scene, 'a', 'out', 'Draw', ['Default'])))[0]).toBe('mesh:a/out>pass:Draw');
+    const added = ok(connectMesh(scene, 'a', 'out', 'Draw', ['Default'], true));
+    expect('layers' in ok(connectMesh(added, 'a', 'out', 'Opaque', ['Default'])).objects[0]).toBe(false); // 2 本から 1 本に絞る
     expect(added.objects[0].layers).toEqual(['Opaque', 'Draw']);
     const m = buildMeshes(added, nodes, slotsOf);
     const back = disconnectMeshes(added, m.edges.filter((e) => e.objectId === 'a' && e.layer === 'Draw'), slotsOf);
@@ -43,7 +45,7 @@ describe('メッシュのノード', () => {
 
   it('スロットの〇はそのスロットだけを変える。二重と Shadow は断る', () => {
     const s = ok(connectMesh(scene, 'hero', 'slot:Body', 'Draw', ['Body', 'Hair']));
-    expect(s.objects[1].slotLayers).toEqual({ Hair: ['Draw'], Body: ['Opaque', 'Draw'] });
+    expect(s.objects[1].slotLayers).toEqual({ Hair: ['Draw'], Body: ['Draw'] });
     expect(lines(s)).toContain('mesh:hero/out>pass:GBuffer idle'); // すべてのスロットが別の指定
     expect(connectMesh(scene, 'a', 'out', 'Opaque', ['Default'])).toHaveProperty('error');
     expect(connectMesh(scene, 'a', 'out', 'Shadow', ['Default'])).toHaveProperty('error');
@@ -52,7 +54,7 @@ describe('メッシュのノード', () => {
   it('スロットが 1 つだけなら、物体の〇がスロットの上書きを表す', () => {
     const s: SceneJson = { version: 1, objects: [o('a', { slotLayers: { Default: ['Draw'] } })] };
     expect(lines(s)).toEqual(['mesh:a/out>pass:Draw']);
-    expect(ok(connectMesh(s, 'a', 'out', 'Opaque', ['Default'])).objects[0].slotLayers).toEqual({ Default: ['Draw', 'Opaque'] });
+    expect(ok(connectMesh(s, 'a', 'out', 'Opaque', ['Default'])).objects[0].slotLayers).toEqual({ Default: ['Opaque'] });
   });
 
   it('位置: 保存したものは保ち、ないものはグラフの左に重ならないように並べる', () => {

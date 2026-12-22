@@ -3,7 +3,7 @@
 //
 //    ノード  mesh:<物体の id>。右の〇 (out) は物体の描画レイヤー。スロットが 2 つ以上あれば、行ごとに slot:<名前> の〇
 //    線      メッシュ → パスの「メッシュ」の〇 (mesh)。物体の layers / slotLayers から作る (別のデータは持たない)。
-//            線をつなぐ / 消すと、その描画レイヤーを足す / 外す (インスペクターの描画レイヤーと同じ)
+//            線をつなぐと描画レイヤーをそれに替え (元の線は外れる)、消すと外す。2 つ以上で描くには右クリックのメニューで足す
 //    位置    ほかのノードと同じ、グラフの editor.nodes。なければグラフの左に格子で並べる
 //  ライトは出さない。Shadow (影を落とすかで決まる) と Grid には線を出さない。
 // ============================================================
@@ -147,16 +147,16 @@ export function meshPositions(nodes: MeshModelNode[], saved: Record<string, XY>,
 
 export type MeshEditResult = { scene: SceneJson; label: string } | { error: string };
 
-// メッシュの〇から、描画レイヤー layer のパスへつなぐ (今の線は残す)
-export function connectMesh(scene: SceneJson, objectId: string, handle: string, layer: string, known: string[]): MeshEditResult {
+// メッシュの〇から、描画レイヤー layer のパスへつなぐ。今の線は外す (add なら残して足す)
+export function connectMesh(scene: SceneJson, objectId: string, handle: string, layer: string, known: string[], add = false): MeshEditResult {
   const obj = scene.objects.find((o) => o.id === objectId);
   if (!obj) return { error: `物体 ${objectId} がありません` };
   if (!isSelectableLayer(layer)) return { error: layer === 'Shadow' ? '影は、物体のインスペクターの「影を落とす」で決まります' : `${layer} にはつなげません` };
   const slot = slotOfHandle(obj, allSlots(obj, known), handle);
   const layers = layersAt(obj, slot);
   // スロットの〇は、物体と同じレイヤーでも上書きがなければつなげる (そのスロットだけの指定になる)
-  if (layers.includes(layer) && (slot === null || obj.slotLayers?.[slot])) return { error: `${obj.name} はすでに ${layer} につながっています` };
-  const next = layers.includes(layer) ? layers : [...layers, layer];
+  if (layers.includes(layer) && (add || layers.length === 1) && (slot === null || obj.slotLayers?.[slot])) return { error: `${obj.name} はすでに ${layer} につながっています` };
+  const next = !add ? [layer] : layers.includes(layer) ? layers : [...layers, layer];
   return { scene: setLayers(scene, obj, slot, next), label: `${obj.name}${slot ? ` (${slot})` : ''} を ${layer} で描く` };
 }
 
