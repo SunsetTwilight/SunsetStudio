@@ -251,6 +251,14 @@ export function savedPositions(graph: JsonObject): Record<string, XY> {
   return out;
 }
 
+// 作り直すノードの位置。グラフの位置 (saved) が前に反映したもの (last) から変わったときだけ動かし、それ以外は画面の位置を保つ。
+// ドラッグ中のノードは動かさない
+export function placeNode(shown: { position: { x: number; y: number }; dragging?: boolean } | undefined, last: XY | undefined, saved: XY | undefined): { x: number; y: number } {
+  const same = !!last && !!saved && last[0] === saved[0] && last[1] === saved[1];
+  if (shown && (shown.dragging || same)) return shown.position;
+  return { x: saved?.[0] ?? 0, y: saved?.[1] ?? 0 };
+}
+
 export function withPositions(graph: JsonObject, positions: Record<string, XY>): JsonObject {
   const editor = asObject(graph.editor);
   const nodes: JsonObject = {};

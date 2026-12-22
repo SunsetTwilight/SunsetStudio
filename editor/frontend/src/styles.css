@@ -666,6 +666,21 @@ input.viewer-range {
   flex: 1;
   min-height: 0;
 }
+/* 操作の結果。キャンバスに重ねる (行として出すと、出たときにノードが下へずれる) */
+.node-editor .node-editor-status {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 6;
+  max-width: calc(100% - 12px);
+  background: var(--panel-header);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.node-editor-status.error {
+  pointer-events: auto;
+}
 .node-editor .react-flow {
   --xy-background-color: var(--bg);
   --xy-node-background-color: var(--panel);
@@ -698,7 +713,7 @@ input.viewer-range {
   border-color: var(--warning);
 }
 .rf-pass {
-  width: 250px;
+  width: 300px; /* model.ts の PASS_WIDTH と同じ (つかめる範囲と見た目を合わせる) */
 }
 .rf-res {
   width: 190px;

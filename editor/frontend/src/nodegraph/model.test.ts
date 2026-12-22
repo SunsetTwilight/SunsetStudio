@@ -15,6 +15,7 @@ import {
   autoLayout,
   buildModel,
   connect,
+  placeNode,
   drawNodeNames,
   drawNodeTarget,
   previewTargets,
@@ -171,6 +172,14 @@ describe('削除と追加', () => {
     expect(refs(g, 'GBuffer', 'outputs').map((r) => r.res)).toEqual(['gbAlbedo', 'gbNormal', undefined]);
     expect(refs(g, 'GBuffer', 'outputs')[2]).toMatchObject({ as: 'DSV' });
     expect(savedPositions(g)).toEqual({});
+  });
+
+  it('作り直しても、画面のノードの位置はグラフの位置が変わったときだけ動かす', () => {
+    const shown = { position: { x: 50, y: 60 } };
+    expect(placeNode(shown, [1, 2], [1, 2])).toEqual({ x: 50, y: 60 }); // GPU 時間の更新など
+    expect(placeNode(shown, [1, 2], [3, 4])).toEqual({ x: 3, y: 4 }); // 元に戻す、自動配置、保存した位置
+    expect(placeNode({ ...shown, dragging: true }, [1, 2], [3, 4])).toEqual({ x: 50, y: 60 });
+    expect(placeNode(undefined, undefined, [3, 4])).toEqual({ x: 3, y: 4 });
   });
 
   it('パスとリソースを、重ならない名前で加える', () => {

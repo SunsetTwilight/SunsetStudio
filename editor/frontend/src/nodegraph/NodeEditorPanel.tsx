@@ -49,6 +49,7 @@ import {
   drawNodeNames,
   drawNodeTarget,
   parseNodeId,
+  placeNode,
   previewTargets,
   removeEdges,
   removeNodes,
@@ -116,6 +117,7 @@ function NodeEditor() {
   const [newShader, setNewShader] = useState<{ pass: string; pipeline: string; stage: Stage } | null>(null);
   const wrapper = useRef<HTMLDivElement>(null);
   const fitted = useRef(false);
+  const placed = useRef<Record<string, XY>>({}); // ノードに最後に反映した、グラフの位置
 
   const gpu = useMemo(() => {
     const m = new Map<string, number>();
@@ -134,7 +136,8 @@ function NodeEditor() {
     return missing ? autoLayout(model, saved, true) : saved;
   }, [graph, model]);
 
-  // グラフが変わったらノードを作り直す (ドラッグ中の位置は、離したときに保存してから戻ってくる)
+  // グラフや実行の情報が変わったらノードを作り直す。GPU 時間などで何度も作り直すので、位置はグラフの位置が変わった
+  // ノードだけ動かす (そうしないと、ドラッグ中や保存を待つあいだに元の位置へ戻る。placeNode)
   useEffect(() => {
     if (!graph || !model) return;
     const rt = runtimeOf(graph, gpu);
@@ -162,14 +165,18 @@ function NodeEditor() {
     // 作り直しても、React Flow が測った大きさ (measured) を引き継ぐ。引き継がないと、大きさが変わらないノードは
     // 測り直されず、「大きさの分からないノード」として隠れたままになる (ノードを足すと全部が消えて見えた)。
     // 測る前のノード (新しく足したもの) は、見積もった高さで表示する
+    const last = placed.current;
+    placed.current = positions;
     setNodes((prev) => {
       const old = new Map(prev.map((n) => [n.id, n]));
+      const multi = prev.filter((n) => n.selected).length > 1; // 複数選択はエディターの選択 (1 つ) では表せないので、そのまま保つ
       return model.nodes.map((n) => ({
         id: n.id,
         type: n.data.kind === 'pass' ? 'pass' : 'resource',
-        position: { x: positions[n.id]?.[0] ?? 0, y: positions[n.id]?.[1] ?? 0 },
+        position: placeNode(old.get(n.id), last[n.id], positions[n.id]),
+        dragging: old.get(n.id)?.dragging,
         data: { ...n.data, runtime: rt.get(n.id) ?? { errors: [], warnings: [] } },
-        selected: n.id === selectedId,
+        selected: multi ? !!old.get(n.id)?.selected : n.id === selectedId,
         width: n.width,
         initialHeight: n.height,
         ...(old.get(n.id)?.measured ? { measured: old.get(n.id)!.measured } : {}),
@@ -209,14 +216,22 @@ function NodeEditor() {
 
   const onNodesChange = useCallback((changes: NodeChange[]) => setNodes((ns) => applyNodeChanges(changes, ns)), []);
 
-  // 離したら位置を保存する
+  // 選んでいないノードを動かし始めたら、そのノードを選ぶ (クリックと同じ)
+  const onNodeDragStart = useCallback((_: unknown, node: Node, dragged: Node[]) => {
+    const n = parseNodeId(node.id);
+    if (n && dragged.length <= 1) studioStore.select({ kind: n.kind, name: n.name });
+  }, []);
+
+  // 離したら位置を保存する。保存できなければグラフの位置へ戻す
   const onNodeDragStop = useCallback(
     (_: unknown, __: Node, dragged: Node[]) => {
       if (!graph) return;
       const next = { ...savedPositions(graph.graph), ...positions };
       for (const n of nodes) next[n.id] = [n.position.x, n.position.y];
       for (const n of dragged) next[n.id] = [n.position.x, n.position.y];
-      void apply(withPositions(graph.graph, next), dragged.length > 1 ? `${dragged.length} 個のノードを移動` : `${dragged[0]?.id.replace(/^\w+:/, '')} を移動`);
+      void apply(withPositions(graph.graph, next), dragged.length > 1 ? `${dragged.length} 個のノードを移動` : `${dragged[0]?.id.replace(/^\w+:/, '')} を移動`).then((ok) => {
+        if (!ok) setNodes((ns) => ns.map((n) => (positions[n.id] && !n.dragging ? { ...n, position: { x: positions[n.id][0], y: positions[n.id][1] } } : n)));
+      });
     },
     [graph, nodes, positions, apply],
   );
@@ -412,11 +427,14 @@ function NodeEditor() {
     >
       <header className="panel-header">
         <span className="panel-title">ノードエディター</span>
-        {graphUnsaved && (
-          <span className="unsaved-mark" title="レンダーグラフ / パイプラインに保存していない変更があります (Ctrl+S ですべて保存)">
-            ● 未保存
-          </span>
-        )}
+        {/* 出たり消えたりでヘッダーが折り返すとキャンバスがずれるので、場所は常に取る */}
+        <span
+          className="unsaved-mark"
+          style={graphUnsaved ? undefined : { visibility: 'hidden' }}
+          title="レンダーグラフ / パイプラインに保存していない変更があります (Ctrl+S ですべて保存)"
+        >
+          ● 未保存
+        </span>
         <span className="spacer" />
         <button onClick={() => void doAddDrawNode(centerOfView())} title="メッシュを描くノードを加える (既定の VS / PS / パイプラインも作る。描画レイヤーの名前はノードの名前)">
           ＋ 描画ノード
@@ -427,13 +445,14 @@ function NodeEditor() {
         <button onClick={relayout} title="パスとリソースを、書く → 読むの順に左から右へ並べ直す">自動配置</button>
         <button onClick={() => flow.fitView({ padding: 0.15 })}>全体を表示</button>
       </header>
-      {status.text && <div className={`inspector-status ${status.kind}`} title={status.text}>{status.text.split('\n').slice(0, 3).join(' / ')}</div>}
       <div className="node-editor-canvas">
+        {status.text && <div className={`inspector-status node-editor-status ${status.kind}`} title={status.text}>{status.text.split('\n').slice(0, 3).join(' / ')}</div>}
         <ReactFlow
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}
           onNodesChange={onNodesChange}
+          onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onConnect={onConnect}
           onConnectEnd={onConnectEnd}
