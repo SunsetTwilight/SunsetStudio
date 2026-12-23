@@ -34,8 +34,8 @@ describe('リソースに画像を指定する', () => {
     expect(imageOf(r, 'tex')).toBeUndefined();
     expect(imageOf(removeNodes(g, ['res:tex']), 'tex')).toBeUndefined();
   });
-  it('パスが書いているテクスチャは、ノードの上では選ばない', () => {
-    expect(node(graph, 'res:tex')).toMatchObject({ canPick: false });
+  it('パスが書いているテクスチャは線で表し、ノードに出さない', () => {
+    expect(buildModel(graph).nodes.map((n) => n.id)).not.toContain('res:tex');
   });
 });
 function asRes(g: JsonObject) {

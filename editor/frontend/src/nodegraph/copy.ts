@@ -13,6 +13,7 @@ import type { JsonObject, JsonValue } from '../bridge/protocol';
 import { asArray, asObject, passesOf } from '../state/graph';
 import { connected, disconnected, parseNodeId, passId, resId, savedPositions, withPositions, type XY } from './model';
 import { constId, parseSourceId, samplerId } from './sources';
+import { deriveFlow, parsePort } from './flow';
 
 export interface NodeClip {
   passes: JsonObject[]; // グラフの順
@@ -47,7 +48,18 @@ export function copyNodes(g: JsonObject, ids: string[], shown: Record<string, XY
   const names = (kind: 'pass' | 'resource') => ids.map(parseNodeId).filter((n) => n?.kind === kind).map((n) => n!.name);
   const sources = (kind: 'const' | 'sampler') => ids.map(parseSourceId).filter((n) => n?.kind === kind).map((n) => n!.name);
   const passNames = new Set(names('pass'));
-  const resources = pick(asObject(g.resources), names('resource').filter((n) => !n.startsWith('$')));
+  // パスが書くリソースはノードに出ない。最初に書くパスと、それを受け取るパスを一緒にコピーしたら、間のリソースもコピーする
+  const flow = deriveFlow(g);
+  const between = new Set<string>();
+  for (const [to, from] of flow.links) {
+    const [t, f] = [parsePort(to), parsePort(from)];
+    if (!passNames.has(t.pass) || !passNames.has(f.pass)) continue;
+    const p = passesOf(g).find((x) => x.name === f.pass);
+    const res = String(asObject(asArray(p?.[f.side === 'out' ? 'outputs' : 'inputs'])[f.index]).res ?? '');
+    const first = passesOf(g).find((x) => asArray(x.outputs).some((o) => asObject(o).res === res));
+    if (passNames.has(String(first?.name))) between.add(res);
+  }
+  const resources = pick(asObject(g.resources), [...new Set([...names('resource'), ...between])].filter((n) => !n.startsWith('$')));
   const clip = {
     passes: passesOf(g).filter((p) => passNames.has(String(p.name))),
     resources,
@@ -58,7 +70,7 @@ export function copyNodes(g: JsonObject, ids: string[], shown: Record<string, XY
   };
   const copied = [
     ...clip.passes.map((p) => passId(String(p.name))),
-    ...Object.keys(resources).map(resId),
+    ...Object.keys(resources).filter((n) => !between.has(n)).map(resId),
     ...Object.keys(clip.constants).map(constId),
     ...Object.keys(clip.samplers).map(samplerId),
   ];

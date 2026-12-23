@@ -2,7 +2,8 @@
 //  ノードエディターのパネル (M4): ビューポートのレンダーグラフを、ノードと線で編集する
 //
 //    表示   パス (入力 / 出力、パイプライン、実行順、GPU 時間、実行しない理由、診断) とリソース (フォーマット、大きさ)。
-//           線は 書く (パス → リソース、橙) と 読む (リソース → パス、灰)。ラベルは使い方 (RTV0 / SRV など)
+//           線はパスからパスへの流れ (flow.ts)。橙 = 色 / 深度を受け取って重ねる、灰 = シェーダーで読む。ラベルはリソースの名前で、
+//           線を押すとリソースがインスペクターに出る。リソースのノードは、画像、まだ書かれていないもの、画面 ($backbuffer) だけ
 //    編集   ドラッグで移動 (位置はグラフの editor に保存)、ハンドルどうしをつなぐ (入力 / 出力を加える・差し替える)、
 //           Delete / Alt + ドラッグ / 線の右クリック / 入力の〇から引き抜く、で線を切る (cut.ts)、右クリックでパス / リソースを加える、クリックでインスペクターに表示
 //    結果   ノードを右クリック → そのノードの結果 (リソースならそれ自身、パスなら出力 / 入力のテクスチャ) だけを
@@ -75,6 +76,7 @@ import {
 } from './model';
 import { copyNodes, pasteNodes, type NodeClip } from './copy';
 import { edgesCrossing, type Point } from './cut';
+import { connectNewInput, parsePort, setDepthMode, type TypeOf } from './flow';
 import { nodeActions, nodeTypes, type NodeRuntime } from './nodes';
 import { AddPortDialog, addPort, type AddPortRequest } from './AddPortDialog';
 import {
@@ -236,6 +238,16 @@ function NodeEditor() {
       if (!r) rt.set(n.id, (r = { errors: [], warnings: [] }));
       r.types = t;
     }
+    // ノードに出さないリソースの診断は、書いているパスに出す
+    for (const [id, r] of [...rt]) {
+      if (!id.startsWith('res:') || r.errors.length + r.warnings.length === 0 || model.nodes.some((n) => n.id === id)) continue;
+      const writer = model.nodes.find((n) => n.data.kind === 'pass' && n.data.outputs.some((o) => o.res === id.slice(4)));
+      if (!writer) continue;
+      const w = rt.get(writer.id) ?? { errors: [], warnings: [] };
+      w.errors.push(...r.errors);
+      w.warnings.push(...r.warnings);
+      rt.set(writer.id, w);
+    }
     // 描くメッシュの数
     for (const [name, count] of Object.entries(meshes?.counts ?? {})) {
       let r = rt.get(`pass:${name}`);
@@ -294,6 +306,7 @@ function NodeEditor() {
       })),
     [meshes, showMeshes, selectedMesh],
   );
+  const selectedRes = selection?.kind === 'resource' ? selection.name : '';
   const graphEdges: Edge[] = useMemo(
     () =>
       (model?.edges ?? []).map((e) => ({
@@ -303,13 +316,14 @@ function NodeEditor() {
         target: e.target,
         targetHandle: e.targetHandle,
         label: e.label,
-        className: e.kind ? `rf-edge ${e.kind}` : e.write ? 'rf-edge write' : 'rf-edge read',
+        className: e.kind ? `rf-edge ${e.kind}` : `rf-edge ${e.write ? 'write' : 'read'}${e.res && e.res === selectedRes ? ' flow-active' : ''}`,
+        data: { res: e.res },
         labelBgPadding: [4, 2] as [number, number],
         labelBgBorderRadius: 3,
         // 入力の〇には線が 1 本だけなので、そこから線の端をつまめる (何もない所で離すと切れる)
-        reconnectable: e.write ? false : ('target' as const),
+        reconnectable: e.id.startsWith('w:') ? false : ('target' as const),
       })),
-    [model],
+    [model, selectedRes],
   );
   // 選んだ線は、作り直しても選んだまま (Delete で消せるように) にする
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set());
@@ -323,6 +337,12 @@ function NodeEditor() {
       return next;
     });
   }, []);
+
+  // 新しく作るテクスチャのフォーマットを決めるための、出力のシェーダーの型
+  const typeOf: TypeOf = useCallback((key) => {
+    const p = parsePort(key);
+    return p.side === 'out' ? portTypes?.passes[p.pass]?.outputs[p.index]?.type : undefined;
+  }, [portTypes]);
 
   const apply = useCallback(async (next: JsonObject, label: string) => {
     setStatus({ kind: 'busy', text: `${label}…` });
@@ -368,12 +388,12 @@ function NodeEditor() {
       }
       if (!graph || (c.target === old.target && c.targetHandle === old.targetHandle)) return;
       if (c.targetHandle === 'in:new') return onConnectRef.current(c); // 〇を足してつなぐ (元の線は残る)
-      const rest = removeEdges(graph.graph, [old.id]);
-      const r = connectSource(rest, c.source, c.target, c.targetHandle ?? '') ?? connect(rest, c.source, c.sourceHandle ?? '', c.target, c.targetHandle ?? '');
+      const rest = removeEdges(graph.graph, [old.id], typeOf);
+      const r = connectSource(rest, c.source, c.target, c.targetHandle ?? '') ?? connect(rest, c.source, c.sourceHandle ?? '', c.target, c.targetHandle ?? '', typeOf);
       if ('error' in r) return setStatus({ kind: 'error', text: r.error });
       void apply(r.graph, `つなぎ替え: ${r.label}`);
     },
-    [graph, apply, meshes, linkMesh, layerOfPass],
+    [graph, apply, meshes, linkMesh, layerOfPass, typeOf],
   );
 
   const onNodesChange = useCallback((changes: NodeChange[]) => setNodes((ns) => applyNodeChanges(changes, ns)), []);
@@ -412,6 +432,15 @@ function NodeEditor() {
       setNodeMenu(null);
       setSourceMenu({ x: e.clientX - (rect?.left ?? 0), y: e.clientY - (rect?.top ?? 0), pass, ...row });
     };
+    nodeActions.depthMode = (pass, mode) => {
+      const r = setDepthMode(graph.graph, pass, mode);
+      if ('error' in r) setStatus({ kind: 'error', text: r.error });
+      else void apply(r.graph, r.label);
+    };
+    nodeActions.selectResource = (name) => {
+      setLocalSel('');
+      studioStore.select({ kind: 'resource', name });
+    };
     nodeActions.setConst = (node, variable, value, label) => void apply(setConstValue(graph.graph, node, variable, value), `${node}.${variable}: ${label}`);
     nodeActions.setImage = (resource, image, label) => void apply(setResourceImage(graph.graph, resource, image), `${resource} の画像: ${label}`);
     nodeActions.setSampler = (node, patch) => void apply(setSampler(graph.graph, node, patch), `${node}: ${Object.values(patch).join(' ')}`);
@@ -445,9 +474,12 @@ function NodeEditor() {
     if (parseMeshId(c.source) !== null || c.targetHandle === MESH_HANDLE) return parseMeshId(c.source) !== null && c.targetHandle === MESH_HANDLE;
     const s = parseNodeId(c.source);
     const t = parseNodeId(c.target);
-    return !!s && !!t && s.kind !== t.kind;
+    if (!s || !t || c.source === c.target) return false;
+    if (s.kind === 'pass' && t.kind === 'pass') return /^(out|hold):\d/.test(c.sourceHandle ?? '') && /^(in|thru):/.test(handle);
+    return s.kind !== t.kind && !handle.startsWith('thru:');
   }, []);
 
+  const cutEdgesRef = useRef<(ids: string[]) => void>(() => {});
   const reconnecting = useRef(false); // 線のつなぎ替え中 (何もない所で離しても、描画ノードを作らない)
   // 「出力 +」を何もない所で離したら、そこに新しいテクスチャを作って出力にする
   const onConnectEnd = useCallback(
@@ -463,6 +495,14 @@ function NodeEditor() {
         return;
       }
       const n = parseNodeId(state.fromNode.id);
+      // 受け取る〇を真ん中からつまんで、何もない所で離したら、その線を切る (押しただけでは切らない)
+      const taken = /^(in|thru):(\d+)$/.exec(state.fromHandle?.id ?? '');
+      if (n?.kind === 'pass' && taken) {
+        const id = `${taken[1] === 'in' ? 'r' : 't'}:${n.name}:${taken[2]}`;
+        const a = state.from ? flow.flowToScreenPosition(state.from) : null;
+        if (a && Math.hypot(point.clientX - a.x, point.clientY - a.y) > 15 && model?.edges.some((x) => x.id === id)) cutEdgesRef.current([id]);
+        return;
+      }
       // 定数 / サンプラーの〇を何もない所で離したら、そこにノードを作ってつなぐ
       const from = /^(const|samp):(.+)$/.exec(state.fromHandle?.id ?? '');
       if (n?.kind === 'pass' && from) {
@@ -503,6 +543,15 @@ function NodeEditor() {
         if (linked) void apply(linked.graph, linked.label);
         return;
       }
+      const [sp, tp] = [parseNodeId(c.source), parseNodeId(c.target)];
+      if (toNew && sp?.kind === 'pass' && tp?.kind === 'pass') {
+        const d = model?.nodes.find((n) => n.id === c.target)?.data;
+        const copy = d?.kind === 'pass' && d.type === 'Copy';
+        const r = connectNewInput(graph.graph, sp.name, c.sourceHandle ?? '', tp.name, typeOf, copy ? 'CopySrc' : undefined);
+        if ('error' in r) return setStatus({ kind: 'error', text: r.error });
+        if (copy) return void apply(r.graph, `つなぐ: ${r.label}`);
+        return requestPort({ pass: tp.name, kind: 'input', name: r.res, link: r.res, graph: r.graph });
+      }
       const from = model?.nodes.find((n) => n.id === c.source)?.data;
       if (from?.kind === 'resource' && from.resKind === 'texture' && !isWritten(graph.graph, from.name))
         return setStatus({ kind: 'error', text: `${from.name} はまだ空です。ノードの「画像を選ぶ…」で画像を選ぶか、先にパスの出力を ${from.name} につないでください` });
@@ -515,7 +564,7 @@ function NodeEditor() {
         const depth = res?.kind === 'resource' && res.format.startsWith('D');
         if (toNew || !depth) return requestPort({ pass: passName.name, kind: toNew ? 'input' : 'output', name: resName.name.replace(/^\$/, ''), link: resName.name });
       }
-      const r = connect(graph.graph, c.source, c.sourceHandle ?? '', c.target, c.targetHandle ?? '');
+      const r = connect(graph.graph, c.source, c.sourceHandle ?? '', c.target, c.targetHandle ?? '', typeOf);
       if ('error' in r) return setStatus({ kind: 'error', text: r.error });
       const label = `つなぐ: ${r.label}`;
       // 新しい入力 (「+ 入力」へつないだ) は、パイプラインのテーブルが足りなければ広げてから送る
@@ -527,7 +576,7 @@ function NodeEditor() {
       }
       void apply(r.graph, label);
     },
-    [graph, model, portTypes, nodes, apply, linkMesh, layerOfPass],
+    [graph, model, portTypes, nodes, apply, linkMesh, layerOfPass, typeOf],
   );
 
   onConnectRef.current = onConnect;
@@ -542,13 +591,14 @@ function NodeEditor() {
       const mesh = (meshes?.edges ?? []).filter((e) => ids.has(e.id));
       const own = ids.size - mesh.length;
       void (async () => {
-        if (own > 0 && !(await apply(removeEdges(graph.graph, [...ids]), `線を切る (${own})`))) return;
+        if (own > 0 && !(await apply(removeEdges(graph.graph, [...ids], typeOf), `線を切る (${own})`))) return;
         const cur = studioStore.get().scene?.scene;
         if (cur && mesh.length > 0) await editScene(disconnectMeshes(cur, mesh, slotsOf), `メッシュの線を切る (${mesh.length})`);
       })();
     },
-    [graph, apply, meshes, editScene, slotsOf],
+    [graph, apply, meshes, editScene, slotsOf, typeOf],
   );
+  cutEdgesRef.current = cutEdges;
   const onDelete = useCallback(({ edges: de }: { nodes: Node[]; edges: Edge[] }) => cutEdges(de.map((e) => e.id)), [cutEdges]);
   // 線の端を何もない所で離したら切る (押しただけでは切らない)
   const reconnectFrom = useRef<Point>({ x: 0, y: 0 });
@@ -942,6 +992,10 @@ function NodeEditor() {
           onReconnect={onReconnect}
           onReconnectEnd={onReconnectEnd}
           onEdgeContextMenu={onEdgeContextMenu}
+          onEdgeClick={(_, edge) => {
+            const res = edge.data?.res;
+            if (typeof res === 'string' && res && !res.startsWith('$')) nodeActions.selectResource(res);
+          }}
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onConnect={onConnect}

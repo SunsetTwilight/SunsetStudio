@@ -912,6 +912,9 @@ input.viewer-range {
 }
 .rf-mesh-row .rf-in { width: 100%; }
 .rf-edge.write .react-flow__edge-path { stroke: var(--accent); stroke-width: 1.6; }
+.rf-in.wide, .rf-out.wide { width: auto; flex: 1; }
+.rf-in.narrow, .rf-out.narrow { width: auto; flex: none; }
+.rf-edge.flow-active .react-flow__edge-path { stroke-width: 2.8; }
 .rf-edge.read .react-flow__edge-path { stroke: #8c949e; stroke-width: 1.4; }
 .node-editor .panel-header button.active { border-color: #5fb58a; color: #8fd8b2; }
 .react-flow__edge.selected .react-flow__edge-path,

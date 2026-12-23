@@ -32,7 +32,7 @@ describe('定数とサンプラーのノード', () => {
     const g = linked();
     const m = buildModel(g, ports);
     expect(m.edges.map((e) => e.id)).toEqual(['c:Tone:1', 's:Tone:s0']);
-    expect(m.nodes.map((n) => n.id).sort()).toEqual(['const:Params', 'pass:Tone', 'samp:sampler']);
+    expect(m.nodes.map((n) => n.id).sort()).toEqual(['const:Params', 'pass:Tone', 'res:$backbuffer', 'samp:sampler']);
     expect(buildModel(g, ports, true).edges.map((e) => e.source)).toContain('src:frame');
     const pass = m.nodes.find((n) => n.id === 'pass:Tone')!.data;
     expect(pass.kind === 'pass' && pass.constants.map((c) => c.name)).toEqual(['Frame', 'Params']);
@@ -46,14 +46,14 @@ describe('定数とサンプラーのノード', () => {
     const g = removeEdges(linked(), ['c:Tone:1', 's:Tone:s0']);
     expect(sources(g)[1]).toEqual({ source: 'zero', bind: { param: 1 } });
     expect(linkedSampler(g, 'Tone', 's0')).toBe('');
-    expect(buildModel(g, ports).nodes).toHaveLength(3);
+    expect(buildModel(g, ports).nodes).toHaveLength(4);
   });
   it('ノードを消すと、つないでいた〇は未接続になる', () => {
     const g = linked();
     sources(g)[1].source = 'const:Params@b2'; // エディターが番号を付ける
     const r = removeNodes(g, ['const:Params', 'samp:sampler']);
     expect(sources(r)[1].source).toBe('zero');
-    expect(buildModel(r, ports).nodes.map((n) => n.id)).toEqual(['pass:Tone']);
+    expect(buildModel(r, ports).nodes.map((n) => n.id)).toEqual(['res:$backbuffer', 'pass:Tone']);
   });
   it('パスの名前を変えても、サンプラーのつながりは残る', () => {
     const g = renamePass(linked(), 'Tone', 'Grade') as JsonObject;

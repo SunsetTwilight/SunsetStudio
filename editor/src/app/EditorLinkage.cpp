@@ -803,6 +803,26 @@ void prepareGraph(ViewportRenderer& scene, gfx::rg::GraphDesc& graph, PipelineEd
 				next.state.depthStencilState.depthWriteMask = GfxDepthWriteMask::All;
 				commitPipeline(scene, pass.pipeline, next, edits);
 			}
+	// 深度の使い方 (R/W = DSV の出力、R = DSVRead の入力) を切り替えたら、パイプラインの書き込みも合わせる
+	auto usesDepth = [](const gfx::rg::PassDesc& p, gfx::rg::Access as) {
+		const auto& refs = as == gfx::rg::Access::DSV ? p.outputs : p.inputs;
+		return std::any_of(refs.begin(), refs.end(), [&](const auto& r) { return r.as == as; });
+	};
+	for (const auto& pass : graph.passes)
+	{
+		const gfx::rg::PassDesc* old = scene.graph().desc().findPass(pass.name);
+		if (!old || old->pipeline != pass.pipeline)
+			continue;
+		const bool toRead  = usesDepth(*old, gfx::rg::Access::DSV) && usesDepth(pass, gfx::rg::Access::DSVRead);
+		const bool toWrite = usesDepth(*old, gfx::rg::Access::DSVRead) && usesDepth(pass, gfx::rg::Access::DSV);
+		const gfx::rg::PipelineAsset* a = toRead || toWrite ? scene.pipelines().asset(pass.pipeline) : nullptr;
+		if (!a || a->compute || (toWrite && a->state.blendState.renderTarget[0].blendEnable))   // 半透明などは書かないまま
+			continue;
+		gfx::rg::PipelineAsset next = *a;
+		next.state.depthStencilState.depthEnable    = true;
+		next.state.depthStencilState.depthWriteMask = toWrite ? GfxDepthWriteMask::All : GfxDepthWriteMask::Zero;
+		commitPipeline(scene, pass.pipeline, next, edits);
+	}
 	fillPortNames(scene, graph);
 	// 3. 自作の定数は、どの b レジスタにつないだかを source に入れる (同じノードを別の cbuffer につなげるように)
 	for (auto& pass : graph.passes)

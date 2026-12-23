@@ -59,23 +59,22 @@ const pass = (g: JsonObject, name: string) => passesOf(g).find((p) => p.name ===
 const refs = (g: JsonObject, name: string, key: 'inputs' | 'outputs') => asArray(pass(g, name)[key]).map(asObject);
 
 describe('buildModel', () => {
-  it('パスとリソース (インポートを含む) をノードに、読み書きを線にする', () => {
+  it('パスと画面をノードに、パスからパスへの流れを線にする', () => {
     const m = buildModel(graph);
     const ids = m.nodes.map((n) => n.id).sort();
-    expect(ids).toEqual(['pass:Composite', 'pass:GBuffer', 'pass:Lighting', 'res:$backbuffer', 'res:depth', 'res:gbAlbedo', 'res:gbNormal', 'res:sceneColor'].sort());
-    expect(m.edges).toHaveLength(3 + 3 + 1 + 1 + 1);
-    const w = m.edges.find((e) => e.id === 'w:GBuffer:2')!;
-    expect(w).toMatchObject({ source: 'pass:GBuffer', sourceHandle: 'out:2', target: 'res:depth', targetHandle: 'in', label: 'DSV', write: true });
+    expect(ids).toEqual(['pass:Composite', 'pass:GBuffer', 'pass:Lighting', 'res:$backbuffer'].sort());
+    expect(m.edges).toHaveLength(3 + 1 + 1);
+    const w = m.edges.find((e) => e.id === 'w:Composite:0')!;
+    expect(w).toMatchObject({ source: 'pass:Composite', sourceHandle: 'out:0', target: 'res:$backbuffer', targetHandle: 'in', write: true });
     const r = m.edges.find((e) => e.id === 'r:Lighting:1')!;
-    expect(r).toMatchObject({ source: 'res:gbNormal', sourceHandle: 'out', target: 'pass:Lighting', targetHandle: 'in:1', label: 'SRV' });
+    expect(r).toMatchObject({ source: 'pass:GBuffer', sourceHandle: 'out:1', target: 'pass:Lighting', targetHandle: 'in:1', label: 'gbNormal' });
     const lighting = m.nodes.find((n) => n.id === 'pass:Lighting')!.data;
     expect(lighting.kind === 'pass' && lighting.inputs[1].bind).toBe('p1:1');
   });
 
   it('自動配置は書く → 読むの順に左から右へ並べる', () => {
     const p = autoLayout(buildModel(graph));
-    expect(p['pass:GBuffer'][0]).toBeLessThan(p['res:gbAlbedo'][0]);
-    expect(p['res:gbAlbedo'][0]).toBeLessThan(p['pass:Lighting'][0]);
+    expect(p['pass:GBuffer'][0]).toBeLessThan(p['pass:Lighting'][0]);
     expect(p['pass:Lighting'][0]).toBeLessThan(p['pass:Composite'][0]);
     // 位置のあるノードは保つ
     const kept = autoLayout(buildModel(graph), { 'pass:GBuffer': [999, 999] }, true);
@@ -119,7 +118,7 @@ describe('connect', () => {
     expect(refs(d.graph, 'GBuffer', 'outputs')[2]).toEqual({ res: 'depth', as: 'DSV', load: 'auto' });
   });
 
-  it('パスどうし、リソースどうしはつなげない', () => {
+  it('〇を足していないパスどうし、リソースどうしはつなげない', () => {
     expect('error' in connect(graph, 'pass:GBuffer', 'out:new', 'pass:Lighting', 'in:new')).toBe(true);
     expect('error' in connect(graph, 'res:depth', 'out', 'res:gbAlbedo', 'in')).toBe(true);
   });
@@ -127,12 +126,12 @@ describe('connect', () => {
 
 describe('削除と追加', () => {
   it('線を消すと未接続にする (定義名と使い方、ノードの〇は残す)。Copy のコピー元 / 先も残す', () => {
-    const g = removeEdges(graph, ['r:Lighting:1', 'w:GBuffer:0']);
-    expect(refs(g, 'Lighting', 'inputs').map((r) => r.res ?? '')).toEqual(['gbAlbedo', '', 'depth']);
+    const g = removeEdges(graph, ['r:Lighting:0', 'r:Lighting:1']);
+    expect(refs(g, 'Lighting', 'inputs').map((r) => r.res ?? '')).toEqual(['', '', 'depth']);
     expect(refs(g, 'Lighting', 'inputs')[1]).toMatchObject({ as: 'SRV', bind: { param: 1, offset: 1 } });
-    expect(refs(g, 'GBuffer', 'outputs').map((r) => r.res ?? '')).toEqual(['', 'gbNormal', 'depth']);
+    expect(refs(g, 'GBuffer', 'outputs').map((r) => r.res ?? '')).toEqual(['gbAlbedo', 'gbNormal', 'depth']);
     // 線がなくなる (未接続)
-    expect(buildModel(g).edges.some((e) => e.id === 'r:Lighting:1' || e.id === 'w:GBuffer:0')).toBe(false);
+    expect(buildModel(g).edges.some((e) => e.id === 'r:Lighting:1' || e.id === 'r:Lighting:0')).toBe(false);
     const copy: JsonObject = {
       ...graph,
       passes: [{ name: 'C', type: 'Copy', inputs: [{ res: 'gbAlbedo', as: 'CopySrc' }], outputs: [{ res: 'sceneColor', as: 'CopyDst' }] }],
@@ -142,7 +141,7 @@ describe('削除と追加', () => {
     // つなぎ直すと、未接続のときのフォーマットは外す
     const f = connect({ ...graph, passes: [{ name: 'P', type: 'Raster', outputs: [{ name: 'o', as: 'RTV0', format: 'R32_Uint' }] }] }, 'pass:P', 'out:0', 'res:gbAlbedo', 'in');
     if ('error' in f) throw new Error(f.error);
-    expect(refs(f.graph, 'P', 'outputs')[0]).toEqual({ name: 'o', as: 'RTV0', res: 'gbAlbedo' });
+    expect(refs(f.graph, 'P', 'outputs')[0]).toEqual({ name: 'o', as: 'RTV0', load: 'auto', res: 'gbAlbedo' });
   });
 
   it('未接続の入力 / 出力を加え、定義名を変える', () => {

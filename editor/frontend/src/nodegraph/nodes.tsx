@@ -2,6 +2,8 @@
 //  ノードエディターのノード (React Flow のカスタムノード)
 //
 //    PassNode      パス。左に入力 (in:<番号>)、右に出力 (out:<番号>)、最後の行に新しい入力 / 出力 (+)。
+//                  色と深度の出力は左にも〇 (thru:<番号>) があり、前のノードの結果を受け取って重ねる (flow.ts)。
+//                  深度を比べるだけの入力 (DSVRead) は、右の〇 (hold:<番号>) からそのまま次へ渡す
 //                  行には定義名を出す (未接続は薄く。つないだリソースは線とツールチップで分かる)。
 //                  入力 / 出力はシェーダーの宣言で決まり、線を消しても〇は残る。シェーダーにないものは ⚠
 //    ResourceNode  リソース。左 (in) に書くパス、右 (out) から読むパス
@@ -26,6 +28,8 @@ import type { JsonValue } from '../bridge/protocol';
 export const nodeActions = {
   pick: (_e: React.MouseEvent, _pass: string, _row: { constant: ConstRow } | { sampler: SamplerRow }) => {},
   add: (_pass: string, _side: 'input' | 'output') => {},
+  depthMode: (_pass: string, _mode: 'read' | 'write') => {},
+  selectResource: (_resource: string) => {},
   setConst: (_node: string, _variable: string, _value: JsonValue, _label: string) => {},
   setImage: (_resource: string, _image: ResourceImage | null, _label: string) => {},
   setSampler: (_node: string, _patch: { filter?: string; address?: string }) => {},
@@ -72,7 +76,7 @@ function refLabel(r: RefInfo) {
   return r.bind ? `${r.as} ${r.bind}` : r.as;
 }
 function refTitle(r: RefInfo, output: boolean) {
-  const link = r.res ? (output ? `→ ${r.res}` : `← ${r.res}`) : output ? '未接続 (パス専用のテクスチャに書く)' : '未接続 (0 を読む)';
+  const link = r.res ? (output ? `リソース ${r.res}` : `← ${r.res}`) : output ? '未接続 (パス専用のテクスチャに書く)' : '未接続 (0 を読む)';
   return [r.name, link, r.as, r.bind ? `bind ${r.bind}` : '', r.load ? `load ${r.load}` : ''].filter(Boolean).join(' · ');
 }
 function refClass(r: RefInfo) {
@@ -87,12 +91,31 @@ export function PassNode({ id, data, selected }: NodeProps & { data: PassFlowDat
   const rt = data.runtime;
   // 〇が増減したら測り直してもらう (ノードの大きさが変わらないと React Flow は測り直さず、新しい〇の線が描かれない)
   const measure = useUpdateNodeInternals();
-  const ports = [data.layer, data.inputs.length, data.outputs.length, data.constants.map((c) => c.index), data.samplers.map((x) => x.register)].join('|');
+  const ports = [data.layer, data.inputs.map((r) => r.as === 'DSVRead'), data.outputs.map((r) => !!r.through), data.constants.map((c) => c.index), data.samplers.map((x) => x.register)].join('|');
   useEffect(() => measure(id), [measure, id, ports]);
-  const rows = Math.max(data.inputs.length, data.outputs.length);
   const cls = ['rf-node', 'rf-pass', selected ? 'selected' : '', rt.skipped ? 'skipped' : '', rt.errors.length ? 'has-error' : rt.warnings.length ? 'has-warning' : '']
     .filter(Boolean)
     .join(' ');
+  // 入力の行。深度を比べるだけの入力 (hold) は、R/W に切り替えても行が動かないように、出力のあとに出す
+  const inputRow = (input: RefInfo, i: number) => {
+          const hold = input.as === 'DSVRead'; // 深度を比べるだけ: 書かずに次へ渡す
+          return (
+            <div key={`i${i}`} className="rf-row">
+              <span className="rf-in wide" title={hold ? `${refTitle(input, false)}\n深度を比べるだけで、書かずに右へ渡す` : refTitle(input, false)}>
+                <Handle type="target" position={Position.Left} id={`in:${i}`} className={`rf-handle ${hold ? 'write' : 'read'}`} />
+                <span className={refClass(input)}>{input.name || input.res || `in${i}`}</span>
+                <TypeTag t={rt.types?.inputs[i]} />
+                <span className="rf-as">{hold ? '' : refLabel(input)}</span>
+              </span>
+              {hold && (
+                <span className="rf-out narrow">
+                  <button className="rf-chip nodrag" title="深度の使い方: 比べるだけ (R)。押すと、比べて書く (R/W) に変える" onClick={() => nodeActions.depthMode(data.name, 'write')}>R</button>
+                  <Handle type="source" position={Position.Right} id={`hold:${i}`} className="rf-handle write" />
+                </span>
+              )}
+            </div>
+          );
+  };
   return (
     <div className={cls} title={diagTitle(rt) || undefined}>
       <div className="rf-head">
@@ -127,34 +150,30 @@ export function PassNode({ id, data, selected }: NodeProps & { data: PassFlowDat
             )}
           </div>
         )}
-        {Array.from({ length: rows }, (_, i) => {
-          const input = data.inputs[i];
-          const output = data.outputs[i];
-          return (
-            <div key={i} className="rf-row">
-              <span className="rf-in" title={input ? refTitle(input, false) : undefined}>
-                {input && (
-                  <>
-                    <Handle type="target" position={Position.Left} id={`in:${i}`} className="rf-handle read" />
-                    <span className={refClass(input)}>{input.name || input.res || `in${i}`}</span>
-                    <TypeTag t={rt.types?.inputs[i]} />
-                    <span className="rf-as">{refLabel(input)}</span>
-                  </>
-                )}
-              </span>
-              <span className="rf-out" title={output ? refTitle(output, true) : undefined}>
-                {output && (
-                  <>
-                    <span className="rf-as">{refLabel(output)}</span>
-                    <TypeTag t={rt.types?.outputs[i]} />
-                    <span className={refClass(output)}>{output.name || output.res || `out${i}`}</span>
-                    <Handle type="source" position={Position.Right} id={`out:${i}`} className="rf-handle write" />
-                  </>
-                )}
-              </span>
-            </div>
-          );
-        })}
+        {data.inputs.map((input, i) => input.as !== 'DSVRead' && inputRow(input, i))}
+        {data.outputs.map((output, i) => (
+          <div key={`o${i}`} className="rf-row rf-through-row" title={refTitle(output, true)}>
+            <span className="rf-in narrow" title={output.through ? '前のノードの結果を受け取って重ねる。未接続なら、消してから描く' : undefined}>
+              {output.through && <Handle type="target" position={Position.Left} id={`thru:${i}`} className="rf-handle write" />}
+            </span>
+            <span className="rf-out wide">
+              {output.res && !output.used && (
+                <button className="rf-chip open nodrag" title="この結果はどのノードも受け取っていない。押すと、書いているリソースをインスペクターに出す" onClick={(e) => { e.stopPropagation(); nodeActions.selectResource(output.res); }}>
+                  {output.res}
+                </button>
+              )}
+              {output.as === 'DSV' ? (
+                <button className="rf-chip nodrag" title="深度の使い方: 比べて書く (R/W)。押すと、比べるだけ (R) に変える" onClick={() => nodeActions.depthMode(data.name, 'read')}>R/W</button>
+              ) : (
+                <span className="rf-as">{refLabel(output)}</span>
+              )}
+              <TypeTag t={rt.types?.outputs[i]} />
+              <span className={refClass(output)}>{output.name || output.res || `out${i}`}</span>
+              <Handle type="source" position={Position.Right} id={`out:${i}`} className="rf-handle write" />
+            </span>
+          </div>
+        ))}
+        {data.inputs.map((input, i) => input.as === 'DSVRead' && inputRow(input, i))}
         {data.constants.map((c) => {
           const open = c.source === 'zero';
           return (

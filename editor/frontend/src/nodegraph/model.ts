@@ -6,8 +6,10 @@
 //    res:<名前>   リソース。左 (in) に書くパス、右 (out) から読むパスがつながる。$ で始まるものはインポート
 //    mesh:<id>    シーンのメッシュ (meshes.ts。グラフには位置だけを持つ)
 //  線
-//    w:<パス>:<番号>  パスの出力 → リソース (書く)
-//    r:<パス>:<番号>  リソース → パスの入力 (読む)
+//    r:<パス>:<番号>  パスの入力が受け取る線 (前に書いたパスの出力か、画像などのリソースのノードから)
+//    t:<パス>:<番号>  色 / 深度の出力の左の〇 (thru:<番号>) が受け取る線 (前の結果に重ねる。flow.ts)
+//    w:<パス>:<番号>  最後に書くパスの出力 → $ のリソース (画面)
+//  パスが書くリソースはノードに出さず、線の上に名前を出す (線を選ぶとインスペクターに出る)
 //  ノードの位置はグラフの JSON の editor.nodes に { "pass:GBuffer": [x, y] } の形で持つ (エンジンは保つだけ)。
 //  入力 / 出力は定義名 (name) を持ち、リソース (res) は省略できる (未接続)。未接続の入力 (SRV / UAV) は 0 を読み、
 //  未接続の出力はエンジンがパス専用のテクスチャ "<パス>.<定義名>" を作って書く。
@@ -22,6 +24,7 @@ import type { JsonObject, JsonValue, NodeResourceVar, PortTypes } from '../bridg
 import { dropImages, imageOf, isWritten, renameImage, type ResourceImage } from './images';
 import { builtinId, constId, linkedSampler, removeSources, samplerId, savedNodes, sourceLabel, type SourceNodeData } from './sources';
 import { asArray, asObject, passesOf } from '../state/graph';
+import { canPassThrough, connectFlow, connectToResource, cutFlow, deriveFlow, dropUnused, parsePort, portKey, type TypeOf } from './flow';
 
 export type XY = [number, number];
 
@@ -32,6 +35,8 @@ export interface RefInfo {
   as: string;
   load?: string;
   bind?: string; // "p1:o2"
+  through?: boolean; // 左の〇で前の結果を受け取れる出力
+  used?: boolean; // 結果をだれかが受け取っている (出力)
 }
 
 export interface PassNodeData extends Record<string, unknown> {
@@ -78,7 +83,7 @@ export const RES_WIDTH = 190;
 export const ROW_HEIGHT = 22;
 
 export function passNodeHeight(d: { inputs: unknown[]; outputs: unknown[]; layer?: string; constants?: unknown[]; samplers?: unknown[] }) {
-  return 52 + ROW_HEIGHT * (Math.max(d.inputs.length, d.outputs.length) + (d.constants?.length ?? 0) + (d.samplers?.length ?? 0) + (d.layer ? 2 : 1));
+  return 52 + ROW_HEIGHT * (d.inputs.length + d.outputs.length + (d.constants?.length ?? 0) + (d.samplers?.length ?? 0) + (d.layer ? 2 : 1));
 }
 export const RES_HEIGHT = 58;
 export const PICK_HEIGHT = 28; // 画像を選ぶ行
@@ -197,6 +202,7 @@ export interface ModelEdge {
   label: string;
   write: boolean;
   kind?: 'const' | 'sampler';
+  res?: string; // 線を流れるリソース
 }
 
 // ports: シェーダーから読んだ定数とサンプラーの〇 (graph.portTypes)。builtins: frame / lights / object もノードと線で出す
@@ -210,8 +216,16 @@ export function buildModel(graph: JsonObject, ports: PortTypes | null = null, bu
   for (const p of passesOf(graph))
     for (const key of ['inputs', 'outputs'] as const)
       for (const r of refsOf(p, key)) if (r.res.startsWith('$')) resourceNames.add(r.res);
+  resourceNames.add('$backbuffer'); // 画面。線をすべて切っても残す
 
-  for (const name of resourceNames) {
+  // パスが書くリソースは線で表す。書く前に読んでいるものがあれば、つながりが分かるようにノードも出す
+  const flow = deriveFlow(graph);
+  const shown = new Set([...resourceNames].filter((n) => n.startsWith('$') || !flow.last.has(n)));
+  for (const p of passesOf(graph))
+    for (const r of refsOf(p, 'inputs')) if (resourceNames.has(r.res) && !flow.links.has(portKey('in', r.index, String(p.name ?? '')))) shown.add(r.res);
+  const used = new Set([...flow.links.values(), ...[...flow.last].filter(([res]) => res.startsWith('$')).map(([, key]) => key)]);
+
+  for (const name of shown) {
     const r = asObject(resources[name]);
     const imported = name.startsWith('$');
     const image = imageOf(graph, name);
@@ -222,7 +236,7 @@ export function buildModel(graph: JsonObject, ports: PortTypes | null = null, bu
         kind: 'resource',
         name,
         imported,
-        format: image ? (image.srgb ? '画像 (sRGB)' : '画像 (リニア)') : imported ? 'インポート' : String(r.format ?? ''),
+        format: image ? (image.srgb ? '画像 (sRGB)' : '画像 (リニア)') : imported ? (name === '$backbuffer' ? '画面' : 'インポート') : String(r.format ?? ''),
         size: imported || image ? '' : sizeText(r),
         resKind: image ? 'image' : imported ? 'imported' : String(r.kind ?? 'texture'),
         image,
@@ -243,7 +257,7 @@ export function buildModel(graph: JsonObject, ports: PortTypes | null = null, bu
       enabled: p.enabled !== false,
       layer: String(asObject(asObject(p.content).drawList).layer ?? '') || undefined,
       inputs: refsOf(p, 'inputs'),
-      outputs: refsOf(p, 'outputs'),
+      outputs: refsOf(p, 'outputs').map((r) => ({ ...r, through: canPassThrough(r.as), used: used.has(portKey('out', r.index, name)) })),
       constants: asArray(p.constants).map((v, index) => {
         const port = ports?.passes[name]?.constants.find((c) => c.index === index);
         const source = String(asObject(v).source ?? '');
@@ -267,28 +281,28 @@ export function buildModel(graph: JsonObject, ports: PortTypes | null = null, bu
     for (const s of data.samplers)
       if (s.link) edges.push({ id: `s:${name}:${s.register}`, source: samplerId(s.link), sourceHandle: 'out', target: passId(name), targetHandle: `samp:${s.register}`, label: '', write: false, kind: 'sampler' });
     nodes.push({ id: passId(name), data, width: PASS_WIDTH, height: passNodeHeight(data) });
-    for (const r of data.inputs)
-      if (resourceNames.has(r.res))
-        edges.push({
-          id: `r:${name}:${r.index}`,
-          source: resId(r.res),
-          sourceHandle: 'out',
-          target: passId(name),
-          targetHandle: `in:${r.index}`,
-          label: r.as,
-          write: false,
-        });
-    for (const r of data.outputs)
-      if (resourceNames.has(r.res))
-        edges.push({
-          id: `w:${name}:${r.index}`,
-          source: passId(name),
-          sourceHandle: `out:${r.index}`,
-          target: resId(r.res),
-          targetHandle: 'in',
-          label: r.as,
-          write: true,
-        });
+    // 受け取る線: 渡すパスの〇から。だれも書いていないリソース (画像など) はそのノードから
+    const receive = (id: string, r: RefInfo, side: 'in' | 'out', targetHandle: string) => {
+      const from = flow.links.get(portKey(side, r.index, name));
+      const src = from ? parsePort(from) : null;
+      if (!src && (side === 'out' || !shown.has(r.res))) return;
+      edges.push({
+        id,
+        source: src ? passId(src.pass) : resId(r.res),
+        sourceHandle: src ? `${src.side === 'out' ? 'out' : 'hold'}:${src.index}` : 'out',
+        target: passId(name),
+        targetHandle,
+        label: r.res,
+        write: side === 'out' || r.as === 'DSVRead',
+        res: r.res,
+      });
+    };
+    for (const r of data.inputs) receive(`r:${name}:${r.index}`, r, 'in', `in:${r.index}`);
+    for (const r of data.outputs) {
+      receive(`t:${name}:${r.index}`, r, 'out', `thru:${r.index}`);
+      if (r.res.startsWith('$') && flow.last.get(r.res) === portKey('out', r.index, name))
+        edges.push({ id: `w:${name}:${r.index}`, source: passId(name), sourceHandle: `out:${r.index}`, target: resId(r.res), targetHandle: 'in', label: '', write: true, res: r.res });
+    }
   }
   for (const n of savedNodes(graph, (ports?.constants ?? {}) as Record<string, NodeResourceVar[]>)) nodes.push(n);
   const ids = new Set(nodes.map((n) => n.id));
@@ -324,7 +338,7 @@ export function withPositions(graph: JsonObject, positions: Record<string, XY>):
 // dagre で左 → 右に並べる。keep にある位置は保つ (only = 位置のないノードだけを並べる)
 export function autoLayout(model: { nodes: ModelNode[]; edges: ModelEdge[] }, keep: Record<string, XY> = {}, onlyMissing = false): Record<string, XY> {
   const g = new dagre.graphlib.Graph();
-  g.setGraph({ rankdir: 'LR', nodesep: 28, ranksep: 70, marginx: 20, marginy: 20 });
+  g.setGraph({ rankdir: 'LR', nodesep: 28, ranksep: 110, marginx: 20, marginy: 20 });
   g.setDefaultEdgeLabel(() => ({}));
   for (const n of model.nodes) g.setNode(n.id, { width: n.width, height: n.height });
   for (const e of model.edges) g.setEdge(e.source, e.target);
@@ -396,11 +410,13 @@ export function disconnected(ref: JsonValue): JsonObject {
 
 export type ConnectResult = { graph: JsonObject; label: string } | { error: string };
 
-// source (ノードとハンドル) → target をつなぐ。リソース → パスの入力、パスの出力 → リソースだけ
-export function connect(graph: JsonObject, source: string, sourceHandle: string, target: string, targetHandle: string): ConnectResult {
+// source (ノードとハンドル) → target をつなぐ。パスの〇 → パスの〇 / 画面、リソース → パスの入力
+export function connect(graph: JsonObject, source: string, sourceHandle: string, target: string, targetHandle: string, typeOf?: TypeOf): ConnectResult {
   const s = parseNodeId(source);
   const t = parseNodeId(target);
-  if (!s || !t || s.kind === t.kind) return { error: 'パスとリソースのあいだだけをつなげます' };
+  if (!s || !t || (s.kind === 'resource' && t.kind === 'resource')) return { error: 'リソースどうしはつなげません' };
+  if (s.kind === 'pass' && t.kind === 'pass') return connectFlow(graph, s.name, sourceHandle, t.name, targetHandle, typeOf);
+  if (s.kind === 'resource' && targetHandle.startsWith('thru:')) return { error: '画像や空のテクスチャには重ねて描けません。左の「入力」の〇へつないでください' };
 
   if (s.kind === 'resource' && t.kind === 'pass') {
     // 読む: リソース → パスの入力
@@ -423,13 +439,10 @@ export function connect(graph: JsonObject, source: string, sourceHandle: string,
   // 書く: パスの出力 → リソース
   const res = t.name;
   const pass = s.name;
+  if (sourceHandle !== 'out:new') return connectToResource(graph, pass, sourceHandle, res, typeOf);
   const next = passesOf(graph).map((p) => {
     if (p.name !== pass) return p;
     const outputs = asArray(p.outputs).map(asObject);
-    if (sourceHandle.startsWith('out:') && sourceHandle !== 'out:new') {
-      const i = Number(sourceHandle.slice(4));
-      return { ...p, outputs: outputs.map((r, k) => (k === i ? connected(r, res) : r)) };
-    }
     const as = nextOutputAs(p, formatOf(graph, res));
     const ref: JsonObject = { res, as };
     if (as.startsWith('RTV') || as === 'DSV') ref.load = 'auto'; // 最初に書くパスなら消し、あとのパスなら重ねる
@@ -440,29 +453,8 @@ export function connect(graph: JsonObject, source: string, sourceHandle: string,
 }
 
 // 線を消す。入力 / 出力 (ノードの〇) は残して未接続にする
-export function removeEdges(graph0: JsonObject, edgeIds: string[]): JsonObject {
-  const graph = removeSources(graph0, edgeIds, []);
-  const drop = new Map<string, { inputs: Set<number>; outputs: Set<number> }>();
-  for (const id of edgeIds) {
-    const m = /^([rw]):(.*):(\d+)$/.exec(id);
-    if (!m) continue;
-    const entry = drop.get(m[2]) ?? { inputs: new Set<number>(), outputs: new Set<number>() };
-    (m[1] === 'r' ? entry.inputs : entry.outputs).add(Number(m[3]));
-    drop.set(m[2], entry);
-  }
-  return setPasses(
-    graph,
-    passesOf(graph).map((p) => {
-      const d = drop.get(String(p.name));
-      if (!d) return p;
-      const cut = (refs: JsonValue[], hit: Set<number>) => refs.map((v, i) => (hit.has(i) ? disconnected(v) : v));
-      return {
-        ...p,
-        inputs: cut(asArray(p.inputs), d.inputs),
-        outputs: cut(asArray(p.outputs), d.outputs),
-      };
-    }),
-  );
+export function removeEdges(graph: JsonObject, edgeIds: string[], typeOf?: TypeOf): JsonObject {
+  return cutFlow(removeSources(graph, edgeIds, []), edgeIds, typeOf);
 }
 
 // ノードを消す。パスは after の参照も消す。リソースを読み書きしていた入力 / 出力は、〇を残して未接続にする
@@ -488,7 +480,7 @@ export function removeNodes(graph0: JsonObject, nodeIds: string[]): JsonObject {
   for (const r of resources) delete res[r];
   const positions = savedPositions(graph);
   for (const id of nodeIds) delete positions[id];
-  return withPositions(dropImages({ ...graph, resources: res, passes: nextPasses }, resources), positions);
+  return withPositions(dropUnused(graph, dropImages({ ...graph, resources: res, passes: nextPasses }, resources)), positions);
 }
 
 function uniqueName(base: string, taken: Set<string>): string {
