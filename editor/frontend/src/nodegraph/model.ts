@@ -382,13 +382,13 @@ function nextOutputAs(pass: JsonObject, format: string): string {
 }
 
 // 入力 / 出力にリソースをつなぐ。format (未接続のときに作るテクスチャのフォーマット) は外し、リソースのフォーマットにする
-function connected(ref: JsonObject, res: string): JsonObject {
+export function connected(ref: JsonObject, res: string): JsonObject {
   const { format: _format, ...rest } = ref;
   void _format;
   return { ...rest, res };
 }
 
-function disconnected(ref: JsonValue): JsonObject {
+export function disconnected(ref: JsonValue): JsonObject {
   const { res: _res, ...rest } = asObject(ref);
   void _res;
   return rest;

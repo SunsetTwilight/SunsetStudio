@@ -13,6 +13,7 @@
 //           物体の描画レイヤーが変わる。何もない所で離すと、新しい描画ノードを作ってつなぐ。ヘッダーの「メッシュ」で隠せる
 //    定数   cbuffer とサンプラーの〇。名札を押してつなぐ相手を選ぶ。自作の定数とサンプラーはノードから線でつなぐ (sources.ts)
 //    ＋     入出力の宣言ファイル (.io.hlsli) に宣言を書き足して、〇を足す (AddPortDialog.tsx)
+//    コピー Ctrl+C / Ctrl+V / Ctrl+D と右クリックのメニュー (copy.ts)
 //    操作   自動配置 (dagre)、全体を表示
 //  編集はすべてグラフ全体の JSON を graph.set で送る (コンパイルできなければエラーで前のまま、元に戻す / やり直すが効く)。
 // ============================================================
@@ -69,6 +70,7 @@ import {
   type PreviewTarget,
   type XY,
 } from './model';
+import { copyNodes, pasteNodes, type NodeClip } from './copy';
 import { edgesCrossing, type Point } from './cut';
 import { nodeActions, nodeTypes, type NodeRuntime } from './nodes';
 import { AddPortDialog, addPort, type AddPortRequest } from './AddPortDialog';
@@ -108,6 +110,9 @@ function selectNode(nodeId: string) {
   if (mesh !== null) studioStore.select({ kind: 'object', id: mesh });
   else if (n) studioStore.select({ kind: n.kind, name: n.name });
 }
+
+// コピーしたノード (パネルを閉じても残す。別のプロジェクトにはシェーダーがないので貼り付けない)
+let clipboard: { clip: NodeClip; project: string } | null = null;
 
 const SHOW_SOURCES_KEY = 'studio.nodeEditor.showSources';
 const SHOW_MESHES_KEY = 'studio.nodeEditor.showMeshes';
@@ -155,6 +160,7 @@ function NodeEditor() {
   const [newShader, setNewShader] = useState<{ pass: string; pipeline: string; stage: Stage } | null>(null);
   const wrapper = useRef<HTMLDivElement>(null);
   const [edgeMenu, setEdgeMenu] = useState<{ x: number; y: number; ids: string[] } | null>(null);
+  const pastedIds = useRef<Set<string> | null>(null); // 貼り付けて、まだ画面に出ていないノード
   const [knife, setKnife] = useState<Point[] | null>(null); // Alt + ドラッグでなぞっている線 (画面の座標)
   const [portRequest, setPortRequest] = useState<(Omit<AddPortRequest, 'name'> & { name?: string }) | null>(null);
   const [sourceMenu, setSourceMenu] = useState<{ x: number; y: number; pass: string; constant?: ConstRow; sampler?: SamplerRow } | null>(null);
@@ -225,6 +231,10 @@ function NodeEditor() {
     placed.current = positions;
     setNodes((prev) => {
       const old = new Map(prev.map((n) => [n.id, n]));
+      // 貼り付けた直後は、貼り付けたノードを選ぶ
+      const pasted = pastedIds.current;
+      const pasting = !!pasted && model.nodes.some((n) => pasted.has(n.id));
+      if (pasting) pastedIds.current = null;
       const multi = prev.filter((n) => n.selected).length > 1; // 複数選択はエディターの選択 (1 つ) では表せないので、そのまま保つ
       return [...model.nodes, ...(showMeshes ? (meshes?.nodes ?? []) : [])].map((n) => ({
         id: n.id,
@@ -232,7 +242,7 @@ function NodeEditor() {
         position: placeNode(old.get(n.id), last[n.id], positions[n.id]),
         dragging: old.get(n.id)?.dragging,
         data: n.data.kind === 'mesh' ? n.data : { ...n.data, runtime: rt.get(n.id) ?? { errors: [], warnings: [] } },
-        selected: multi ? !!old.get(n.id)?.selected : n.id === selectedId,
+        selected: pasting ? pasted.has(n.id) : multi ? !!old.get(n.id)?.selected : n.id === selectedId,
         width: n.width,
         initialHeight: n.height,
         ...(old.get(n.id)?.measured ? { measured: old.get(n.id)!.measured } : {}),
@@ -719,6 +729,87 @@ function NodeEditor() {
     void apply(r.graph, `リソース ${r.name} を追加`).then((ok) => ok && studioStore.select({ kind: 'resource', name: r.name }));
   };
 
+  // ---- コピー / 貼り付け / 複製 ----
+  const projectFile = () => studioStore.get().project?.file ?? '';
+  // メニューを開いたノード。複数選んだ中の 1 つなら、選んだノードすべて
+  const copyTargets = (nodeId?: string): string[] => {
+    const picked = nodes.filter((n) => n.selected).map((n) => n.id);
+    return nodeId && !picked.includes(nodeId) ? [nodeId] : picked;
+  };
+  const makeClip = (ids: string[]): NodeClip | null => {
+    if (!graph || ids.length === 0) return null;
+    const clip = copyNodes(graph.graph, ids, Object.fromEntries(nodes.map((n) => [n.id, [n.position.x, n.position.y] as XY])));
+    if (!clip) setStatus({ kind: 'error', text: 'コピーできるのは、パス、リソース、自作の定数、サンプラーです (メッシュはシーンのパネルの「複製」で増やせます)' });
+    return clip;
+  };
+  const doCopy = (ids: string[]) => {
+    const clip = makeClip(ids);
+    if (!clip) return;
+    clipboard = { clip, project: projectFile() };
+    setStatus({ kind: 'ok', text: `${clip.count} 個のノードをコピーしました (Ctrl+V で貼り付け)` });
+  };
+  const insertClip = async (clip: NodeClip, at: XY | { offset: number }, verb: string) => {
+    if (!graph) return;
+    const r = pasteNodes(withShownPositions(graph.graph), clip, at);
+    pastedIds.current = new Set(r.ids);
+    if (!(await apply(r.graph, `${verb}: ${r.label}`))) {
+      pastedIds.current = null;
+      return;
+    }
+    setSelectedEdges(new Set()); // 元の線を選んだままにしない (続けて Delete を押したときに消えるため)
+    if (r.ids.length === 1) pickNode(r.ids[0]);
+    else {
+      setLocalSel('');
+      studioStore.select(null);
+    }
+  };
+  const pasteCount = useRef({ key: '', n: 0 });
+  const doPaste = (at: XY) => {
+    if (!clipboard) return setStatus({ kind: 'error', text: 'コピーしたノードがありません' });
+    if (clipboard.project !== projectFile()) return setStatus({ kind: 'error', text: '別のプロジェクトでコピーしたノードは貼り付けられません (シェーダーとパイプラインのファイルがないため)' });
+    // 同じ所に続けて貼り付けたら、重ならないようにずらす
+    const key = at.map(Math.round).join();
+    pasteCount.current = { key, n: pasteCount.current.key === key ? pasteCount.current.n + 1 : 0 };
+    const d = pasteCount.current.n * 40;
+    void insertClip(clipboard.clip, [at[0] + d, at[1] + d], '貼り付け');
+  };
+  const doDuplicate = (ids: string[]) => {
+    const clip = makeClip(ids);
+    if (clip) void insertClip(clip, { offset: 40 }, '複製');
+  };
+  // キーは、最後に押した所がこのパネルのときだけ受ける。貼り付ける場所はマウスの位置
+  const pointer = useRef<Point | null>(null);
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  keys.current = (e) => {
+    if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+    const key = e.key.toLowerCase();
+    if (key !== 'c' && key !== 'v' && key !== 'd') return;
+    const t = e.target as HTMLElement | null;
+    if (t?.closest?.('input:not([type=checkbox]), textarea, select, .monaco-editor, [contenteditable=true]')) return;
+    if (key === 'c' && window.getSelection()?.toString()) return; // 文字を選んでいれば、そのコピーを優先する
+    e.preventDefault();
+    if (e.repeat) return;
+    if (key === 'c') doCopy(copyTargets());
+    else if (key === 'd') doDuplicate(copyTargets());
+    else {
+      const p = pointer.current && flow.screenToFlowPosition(pointer.current);
+      doPaste(p ? [p.x, p.y] : centerOfView());
+    }
+  };
+  useEffect(() => {
+    let active = false;
+    const down = (e: PointerEvent) => (active = !!wrapper.current?.contains(e.target as globalThis.Node));
+    const onKey = (e: KeyboardEvent) => {
+      if (active) keys.current(e);
+    };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
   if (!graph) return <div className="panel"><div className="placeholder">プロジェクトのグラフを待っています…</div></div>;
 
   return (
@@ -777,6 +868,8 @@ function NodeEditor() {
       <div
         className={`node-editor-canvas${knife ? ' cutting' : ''}`}
         onPointerDownCapture={startKnife}
+        onPointerMove={(e) => (pointer.current = { x: e.clientX, y: e.clientY })}
+        onPointerLeave={() => (pointer.current = null)}
         // React Flow は mousedown でドラッグを始めるので、切るときは渡さない
         onMouseDownCapture={(e) => {
           if (edgeMenu && !(e.target as HTMLElement).closest('.rf-menu')) setEdgeMenu(null);
@@ -834,6 +927,14 @@ function NodeEditor() {
             onPaneContextMenu(e);
           }}
           onNodeContextMenu={onNodeContextMenu}
+          // 範囲で選んだあとは、選択の枠がノードを覆う。下にあるノードのメニューを出す (なければ何もない所と同じ)
+          onSelectionContextMenu={(e) => {
+            const el = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.classList.contains('react-flow__node')) as HTMLElement | undefined;
+            const node = nodes.find((n) => n.id === el?.dataset.id);
+            if (node) return onNodeContextMenu(e, node);
+            setNodeMenu(null);
+            onPaneContextMenu(e);
+          }}
           deleteKeyCode={['Delete', 'Backspace']}
           colorMode="dark"
           minZoom={0.08}
@@ -855,6 +956,16 @@ function NodeEditor() {
         )}
         {menu && (
           <FloatingMenu className="rf-menu" x={menu.x} y={menu.y}>
+            {clipboard && (
+              <button
+                onClick={() => {
+                  setMenu(null);
+                  doPaste(menu.at);
+                }}
+              >
+                貼り付け ({clipboard.clip.count} 個)
+              </button>
+            )}
             <div className="rf-menu-title">パスを追加</div>
             <button onClick={() => void doAddDrawNode(menu.at)} title="既定の VS / PS / パイプラインも作る">描画ノード (メッシュ)</button>
             <button onClick={() => doAddPass('Raster', menu.at)}>Raster (全画面)</button>
@@ -1042,6 +1153,28 @@ function NodeEditor() {
               >
                 ビューポートを最終出力に戻す
               </button>
+            )}
+            {!nodeMenu.nodeId.startsWith('src:') && !nodeMenu.nodeId.startsWith('res:$') && (
+              <>
+                <div className="rf-menu-title">編集</div>
+                <button
+                  onClick={() => {
+                    setNodeMenu(null);
+                    doCopy(copyTargets(nodeMenu.nodeId));
+                  }}
+                >
+                  コピー (Ctrl+C)
+                </button>
+                <button
+                  title="コピーして、すぐ横に貼り付ける。シェーダーは元のノードと同じものを使う"
+                  onClick={() => {
+                    setNodeMenu(null);
+                    doDuplicate(copyTargets(nodeMenu.nodeId));
+                  }}
+                >
+                  複製 (Ctrl+D)
+                </button>
+              </>
             )}
             {!nodeMenu.nodeId.startsWith('src:') && <button
               className="rf-menu-delete"
