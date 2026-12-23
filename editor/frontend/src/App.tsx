@@ -14,6 +14,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { DockviewReact, themeDark, type DockviewReadyEvent, type IDockviewPanelProps, type SerializedDockview } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
+import { listenAll } from './state/windows';
 import { call, installEventSink, isConnected, on, StudioError } from './bridge/client';
 import { PROTOCOL_VERSION, type EngineInfo, type JsonValue } from './bridge/protocol';
 import { GraphPanel } from './panels/GraphPanel';
@@ -217,8 +218,7 @@ export function App() {
       const state = studioStore.get().edit;
       if (undo ? state?.canUndo : state?.canRedo) void undoRedo(undo);   // 履歴がなければ何もしない
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return listenAll('keydown', onKey); // 別ウィンドウに出したパネルでも効かせる
   }, []);
   return (
     <div className="app">

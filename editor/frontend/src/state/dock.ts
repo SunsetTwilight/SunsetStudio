@@ -14,6 +14,7 @@ import type { DockviewApi } from 'dockview-react';
 import { call, isConnected } from '../bridge/client';
 import { errorText } from './graph';
 import { studioStore } from './store';
+import { trackPopout } from './windows';
 
 let dockApi: DockviewApi | null = null;
 
@@ -138,6 +139,13 @@ function patchWindowOpen() {
   const original = window.open.bind(window);
   window.open = (url?: string | URL, target?: string, features?: string) => {
     const w = original(url, target, features);
+    if (w) {
+      try {
+        trackPopout(w);
+      } catch {
+        /* 触れない窓は dockview が失敗として扱う */
+      }
+    }
     if (w && String(url ?? '') === 'about:blank') {
       let loaded = false;
       try {

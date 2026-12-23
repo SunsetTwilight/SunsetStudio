@@ -15,6 +15,7 @@ import { lightTypeLabel } from '../inspector/LightEditor';
 import type { LightTypeInfo, SceneObjectJson } from '../bridge/protocol';
 import { addObject, applyScene, duplicateObject, loadScene, newObject, removeObject, sceneTree, toHex, updateObject } from '../state/scene';
 import { studioStore, useStudio } from '../state/store';
+import { listenAll } from '../state/windows';
 
 type Status = { kind: 'idle' | 'busy' | 'ok' | 'error'; text: string };
 
@@ -69,8 +70,7 @@ export function ScenePanel() {
       e.preventDefault();
       void remove();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return listenAll('keydown', onKey);
   });
 
   if (!isConnected()) return <div className="panel"><div className="placeholder">エディターの中で表示されます</div></div>;

@@ -51,6 +51,7 @@ import { graphDrawLayers } from '../state/layers';
 import { objectSlots } from '../state/library';
 import { applyScene } from '../state/scene';
 import { studioStore, useStudio } from '../state/store';
+import { listenAll, windowOf } from '../state/windows';
 import { MESH_HANDLE, buildMeshes, connectMesh, disconnectMeshes, meshPositions, parseMeshId, type MeshEdge } from './meshes';
 import {
   addDrawPass,
@@ -177,14 +178,8 @@ function NodeEditor() {
       flushSync(() => setLasso(e.shiftKey && !e.altKey && e.button === 0));
     };
     const up = () => setTimeout(() => setLasso(false)); // 続く click で選択が消えないように、あとで戻す
-    window.addEventListener('pointerdown', down, true);
-    window.addEventListener('pointerup', up, true);
-    window.addEventListener('pointercancel', up, true);
-    return () => {
-      window.removeEventListener('pointerdown', down, true);
-      window.removeEventListener('pointerup', up, true);
-      window.removeEventListener('pointercancel', up, true);
-    };
+    const stops = [listenAll('pointerdown', down, true), listenAll('pointerup', up, true), listenAll('pointercancel', up, true)];
+    return () => stops.forEach((stop) => stop());
   }, [flowStore]);
   const [knife, setKnife] = useState<Point[] | null>(null); // Alt + ドラッグでなぞっている線 (画面の座標)
   const [portRequest, setPortRequest] = useState<(Omit<AddPortRequest, 'name'> & { name?: string }) | null>(null);
@@ -573,6 +568,7 @@ function NodeEditor() {
     e.preventDefault();
     e.stopPropagation();
     const root = e.currentTarget;
+    const win = windowOf(root); // 別ウィンドウに出していれば、その窓
     const stroke: Point[] = [{ x: e.clientX, y: e.clientY }];
     setKnife([...stroke]);
     const move = (ev: PointerEvent) => {
@@ -582,10 +578,10 @@ function NodeEditor() {
       setKnife([...stroke]);
     };
     const finish = (ev: Event) => {
-      window.removeEventListener('pointermove', move, true);
-      window.removeEventListener('pointerup', finish, true);
-      window.removeEventListener('pointercancel', finish, true);
-      window.removeEventListener('keydown', cancel, true);
+      win.removeEventListener('pointermove', move, true);
+      win.removeEventListener('pointerup', finish, true);
+      win.removeEventListener('pointercancel', finish, true);
+      win.removeEventListener('keydown', cancel, true);
       setKnife(null);
       if (ev.type !== 'pointerup') return;
       const ids = edgesCrossing(root, stroke);
@@ -593,10 +589,10 @@ function NodeEditor() {
       else if (stroke.length > 1) setStatus({ kind: 'ok', text: '切る線がありません' });
     };
     const cancel = (ev: KeyboardEvent) => ev.key === 'Escape' && finish(ev);
-    window.addEventListener('pointermove', move, true);
-    window.addEventListener('pointerup', finish, true);
-    window.addEventListener('pointercancel', finish, true);
-    window.addEventListener('keydown', cancel, true);
+    win.addEventListener('pointermove', move, true);
+    win.addEventListener('pointerup', finish, true);
+    win.addEventListener('pointercancel', finish, true);
+    win.addEventListener('keydown', cancel, true);
   };
   const onEdgeContextMenu = (e: React.MouseEvent, edge: Edge) => {
     e.preventDefault();
@@ -806,12 +802,19 @@ function NodeEditor() {
   const pointer = useRef<Point | null>(null);
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
-    if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
-    const key = e.key.toLowerCase();
-    if (key !== 'c' && key !== 'v' && key !== 'd') return;
+    if (e.altKey || e.shiftKey || e.metaKey) return;
     const t = e.target as HTMLElement | null;
     if (t?.closest?.('input:not([type=checkbox]), textarea, select, .monaco-editor, [contenteditable=true]')) return;
-    if (key === 'c' && window.getSelection()?.toString()) return; // 文字を選んでいれば、そのコピーを優先する
+    if (!e.ctrlKey) {
+      if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.repeat) return;
+      e.preventDefault();
+      void flow.deleteElements({ nodes: flow.getNodes().filter((n) => n.selected), edges: flow.getEdges().filter((x) => x.selected) });
+      flowStore.setState({ nodesSelectionActive: false });
+      return;
+    }
+    const key = e.key.toLowerCase();
+    if (key !== 'c' && key !== 'v' && key !== 'd') return;
+    if (key === 'c' && windowOf(t).getSelection()?.toString()) return; // 文字を選んでいれば、そのコピーを優先する
     e.preventDefault();
     if (e.repeat) return;
     if (key === 'c') doCopy(copyTargets());
@@ -827,12 +830,8 @@ function NodeEditor() {
     const onKey = (e: KeyboardEvent) => {
       if (active) keys.current(e);
     };
-    window.addEventListener('pointerdown', down, true);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('pointerdown', down, true);
-      window.removeEventListener('keydown', onKey);
-    };
+    const stops = [listenAll('pointerdown', down, true), listenAll('keydown', onKey)];
+    return () => stops.forEach((stop) => stop());
   }, []);
 
   if (!graph) return <div className="panel"><div className="placeholder">プロジェクトのグラフを待っています…</div></div>;
@@ -954,13 +953,13 @@ function NodeEditor() {
           onNodeContextMenu={onNodeContextMenu}
           // 範囲で選んだあとは、選択の枠がノードを覆う。下にあるノードのメニューを出す (なければ何もない所と同じ)
           onSelectionContextMenu={(e) => {
-            const el = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.classList.contains('react-flow__node')) as HTMLElement | undefined;
+            const el = windowOf(e.currentTarget).document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.classList.contains('react-flow__node')) as HTMLElement | undefined;
             const node = nodes.find((n) => n.id === el?.dataset.id);
             if (node) return onNodeContextMenu(e, node);
             setNodeMenu(null);
             onPaneContextMenu(e);
           }}
-          deleteKeyCode={['Delete', 'Backspace']}
+          deleteKeyCode={null} // 別ウィンドウでは届かないので、自分で受ける (keys)
           selectionKeyCode={null}
           multiSelectionKeyCode={null}
           selectionOnDrag={lasso}
