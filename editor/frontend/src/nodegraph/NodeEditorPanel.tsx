@@ -4,7 +4,7 @@
 //    表示   パス (入力 / 出力、パイプライン、実行順、GPU 時間、実行しない理由、診断) とリソース (フォーマット、大きさ)。
 //           線は 書く (パス → リソース、橙) と 読む (リソース → パス、灰)。ラベルは使い方 (RTV0 / SRV など)
 //    編集   ドラッグで移動 (位置はグラフの editor に保存)、ハンドルどうしをつなぐ (入力 / 出力を加える・差し替える)、
-//           Delete で線 / ノードを消す、右クリックでパス / リソースを加える、クリックでインスペクターに表示
+//           Delete / Alt + ドラッグ / 線の右クリック / 入力の〇から引き抜く、で線を切る (cut.ts)、右クリックでパス / リソースを加える、クリックでインスペクターに表示
 //    結果   ノードを右クリック → そのノードの結果 (リソースならそれ自身、パスなら出力 / 入力のテクスチャ) だけを
 //           ビューポートに表示する (リソースビューアー)、タブに表示する、または別ウィンドウに表示する (preview.open)
 //    シェーダー パスを右クリック → パイプラインを開く、VS / PS / CS を開く (Monaco のタブ)、
@@ -69,6 +69,7 @@ import {
   type PreviewTarget,
   type XY,
 } from './model';
+import { edgesCrossing, type Point } from './cut';
 import { nodeActions, nodeTypes, type NodeRuntime } from './nodes';
 import { AddPortDialog, addPort, type AddPortRequest } from './AddPortDialog';
 import {
@@ -153,6 +154,8 @@ function NodeEditor() {
   const portTypes = useStudio((s) => s.portTypes);
   const [newShader, setNewShader] = useState<{ pass: string; pipeline: string; stage: Stage } | null>(null);
   const wrapper = useRef<HTMLDivElement>(null);
+  const [edgeMenu, setEdgeMenu] = useState<{ x: number; y: number; ids: string[] } | null>(null);
+  const [knife, setKnife] = useState<Point[] | null>(null); // Alt + ドラッグでなぞっている線 (画面の座標)
   const [portRequest, setPortRequest] = useState<(Omit<AddPortRequest, 'name'> & { name?: string }) | null>(null);
   const [sourceMenu, setSourceMenu] = useState<{ x: number; y: number; pass: string; constant?: ConstRow; sampler?: SamplerRow } | null>(null);
   const [localSel, setLocalSel] = useState(''); // 定数 / サンプラーのノードの選択 (インスペクターには出さない)
@@ -274,7 +277,8 @@ function NodeEditor() {
         className: e.kind ? `rf-edge ${e.kind}` : e.write ? 'rf-edge write' : 'rf-edge read',
         labelBgPadding: [4, 2] as [number, number],
         labelBgBorderRadius: 3,
-        reconnectable: false,
+        // 入力の〇には線が 1 本だけなので、そこから線の端をつまめる (何もない所で離すと切れる)
+        reconnectable: e.write ? false : ('target' as const),
       })),
     [model],
   );
@@ -324,14 +328,23 @@ function NodeEditor() {
     },
     [model],
   );
-  // メッシュの線の端をドラッグして、別のパスへつなぎ替える
+  // 線の端をドラッグして、別の〇へつなぎ替える
+  const onConnectRef = useRef<(c: Connection) => void>(() => {});
   const onReconnect = useCallback(
     (old: Edge, c: Connection) => {
       const e = meshes?.edges.find((x) => x.id === old.id);
-      if (!e || c.target === old.target) return;
-      linkMesh(e.objectId, e.sourceHandle, layerOfPass(c.target), e);
+      if (e) {
+        if (c.target !== old.target) linkMesh(e.objectId, e.sourceHandle, layerOfPass(c.target), e);
+        return;
+      }
+      if (!graph || (c.target === old.target && c.targetHandle === old.targetHandle)) return;
+      if (c.targetHandle === 'in:new') return onConnectRef.current(c); // 〇を足してつなぐ (元の線は残る)
+      const rest = removeEdges(graph.graph, [old.id]);
+      const r = connectSource(rest, c.source, c.target, c.targetHandle ?? '') ?? connect(rest, c.source, c.sourceHandle ?? '', c.target, c.targetHandle ?? '');
+      if ('error' in r) return setStatus({ kind: 'error', text: r.error });
+      void apply(r.graph, `つなぎ替え: ${r.label}`);
     },
-    [meshes, linkMesh, layerOfPass],
+    [graph, apply, meshes, linkMesh, layerOfPass],
   );
 
   const onNodesChange = useCallback((changes: NodeChange[]) => setNodes((ns) => applyNodeChanges(changes, ns)), []);
@@ -488,23 +501,78 @@ function NodeEditor() {
     [graph, model, portTypes, nodes, apply, linkMesh, layerOfPass],
   );
 
+  onConnectRef.current = onConnect;
+
   // Delete / Backspace で消すのは線だけ。ノードを選んでいれば、そのノードにつながる線を消す (ノードと〇は残る)。
   // ノードを消すのは右クリックのメニューの「ノードを削除」
   const onBeforeDelete = useCallback(async ({ edges: de }: { nodes: Node[]; edges: Edge[] }) => ({ nodes: [], edges: de }), []);
-  const onDelete = useCallback(
-    ({ edges: de }: { nodes: Node[]; edges: Edge[] }) => {
-      if (!graph || de.length === 0) return;
-      const ids = new Set(de.map((e) => e.id));
+  const cutEdges = useCallback(
+    (list: string[]) => {
+      if (!graph || list.length === 0) return;
+      const ids = new Set(list);
       const mesh = (meshes?.edges ?? []).filter((e) => ids.has(e.id));
-      const own = de.length - mesh.length;
+      const own = ids.size - mesh.length;
       void (async () => {
-        if (own > 0 && !(await apply(removeEdges(graph.graph, [...ids]), `線を削除 (${own})`))) return;
+        if (own > 0 && !(await apply(removeEdges(graph.graph, [...ids]), `線を切る (${own})`))) return;
         const cur = studioStore.get().scene?.scene;
-        if (cur && mesh.length > 0) await editScene(disconnectMeshes(cur, mesh, slotsOf), `メッシュの線を削除 (${mesh.length})`);
+        if (cur && mesh.length > 0) await editScene(disconnectMeshes(cur, mesh, slotsOf), `メッシュの線を切る (${mesh.length})`);
       })();
     },
     [graph, apply, meshes, editScene, slotsOf],
   );
+  const onDelete = useCallback(({ edges: de }: { nodes: Node[]; edges: Edge[] }) => cutEdges(de.map((e) => e.id)), [cutEdges]);
+  // 線の端を何もない所で離したら切る (押しただけでは切らない)
+  const reconnectFrom = useRef<Point>({ x: 0, y: 0 });
+  const onReconnectEnd = useCallback(
+    (e: MouseEvent | TouchEvent, edge: Edge, _type: unknown, state: FinalConnectionState) => {
+      reconnecting.current = false;
+      const p = 'changedTouches' in e ? e.changedTouches[0] : e;
+      const moved = Math.hypot(p.clientX - reconnectFrom.current.x, p.clientY - reconnectFrom.current.y);
+      if (!state.isValid && !state.toNode && moved > 15) cutEdges([edge.id]);
+    },
+    [cutEdges],
+  );
+  // Alt + ドラッグ: なぞった線をまとめて切る。React Flow のドラッグより先に受け取る
+  const startKnife = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const root = e.currentTarget;
+    const stroke: Point[] = [{ x: e.clientX, y: e.clientY }];
+    setKnife([...stroke]);
+    const move = (ev: PointerEvent) => {
+      const last = stroke[stroke.length - 1];
+      if (Math.hypot(ev.clientX - last.x, ev.clientY - last.y) < 4) return;
+      stroke.push({ x: ev.clientX, y: ev.clientY });
+      setKnife([...stroke]);
+    };
+    const finish = (ev: Event) => {
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', finish, true);
+      window.removeEventListener('pointercancel', finish, true);
+      window.removeEventListener('keydown', cancel, true);
+      setKnife(null);
+      if (ev.type !== 'pointerup') return;
+      const ids = edgesCrossing(root, stroke);
+      if (ids.length > 0) cutEdges(ids);
+      else if (stroke.length > 1) setStatus({ kind: 'ok', text: '切る線がありません' });
+    };
+    const cancel = (ev: KeyboardEvent) => ev.key === 'Escape' && finish(ev);
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', finish, true);
+    window.addEventListener('pointercancel', finish, true);
+    window.addEventListener('keydown', cancel, true);
+  };
+  const onEdgeContextMenu = (e: React.MouseEvent, edge: Edge) => {
+    e.preventDefault();
+    const rect = canvasRect();
+    setMenu(null);
+    setNodeMenu(null);
+    setSourceMenu(null);
+    // 選んだ線の上なら、選んだ線をまとめて切る
+    const ids = selectedEdges.has(edge.id) ? edges.filter((x) => selectedEdges.has(x.id)).map((x) => x.id) : [edge.id];
+    setEdgeMenu({ x: e.clientX - (rect?.left ?? 0), y: e.clientY - (rect?.top ?? 0), ids });
+  };
   const deleteNode = useCallback(
     (nodeId: string) => {
       if (!graph) return;
@@ -661,6 +729,7 @@ function NodeEditor() {
         if (menu) setMenu(null);
         if (nodeMenu) setNodeMenu(null);
         if (sourceMenu) setSourceMenu(null);
+        if (edgeMenu) setEdgeMenu(null);
       }}
     >
       <header className="panel-header">
@@ -705,7 +774,33 @@ function NodeEditor() {
         <button onClick={relayout} title="パスとリソースを、書く → 読むの順に左から右へ並べ直す">自動配置</button>
         <button onClick={() => flow.fitView({ padding: 0.15 })}>全体を表示</button>
       </header>
-      <div className="node-editor-canvas">
+      <div
+        className={`node-editor-canvas${knife ? ' cutting' : ''}`}
+        onPointerDownCapture={startKnife}
+        // React Flow は mousedown でドラッグを始めるので、切るときは渡さない
+        onMouseDownCapture={(e) => {
+          if (edgeMenu && !(e.target as HTMLElement).closest('.rf-menu')) setEdgeMenu(null);
+          if (e.altKey && e.button === 0) e.stopPropagation();
+        }}
+      >
+        {knife && (
+          <svg className="rf-knife">
+            <polyline points={knife.map((p) => `${p.x - (canvasRect()?.left ?? 0)},${p.y - (canvasRect()?.top ?? 0)}`).join(' ')} />
+          </svg>
+        )}
+        {edgeMenu && (
+          <FloatingMenu className="rf-menu" x={edgeMenu.x} y={edgeMenu.y}>
+            <button
+              onClick={() => {
+                setEdgeMenu(null);
+                cutEdges(edgeMenu.ids);
+              }}
+            >
+              線を切る{edgeMenu.ids.length > 1 ? ` (${edgeMenu.ids.length} 本)` : ''}
+            </button>
+            <div className="rf-menu-title">Alt + ドラッグで、なぞった線をまとめて切れます</div>
+          </FloatingMenu>
+        )}
         {status.text && <div className={`inspector-status node-editor-status ${status.kind}`} title={status.text}>{status.text.split('\n').slice(0, 3).join(' / ')}</div>}
         <ReactFlow
           nodes={nodes}
@@ -713,9 +808,13 @@ function NodeEditor() {
           nodeTypes={nodeTypes}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
-          onReconnectStart={() => (reconnecting.current = true)}
+          onReconnectStart={(e) => {
+            reconnecting.current = true;
+            reconnectFrom.current = { x: e.clientX, y: e.clientY };
+          }}
           onReconnect={onReconnect}
-          onReconnectEnd={() => (reconnecting.current = false)}
+          onReconnectEnd={onReconnectEnd}
+          onEdgeContextMenu={onEdgeContextMenu}
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onConnect={onConnect}
