@@ -7,6 +7,7 @@
 //                  行には定義名を出す (未接続は薄く。つないだリソースは線とツールチップで分かる)。
 //                  入力 / 出力はシェーダーの宣言で決まり、線を消しても〇は残る。シェーダーにないものは ⚠
 //    ResourceNode  リソース。左 (in) に書くパス、右 (out) から読むパス
+//    GroupNode     いくつかのノードを畳んだもの (groups.ts)。GateNode はグループの中から見た、外とつながる出入り口
 //    BundleNode    同じノードで描くメッシュの束。開くと一覧が出て、行の〇 (obj:<id>) から 1 つずつ (選んだ行はまとめて) つなげる
 //    MeshNode      シーンのメッシュ。右 (out、スロットごとに slot:<名前>) から、描くパスの「メッシュ」の〇へつながる
 //  実行の情報 (GPU 時間、実行しない理由、コンパイルの診断) は data の runtime に入れて渡す。
@@ -21,6 +22,7 @@ import type { ConstRow, PassNodeData, RefInfo, ResourceNodeData, SamplerRow } fr
 import { ADDRESSES, FILTERS, SOURCE_HELP, sourceLabel, type BuiltinNodeData, type ConstNodeData, type SamplerNodeData } from './sources';
 import { ImageSelect, Thumbnail } from './ImageField';
 import type { ResourceImage } from './images';
+import type { GateNodeData, GroupNodeData, GroupPort } from './groups';
 import { VarField } from '../inspector/NodeResourceEditor';
 import type { JsonValue } from '../bridge/protocol';
 
@@ -322,6 +324,73 @@ export const BundleNode = memo(function BundleNode({ id, data, selected }: NodeP
   );
 });
 
+const portTitle = (p: GroupPort) => `${p.owner}${p.label ? ` の ${p.label}` : ''}`;
+function PortSide({ p, side }: { p?: GroupPort; side: 'in' | 'out' }) {
+  if (!p) return <span className={`rf-${side}`} />;
+  const dot = <Handle type={side === 'in' ? 'target' : 'source'} position={side === 'in' ? Position.Left : Position.Right} id={p.handle} className={`rf-handle ${p.kind}`} />;
+  const owner = p.label ? <span className="rf-as rf-owner">{p.owner}</span> : null;
+  return (
+    <span className={`rf-${side}`} title={portTitle(p)}>
+      {side === 'in' && dot}
+      {side === 'out' && owner}
+      <span className="rf-ref">{p.label || p.owner}</span>
+      {side === 'in' && owner}
+      {side === 'out' && dot}
+    </span>
+  );
+}
+export interface GroupView extends GroupNodeData {
+  runtime: NodeRuntime;
+  steps: string; // 実行順 (#2–5)
+  holds: boolean; // 選んでいるノードが中にある
+}
+export function GroupNode({ id, data, selected }: NodeProps & { data: GroupView }) {
+  const rt = data.runtime;
+  const measure = useUpdateNodeInternals();
+  const ports = [...data.inputs, ...data.outputs].map((p) => p.handle).join(' ') + data.inputs.length;
+  useEffect(() => measure(id), [measure, id, ports]);
+  const cls = ['rf-node', 'rf-group', selected ? 'selected' : '', data.holds ? 'holds' : '', rt.errors.length ? 'has-error' : rt.warnings.length ? 'has-warning' : ''].filter(Boolean).join(' ');
+  return (
+    <div className={cls} title={diagTitle(rt) || 'ダブルクリックで中に入る'}>
+      <div className="rf-head">
+        <span className="rf-badge type-group">G</span>
+        <span className="rf-name">{data.name}</span>
+        {data.steps && <span className="rf-order">{data.steps}</span>}
+        <span className="rf-ms">{rt.gpuMs !== undefined ? `${rt.gpuMs.toFixed(3)} ms` : ''}</span>
+      </div>
+      <div className="rf-sub">
+        ノード {data.members.length}
+        {rt.meshes !== undefined ? ` · メッシュ ${rt.meshes}` : ''}
+        {rt.shaderErrors && rt.shaderErrors.length > 0 && <span className="rf-shader-error" title={rt.shaderErrors.join(', ')}>エラー {rt.shaderErrors.length}</span>}
+      </div>
+      <div className="rf-rows">
+        {Array.from({ length: Math.max(data.inputs.length, data.outputs.length) }, (_, i) => (
+          <div key={i} className="rf-row">
+            <PortSide p={data.inputs[i]} side="in" />
+            <PortSide p={data.outputs[i]} side="out" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+export function GateNode({ id, data, selected }: NodeProps & { data: GateNodeData }) {
+  const measure = useUpdateNodeInternals();
+  const ports = data.ports.map((p) => p.handle).join(' ');
+  useEffect(() => measure(id), [measure, id, ports]);
+  return (
+    <div className={`rf-node rf-gate${selected ? ' selected' : ''}`} title={data.side === 'in' ? 'グループの外から受け取るもの' : 'グループの外へ渡すもの'}>
+      <div className="rf-head">{data.side === 'in' ? '入口' : '出口'}</div>
+      {data.ports.map((p) => (
+        <div key={p.handle} className="rf-row">
+          {/* 入口は右の〇から中へ、出口は左の〇で中から受け取る */}
+          <PortSide p={p} side={data.side === 'in' ? 'out' : 'in'} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // 自作の定数: つないだ cbuffer の変数の値を、ノードの上で変える
 export function ConstNode({ data, selected }: NodeProps & { data: ConstNodeData }) {
   return (
@@ -377,4 +446,4 @@ export function BuiltinNode({ data, selected }: NodeProps & { data: BuiltinNodeD
   );
 }
 
-export const nodeTypes = { pass: PassNode, resource: ResourceNode, mesh: MeshNode, bundle: BundleNode, const: ConstNode, sampler: SamplerNode, builtin: BuiltinNode };
+export const nodeTypes = { pass: PassNode, resource: ResourceNode, mesh: MeshNode, bundle: BundleNode, nodeGroup: GroupNode /* group は React Flow の組み込みの種類で、枠が付く */, gate: GateNode, const: ConstNode, sampler: SamplerNode, builtin: BuiltinNode };

@@ -7,6 +7,7 @@
 //      外からの入力        元と同じ相手につなぐ (貼り付け先になければ未接続)
 //      外への出力          未接続にする (元のパスの結果を消さないように)。重ねて描く出力 (load) は同じ相手に残す
 //      描画ノード          レイヤーをコピー先の名前にする (メッシュが 2 重に描かれないように。メッシュは線でつなぐ)
+//      グループ            中のノードをすべてコピーし、貼り付けた先でも新しいグループにする
 //    パイプラインとシェーダーのファイルは、元のパスと同じものを使う
 // ============================================================
 import type { JsonObject, JsonValue } from '../bridge/protocol';
@@ -14,6 +15,7 @@ import { asArray, asObject, passesOf } from '../state/graph';
 import { connected, disconnected, parseNodeId, passId, resId, savedPositions, withPositions, type XY } from './model';
 import { constId, parseSourceId, samplerId } from './sources';
 import { deriveFlow, parsePort } from './flow';
+import { groupId, parseGroupId, readGroups, uniqueGroupName, withGroups, type Groups } from './groups';
 
 export interface NodeClip {
   passes: JsonObject[]; // グラフの順
@@ -23,7 +25,8 @@ export interface NodeClip {
   samplers: JsonObject;
   samplerLinks: JsonObject;
   positions: Record<string, XY>;
-  count: number;
+  groups: Groups;
+  count: number; // 見えているノードの数 (グループは 1 つと数える)
 }
 
 // エンジン側で意味の決まっているレイヤー (影とグリッド)。名前を変えると描かれなくなる
@@ -43,7 +46,10 @@ const drawsOver = (g: JsonObject, pass: JsonObject, ref: JsonObject) => {
 const own = (o: JsonObject, key: string) => Object.prototype.hasOwnProperty.call(o, key);
 const pick = (o: JsonObject, names: string[]): JsonObject => Object.fromEntries(names.filter((n) => own(o, n)).map((n) => [n, o[n]]));
 
-export function copyNodes(g: JsonObject, ids: string[], shown: Record<string, XY>): NodeClip | null {
+export function copyNodes(g: JsonObject, picked: string[], shown: Record<string, XY>): NodeClip | null {
+  const all = readGroups(g);
+  const groups: Groups = Object.fromEntries(picked.map(parseGroupId).filter((n): n is string => n !== null && !!all[n]).map((n) => [n, all[n]]));
+  const ids = [...new Set([...picked, ...Object.values(groups).flat()])];
   const editor = asObject(g.editor);
   const names = (kind: 'pass' | 'resource') => ids.map(parseNodeId).filter((n) => n?.kind === kind).map((n) => n!.name);
   const sources = (kind: 'const' | 'sampler') => ids.map(parseSourceId).filter((n) => n?.kind === kind).map((n) => n!.name);
@@ -76,8 +82,10 @@ export function copyNodes(g: JsonObject, ids: string[], shown: Record<string, XY
   ];
   if (copied.length === 0) return null;
   const saved = savedPositions(g);
-  const positions = Object.fromEntries(copied.map((id) => [id, shown[id] ?? saved[id] ?? [0, 0]] as [string, XY]));
-  return { ...clip, positions, count: copied.length };
+  const positions = Object.fromEntries([...copied, ...Object.keys(groups).map(groupId)].map((id) => [id, shown[id] ?? saved[id] ?? [0, 0]] as [string, XY]));
+  const kept = Object.fromEntries(Object.entries(groups).map(([n, m]) => [n, m.filter((id) => copied.includes(id))]));
+  const hidden = new Set(Object.values(kept).flat());
+  return { ...clip, positions, groups: kept, count: copied.filter((id) => !hidden.has(id)).length + Object.keys(kept).length };
 }
 
 // Blur → Blur2、Blur2 → Blur3
@@ -101,7 +109,7 @@ function renames(names: string[], existing: Iterable<string>): Map<string, strin
 const renamed = (o: JsonObject, map: Map<string, string>): JsonObject => Object.fromEntries(Object.entries(o).map(([k, v]) => [map.get(k) ?? k, v]));
 
 // at: 'offset' = 元の位置から少しずらす、座標 = まとまりの左上をそこに置く
-export function pasteNodes(g: JsonObject, clip: NodeClip, at: XY | { offset: number }): { graph: JsonObject; ids: string[]; label: string } {
+export function pasteNodes(g: JsonObject, clip: NodeClip, at: XY | { offset: number }, keepGroups = true): { graph: JsonObject; ids: string[]; label: string } {
   const editor = asObject(g.editor);
   const resNow = asObject(g.resources);
   const passNow = passesOf(g);
@@ -193,18 +201,25 @@ export function pasteNodes(g: JsonObject, clip: NodeClip, at: XY | { offset: num
   merge('images', renamed(clip.images, resMap));
   merge('samplerLinks', links);
 
+  const groupsNow = readGroups(g);
+  const groupMap = new Map<string, string>();
+  for (const n of keepGroups ? Object.keys(clip.groups) : []) groupMap.set(n, uniqueGroupName({ ...groupsNow, ...Object.fromEntries([...groupMap.values()].map((x) => [x, []])) }, /^(.*?)\d*$/.exec(n)![1] || n));
+  const hidden = new Set(keepGroups ? Object.values(clip.groups).flat() : []);
   const newId = (id: string): string => {
+    const group = parseGroupId(id);
+    if (group !== null) return groupId(groupMap.get(group)!);
     const n = parseNodeId(id);
     if (n) return n.kind === 'pass' ? passId(passMap.get(n.name)!) : resId(resMap.get(n.name)!);
     const s = parseSourceId(id)!;
     return s.kind === 'const' ? constId(constMap.get(s.name)!) : samplerId(samplerMap.get(s.name)!);
   };
-  const xs = Object.values(clip.positions);
+  const spots = Object.entries(clip.positions).filter(([id]) => keepGroups || parseGroupId(id) === null);
+  const xs = spots.filter(([id]) => !hidden.has(id)).map(([, p]) => p);
   const [dx, dy] = Array.isArray(at) ? [at[0] - Math.min(...xs.map((p) => p[0])), at[1] - Math.min(...xs.map((p) => p[1]))] : [at.offset, at.offset];
   const placed: Record<string, XY> = {};
-  for (const [id, p] of Object.entries(clip.positions)) placed[newId(id)] = [p[0] + dx, p[1] + dy];
+  for (const [id, p] of spots) placed[newId(id)] = [p[0] + dx, p[1] + dy];
 
-  const graph = withPositions(
+  const pasted = withPositions(
     {
       ...g,
       resources: { ...resNow, ...renamed(clip.resources, resMap) },
@@ -213,6 +228,7 @@ export function pasteNodes(g: JsonObject, clip: NodeClip, at: XY | { offset: num
     },
     { ...savedPositions(g), ...placed },
   );
-  const ids = Object.keys(placed);
-  return { graph, ids, label: ids.length === 1 ? ids[0].replace(/^\w+:/, '') : `${ids.length} 個のノード` };
+  const graph = groupMap.size > 0 ? withGroups(pasted, { ...groupsNow, ...Object.fromEntries([...groupMap].map(([from, to]) => [to, clip.groups[from].map(newId)])) }) : pasted;
+  const ids = spots.filter(([id]) => !hidden.has(id)).map(([id]) => newId(id));
+  return { graph, ids, label: ids.length === 1 ? (parseGroupId(ids[0]) ?? ids[0].replace(/^\w+:/, '')) : `${ids.length} 個のノード` };
 }

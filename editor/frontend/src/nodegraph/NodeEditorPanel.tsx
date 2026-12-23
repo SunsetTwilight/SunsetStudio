@@ -10,6 +10,7 @@
 //           ビューポートに表示する (リソースビューアー)、タブに表示する、または別ウィンドウに表示する (preview.open)
 //    シェーダー パスを右クリック → パイプラインを開く、VS / PS / CS を開く (Monaco のタブ)、
 //           新しいシェーダーを作る (パイプラインを複製し、新しいシェーダーに差し替えて、パスにつなぐ)
+//    グループ いくつかのノードを 1 つに畳む (groups.ts)。ダブルクリックで中に入る。グループの〇は realEnd で本当の〇に戻してからつなぐ
 //    メッシュ シーンの物体を 1 つずつノードにして、描くパスへ線を出す (meshes.ts)。線をつなぐ / 消す / つなぎ替えると
 //           物体の描画レイヤーが変わる。何もない所で離すと、新しい描画ノードを作ってつなぐ。ヘッダーの「メッシュ」で隠せる
 //    定数   cbuffer とサンプラーの〇。名札を押してつなぐ相手を選ぶ。自作の定数とサンプラーはノードから線でつなぐ (sources.ts)
@@ -75,6 +76,7 @@ import {
   type XY,
 } from './model';
 import { copyNodes, pasteNodes, type NodeClip } from './copy';
+import { addToGroup, groupId, groupNodes, groupPositions, groupView, isGateId, parseGroupId, pruneGroups, readGroups, realEnd, renameGroup, takeOut, ungroup, type Groups } from './groups';
 import { edgesCrossing, type Point } from './cut';
 import { connectNewInput, parsePort, setDepthMode, type TypeOf } from './flow';
 import { nodeActions, nodeTypes, type NodeRuntime } from './nodes';
@@ -118,6 +120,14 @@ function selectNode(nodeId: string) {
 
 // コピーしたノード (パネルを閉じても残す。別のプロジェクトにはシェーダーがないので貼り付けない)
 let clipboard: { clip: NodeClip; project: string } | null = null;
+
+// グループの〇につないだ線を、本当のノードと〇に戻す
+function realLink<T extends { source: string; sourceHandle?: string | null; target: string; targetHandle?: string | null }>(c: T): Connection {
+  const s = realEnd(c.source, c.sourceHandle ?? '');
+  const t = realEnd(c.target, c.targetHandle ?? '');
+  return { source: s.node, sourceHandle: s.handle, target: t.node, targetHandle: t.handle };
+}
+const nodeName = (id: string) => parseGroupId(id) ?? id.replace(/^\w+:/, '');
 
 const SHOW_SOURCES_KEY = 'studio.nodeEditor.showSources';
 const SHOW_MESHES_KEY = 'studio.nodeEditor.showMeshes';
@@ -220,18 +230,29 @@ function NodeEditor() {
       }),
     [meshView, openBundles, picked],
   );
+  // グループ: 全体では畳んだノード、中に入ったら (inside) 中のノードだけを出す
+  const [insideName, setInside] = useState('');
+  const groups = useMemo<Groups>(() => (graph ? readGroups(graph.graph) : {}), [graph]);
+  const inside = groups[insideName] ? insideName : ''; // 元に戻すなどでなくなったら、全体に戻る
+  const view = useMemo(() => (model ? groupView(model, meshView?.edges ?? [], groups, inside) : null), [model, meshView, groups, inside]);
+  const shownMeshes = useMemo(() => (showMeshes ? meshNodes.filter((n) => view?.showMesh(n.id)) : []), [showMeshes, meshNodes, view]);
+  // メッシュの位置は、グループの中では別に持つ (全体の画面とは置き場所が違うため)
+  const posKey = (id: string) => (inside && isMeshSource(id) ? `${groupId(inside)}|${id}` : id);
   const positions = useMemo(() => {
-    if (!graph || !model) return {};
+    if (!graph || !model || !view) return {};
     const saved = savedPositions(graph.graph);
     const missing = model.nodes.some((n) => !saved[n.id]);
     const own = missing ? autoLayout(model, saved, true) : Object.fromEntries(model.nodes.map((n) => [n.id, saved[n.id]]));
-    return showMeshes ? { ...own, ...meshPositions(meshNodes, saved, own) } : own;
-  }, [graph, model, meshNodes, showMeshes]);
+    const at = groupPositions(view.nodes, own, saved, new Map(model.nodes.map((n) => [n.id, n])));
+    const meshSaved: Record<string, XY> = {};
+    for (const n of shownMeshes) if (saved[posKey(n.id)]) meshSaved[n.id] = saved[posKey(n.id)];
+    return { ...own, ...at, ...meshPositions(shownMeshes, meshSaved, at) };
+  }, [graph, model, view, shownMeshes]);
 
   // グラフや実行の情報が変わったらノードを作り直す。GPU 時間などで何度も作り直すので、位置はグラフの位置が変わった
   // ノードだけ動かす (そうしないと、ドラッグ中や保存を待つあいだに元の位置へ戻る。placeNode)
   useEffect(() => {
-    if (!graph || !model) return;
+    if (!graph || !model || !view) return;
     const rt = runtimeOf(graph, gpu);
     // パイプラインのシェーダー (PS / CS) とコンパイルのエラー
     for (const n of model.nodes) {
@@ -269,6 +290,20 @@ function NodeEditor() {
       if (!r) rt.set(`pass:${name}`, (r = { errors: [], warnings: [] }));
       r.meshes = count;
     }
+    // グループは、中のノードをまとめた情報を出す
+    const groupData = new Map<string, { runtime: NodeRuntime; steps: string; holds: boolean }>();
+    const holding = selection?.kind === 'pass' ? `pass:${selection.name}` : selection?.kind === 'resource' ? `res:${selection.name}` : '';
+    for (const n of view.nodes) {
+      if (n.data.kind !== 'group') continue;
+      const own = n.data.members.map((id) => rt.get(id)).filter((r): r is NodeRuntime => !!r);
+      const sum = (f: (r: NodeRuntime) => number | undefined) => own.reduce<number | undefined>((a, r) => (f(r) === undefined ? a : (a ?? 0) + f(r)!), undefined);
+      const steps = own.flatMap((r) => (r.order === undefined ? [] : [r.order]));
+      groupData.set(n.id, {
+        runtime: { gpuMs: sum((r) => r.gpuMs), meshes: sum((r) => r.meshes), errors: own.flatMap((r) => r.errors), warnings: own.flatMap((r) => r.warnings), shaderErrors: [...new Set(own.flatMap((r) => r.shaderErrors ?? []))] },
+        steps: steps.length === 0 ? '' : steps.length === 1 ? `#${steps[0]}` : `#${Math.min(...steps)}–${Math.max(...steps)}`,
+        holds: n.data.members.includes(holding),
+      });
+    }
     const selectedId = selection?.kind === 'object' ? `mesh:${selection.id}` : selection?.kind === 'pass' ? `pass:${selection.name}` : selection?.kind === 'resource' ? `res:${selection.name}` : localSel;
     // 作り直しても、React Flow が測った大きさ (measured) を引き継ぐ。引き継がないと、大きさが変わらないノードは
     // 測り直されず、「大きさの分からないノード」として隠れたままになる (ノードを足すと全部が消えて見えた)。
@@ -279,15 +314,15 @@ function NodeEditor() {
       const old = new Map(prev.map((n) => [n.id, n]));
       // 貼り付けた直後は、貼り付けたノードを選ぶ
       const pasted = pastedIds.current;
-      const pasting = !!pasted && model.nodes.some((n) => pasted.has(n.id));
+      const pasting = !!pasted && view.nodes.some((n) => pasted.has(n.id));
       if (pasting) pastedIds.current = null;
       const multi = prev.filter((n) => n.selected).length > 1; // 複数選択はエディターの選択 (1 つ) では表せないので、そのまま保つ
-      return [...model.nodes, ...(showMeshes ? meshNodes : [])].map((n) => ({
+      return [...view.nodes, ...shownMeshes].map((n) => ({
         id: n.id,
-        type: n.data.kind,
+        type: n.data.kind === 'group' ? 'nodeGroup' : n.data.kind,
         position: placeNode(old.get(n.id), last[n.id], positions[n.id]),
         dragging: old.get(n.id)?.dragging,
-        data: n.data.kind === 'mesh' || n.data.kind === 'bundle' ? n.data : { ...n.data, runtime: rt.get(n.id) ?? { errors: [], warnings: [] } },
+        data: n.data.kind === 'mesh' || n.data.kind === 'bundle' || n.data.kind === 'gate' ? n.data : n.data.kind === 'group' ? { ...n.data, ...groupData.get(n.id)! } : { ...n.data, runtime: rt.get(n.id) ?? { errors: [], warnings: [] } },
         selected: pasting ? pasted.has(n.id) : multi ? !!old.get(n.id)?.selected : n.id === selectedId,
         ...(n.data.kind === 'bundle' && n.data.open ? { zIndex: 5 } : {}), // 開いた一覧は、下のノードに重ねて出す
         width: n.width,
@@ -295,7 +330,7 @@ function NodeEditor() {
         ...(old.get(n.id)?.measured ? { measured: old.get(n.id)!.measured } : {}),
       }));
     });
-  }, [graph, model, meshes, meshNodes, showMeshes, positions, gpu, selection, localSel, pipelineShaders, shaderErrors, portTypes]);
+  }, [graph, model, view, meshes, shownMeshes, positions, gpu, selection, localSel, pipelineShaders, shaderErrors, portTypes]);
 
   useEffect(() => {
     // シーンはグラフのあとに届くことがあるので、メッシュが出たときにもう一度合わせる
@@ -308,22 +343,22 @@ function NodeEditor() {
 
   const meshEdges: Edge[] = useMemo(() => {
     const isActive = (e: { source: string }) => (objectId ? e.source === `mesh:${objectId}` : isBundleId(e.source) && e.source === localSel);
-    return (showMeshes ? (meshView?.edges ?? []) : []).map((e) => ({
+    return (showMeshes && view ? view.meshEdges : []).map((e) => ({
       id: e.id,
       source: e.source,
       sourceHandle: e.sourceHandle,
       target: e.target,
-      targetHandle: MESH_HANDLE,
+      targetHandle: view!.meshHandle(e),
       className: ['rf-edge mesh', e.idle ? 'idle' : '', e.items.length > 1 ? 'bundle' : '', isActive(e) ? 'active' : ''].filter(Boolean).join(' '),
       // 〇には多くの線が集まるので、選んだメッシュの線だけをつなぎ替えられるようにする (別の線をつかまないように)
       reconnectable: isActive(e) ? ('target' as const) : false,
       zIndex: isActive(e) ? 1 : 0,
     }));
-  }, [meshView, showMeshes, objectId, localSel]);
+  }, [view, showMeshes, objectId, localSel]);
   const selectedRes = selection?.kind === 'resource' ? selection.name : '';
   const graphEdges: Edge[] = useMemo(
     () =>
-      (model?.edges ?? []).map((e) => ({
+      (view?.edges ?? []).map((e) => ({
         id: e.id,
         source: e.source,
         sourceHandle: e.sourceHandle,
@@ -337,7 +372,7 @@ function NodeEditor() {
         // 入力の〇には線が 1 本だけなので、そこから線の端をつまめる (何もない所で離すと切れる)
         reconnectable: e.id.startsWith('w:') ? false : ('target' as const),
       })),
-    [model, selectedRes],
+    [view, selectedRes],
   );
   // 選んだ線は、作り直しても選んだまま (Delete で消せるように) にする
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set());
@@ -353,14 +388,23 @@ function NodeEditor() {
   }, []);
 
   // 新しく作るテクスチャのフォーマットを決めるための、出力のシェーダーの型
+  const insideRef = useRef('');
+  insideRef.current = inside;
   const typeOf: TypeOf = useCallback((key) => {
     const p = parsePort(key);
     return p.side === 'out' ? portTypes?.passes[p.pass]?.outputs[p.index]?.type : undefined;
   }, [portTypes]);
 
-  const apply = useCallback(async (next: JsonObject, label: string) => {
+  const apply = useCallback(async (next0: JsonObject, label: string) => {
     setStatus({ kind: 'busy', text: `${label}…` });
-    const err = await applyGraph(next, label);
+    // グループの中で足したノードは、そのグループに入れる (入れないと、足したのに見えない)
+    const cur = studioStore.get().graph?.graph;
+    let next = next0;
+    if (insideRef.current && cur) {
+      const before = new Set(buildModel(cur).nodes.map((n) => n.id));
+      next = addToGroup(next0, insideRef.current, buildModel(next0).nodes.map((n) => n.id).filter((id) => !before.has(id)));
+    }
+    const err = await applyGraph(pruneGroups(next), label);
     setStatus(err ? { kind: 'error', text: err } : { kind: 'ok', text: label });
     return !err;
   }, []);
@@ -393,7 +437,8 @@ function NodeEditor() {
   // 線の端をドラッグして、別の〇へつなぎ替える
   const onConnectRef = useRef<(c: Connection) => void>(() => {});
   const onReconnect = useCallback(
-    (old: Edge, c: Connection) => {
+    (old0: Edge, c0: Connection) => {
+      const [old, c] = [{ ...old0, ...realLink(old0) }, realLink(c0)];
       const e = meshView?.edges.find((x) => x.id === old.id);
       if (e) {
         if (c.target !== old.target) linkMesh({ ids: e.items.map((x) => x.objectId), handle: e.sourceHandle }, layerOfPass(c.target), e.items);
@@ -412,7 +457,7 @@ function NodeEditor() {
   const onNodesChange = useCallback((changes: NodeChange[]) => setNodes((ns) => applyNodeChanges(changes, ns)), []);
 
   const pickNode = (id: string) => {
-    const local = !!parseSourceId(id) || isBundleId(id);
+    const local = !!parseSourceId(id) || isBundleId(id) || isGateId(id) || parseGroupId(id) !== null;
     if (local) studioStore.select(null);
     setLocalSel(local ? id : '');
     selectNode(id);
@@ -509,20 +554,21 @@ function NodeEditor() {
   const onNodeDragStop = useCallback(
     (_: unknown, __: Node, dragged: Node[]) => {
       if (!graph) return;
-      const next = { ...savedPositions(graph.graph), ...positions };
-      for (const n of nodes) next[n.id] = [n.position.x, n.position.y];
-      for (const n of dragged) next[n.id] = [n.position.x, n.position.y];
+      const next = { ...savedPositions(graph.graph) };
+      for (const [id, p] of Object.entries(positions)) next[posKey(id)] = p;
+      for (const n of [...nodes, ...dragged]) next[posKey(n.id)] = [n.position.x, n.position.y];
       // 消した物体と、なくなった束の位置は残さない (束に入ったメッシュの位置は、出たときのために残す)
       if (showMeshes && meshes)
-        for (const id of Object.keys(next)) if (isBundleId(id) ? !positions[id] : parseMeshId(id) !== null && !meshes.nodes.some((n) => n.id === id)) delete next[id];
-      void apply(withPositions(graph.graph, next), dragged.length > 1 ? `${dragged.length} 個のノードを移動` : `${dragged[0]?.id.replace(/^\w+:/, '')} を移動`).then((ok) => {
+        for (const id of Object.keys(next)) if (isBundleId(id) ? !meshView?.nodes.some((n) => n.id === id) : parseMeshId(id) !== null && !meshes.nodes.some((n) => n.id === id)) delete next[id];
+      void apply(withPositions(graph.graph, next), dragged.length > 1 ? `${dragged.length} 個のノードを移動` : `${nodeName(dragged[0]?.id ?? '')} を移動`).then((ok) => {
         if (!ok) setNodes((ns) => ns.map((n) => (positions[n.id] && !n.dragging ? { ...n, position: { x: positions[n.id][0], y: positions[n.id][1] } } : n)));
       });
     },
-    [graph, nodes, positions, apply, meshes, showMeshes],
+    [graph, nodes, positions, apply, meshes, meshView, showMeshes, inside],
   );
 
-  const isValidConnection: IsValidConnection = useCallback((c) => {
+  const isValidConnection: IsValidConnection = useCallback((c0) => {
+    const c = realLink(c0);
     const src = parseSourceId(c.source);
     const handle = c.targetHandle ?? '';
     if (src) return c.target.startsWith('pass:') && (handle === 'in:new' || (src.kind === 'sampler' ? handle.startsWith('samp:') : handle.startsWith('const:')));
@@ -541,18 +587,19 @@ function NodeEditor() {
   const onConnectEnd = useCallback(
     (e: MouseEvent | TouchEvent, state: FinalConnectionState) => {
       if (!graph || state.isValid || state.toNode || !state.fromNode || reconnecting.current) return;
+      const { node: fromId, handle: fromHandle } = realEnd(state.fromNode.id, state.fromHandle?.id ?? 'out');
       const point = 'changedTouches' in e ? e.changedTouches[0] : e;
       const p = flow.screenToFlowPosition({ x: point.clientX, y: point.clientY });
       // メッシュの線を何もない所で離したら、そこに描画ノードを作ってつなぐ
-      if (isMeshSource(state.fromNode.id)) {
+      if (isMeshSource(fromId)) {
         if (!meshView) return;
-        const from = meshSource(meshView, state.fromNode.id, state.fromHandle?.id ?? 'out', picked);
+        const from = meshSource(meshView, fromId, fromHandle, picked);
         void doAddDrawNode([p.x, p.y - 20]).then((layer) => layer && linkMesh(from, layer));
         return;
       }
-      const n = parseNodeId(state.fromNode.id);
+      const n = parseNodeId(fromId);
       // 受け取る〇を真ん中からつまんで、何もない所で離したら、その線を切る (押しただけでは切らない)
-      const taken = /^(in|thru):(\d+)$/.exec(state.fromHandle?.id ?? '');
+      const taken = /^(in|thru):(\d+)$/.exec(fromHandle);
       if (n?.kind === 'pass' && taken) {
         const id = `${taken[1] === 'in' ? 'r' : 't'}:${n.name}:${taken[2]}`;
         const a = state.from ? flow.flowToScreenPosition(state.from) : null;
@@ -560,7 +607,7 @@ function NodeEditor() {
         return;
       }
       // 定数 / サンプラーの〇を何もない所で離したら、そこにノードを作ってつなぐ
-      const from = /^(const|samp):(.+)$/.exec(state.fromHandle?.id ?? '');
+      const from = /^(const|samp):(.+)$/.exec(fromHandle);
       if (n?.kind === 'pass' && from) {
         const isConst = from[1] === 'const';
         const row = portTypes?.passes[n.name];
@@ -569,7 +616,7 @@ function NodeEditor() {
         void apply(isConst ? linkConstant(made.graph, n.name, Number(from[2]), made.link) : linkSampler(made.graph, n.name, from[2], made.link), `${base} のノードを作ってつなぐ`);
         return;
       }
-      if (n?.kind !== 'pass' || state.fromHandle?.id !== 'out:new') return;
+      if (n?.kind !== 'pass' || fromHandle !== 'out:new') return;
       const pd = model?.nodes.find((x) => x.id === `pass:${n.name}`)?.data;
       if (pd?.kind === 'pass' && pd.type !== 'Copy') {
         const made = addResource(withShownPositions(graph.graph), 'texture', [p.x, p.y - 20]);
@@ -584,8 +631,9 @@ function NodeEditor() {
   );
 
   const onConnect = useCallback(
-    (c: Connection) => {
+    (c0: Connection) => {
       if (!graph) return;
+      const c = realLink(c0);
       if (isMeshSource(c.source)) return meshView ? linkMesh(meshSource(meshView, c.source, c.sourceHandle ?? 'out', picked), layerOfPass(c.target)) : undefined;
       const toNew = c.targetHandle === 'in:new';
       const src = parseSourceId(c.source);
@@ -720,10 +768,76 @@ function NodeEditor() {
 
   const onNodeClick = useCallback((_: unknown, node: Node) => pickNode(node.id), []);
 
+  // ---- グループ ----
+  const home = useRef<{ x: number; y: number; zoom: number } | null>(null); // 中に入る前の画面の位置
+  const [naming, setNaming] = useState<{ x: number; y: number; name: string } | null>(null);
+  const clearSelection = () => {
+    setSelectedEdges(new Set());
+    setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)));
+    setLocalSel('');
+    studioStore.select(null);
+  };
+  const enter = (name: string) => {
+    if (!inside) home.current = flow.getViewport();
+    clearSelection();
+    setInside(name);
+  };
+  const leave = () => {
+    clearSelection();
+    setInside('');
+  };
+  // 中に入ったら全体を表示し、出たら元の位置に戻す
+  const lastInside = useRef('');
+  useEffect(() => {
+    if (lastInside.current === inside) return;
+    lastInside.current = inside;
+    const back = home.current;
+    const id = setTimeout(() => (inside || !back ? void flow.fitView({ padding: 0.15 }) : void flow.setViewport(back)), 60);
+    return () => clearTimeout(id);
+  }, [inside, flow]);
+  const doGroup = (ids: string[]) => {
+    if (!graph) return;
+    if (inside) return setStatus({ kind: 'error', text: 'グループの中に、さらにグループは作れません' });
+    const r = groupNodes(withShownPositions(graph.graph), ids);
+    if ('error' in r) return setStatus({ kind: 'error', text: r.error });
+    const made = !groups[r.name];
+    void apply(r.graph, `${r.name} にまとめる (${r.count})`).then((ok) => {
+      if (!ok) return;
+      clearSelection();
+      setLocalSel(groupId(r.name));
+      if (made) requestAnimationFrame(() => openNaming(r.name));
+    });
+  };
+  const doUngroup = (names: string[]) => {
+    if (!graph || names.length === 0) return;
+    void apply(names.reduce(ungroup, withShownPositions(graph.graph)), `グループを解く: ${names.join(', ')}`);
+    setLocalSel('');
+  };
+  const openNaming = (name: string) => {
+    const root = canvasRect();
+    const el = wrapper.current?.querySelector(`.react-flow__node[data-id="${groupId(name)}"]`)?.getBoundingClientRect();
+    setNaming({ x: (el?.left ?? root?.left ?? 0) - (root?.left ?? 0), y: (el?.top ?? root?.top ?? 0) - (root?.top ?? 0) + (el ? 24 : 40), name });
+  };
+  const doRename = (from: string, to: string) => {
+    setNaming(null);
+    if (!graph || to.trim() === from) return;
+    const r = renameGroup(graph.graph, from, to);
+    if (typeof r === 'string') return setStatus({ kind: 'error', text: r });
+    void apply(r, `グループの名前: ${from} → ${to.trim()}`);
+    if (inside === from) {
+      insideRef.current = to.trim();
+      lastInside.current = to.trim(); // 名前が変わるだけなので、画面は動かさない
+      setInside(to.trim());
+    } else setLocalSel(groupId(to.trim()));
+  };
+
   const relayout = useCallback(() => {
-    if (!graph || !model) return;
-    void apply(withPositions(graph.graph, autoLayout(model)), '自動配置').then(() => requestAnimationFrame(() => flow.fitView({ padding: 0.15 })));
-  }, [graph, model, apply, flow]);
+    if (!graph || !model || !view) return;
+    // 見えているノードだけを並べ直す。グループの中 (外) の位置と、メッシュ以外の位置は保つ
+    const kept = Object.fromEntries(Object.entries(savedPositions(graph.graph)).filter(([id]) => (inside ? !id.startsWith(`${groupId(inside)}|`) : !isMeshSource(id))));
+    const own = Object.fromEntries(model.nodes.map((n) => [n.id, positions[n.id]]));
+    void apply(withPositions(graph.graph, { ...own, ...kept, ...autoLayout(view) }), '自動配置').then(() => requestAnimationFrame(() => flow.fitView({ padding: 0.15 })));
+  }, [graph, model, view, positions, inside, apply, flow]);
 
   // メニューの位置の基準 (メニューはキャンバスの中に置く)
   const canvasRect = () => (wrapper.current?.querySelector('.node-editor-canvas') ?? wrapper.current)?.getBoundingClientRect();
@@ -785,7 +899,8 @@ function NodeEditor() {
   // (位置を保存していないグラフに 1 つだけ位置を足すと、ほかのノードが自動配置で並び直して動いてしまう)
   const withShownPositions = (g: JsonObject): JsonObject => {
     const shown: Record<string, XY> = {};
-    for (const n of nodes) shown[n.id] = [n.position.x, n.position.y];
+    for (const [id, p] of Object.entries(positions)) shown[posKey(id)] = p; // 畳んで見えていないノードも
+    for (const n of nodes) shown[posKey(n.id)] = [n.position.x, n.position.y];
     return withPositions(g, { ...shown, ...savedPositions(g) });
   };
 
@@ -875,7 +990,7 @@ function NodeEditor() {
   };
   const makeClip = (ids: string[]): NodeClip | null => {
     if (!graph || ids.length === 0) return null;
-    const clip = copyNodes(graph.graph, ids, Object.fromEntries(nodes.map((n) => [n.id, [n.position.x, n.position.y] as XY])));
+    const clip = copyNodes(graph.graph, ids, { ...positions, ...Object.fromEntries(nodes.map((n) => [n.id, [n.position.x, n.position.y] as XY])) });
     if (!clip) setStatus({ kind: 'error', text: 'コピーできるのは、パス、リソース、自作の定数、サンプラーです (メッシュはシーンのパネルの「複製」で増やせます)' });
     return clip;
   };
@@ -887,7 +1002,7 @@ function NodeEditor() {
   };
   const insertClip = async (clip: NodeClip, at: XY | { offset: number }, verb: string) => {
     if (!graph) return;
-    const r = pasteNodes(withShownPositions(graph.graph), clip, at);
+    const r = pasteNodes(withShownPositions(graph.graph), clip, at, !inside);
     pastedIds.current = new Set(r.ids);
     if (!(await apply(r.graph, `${verb}: ${r.label}`))) {
       pastedIds.current = null;
@@ -918,9 +1033,17 @@ function NodeEditor() {
   const pointer = useRef<Point | null>(null);
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
-    if (e.altKey || e.shiftKey || e.metaKey) return;
+    if (e.altKey || e.metaKey) return;
     const t = e.target as HTMLElement | null;
     if (t?.closest?.('input:not([type=checkbox]), textarea, select, .monaco-editor, [contenteditable=true]')) return;
+    if (e.ctrlKey && e.key.toLowerCase() === 'g') {
+      e.preventDefault();
+      if (e.repeat) return;
+      const ids = nodes.filter((n) => n.selected).map((n) => n.id);
+      if (!e.shiftKey) return doGroup(ids);
+      return doUngroup(ids.map(parseGroupId).filter((n): n is string => n !== null));
+    }
+    if (e.shiftKey) return;
     if (!e.ctrlKey) {
       if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.repeat) return;
       e.preventDefault();
@@ -969,6 +1092,7 @@ function NodeEditor() {
         if (nodeMenu) setNodeMenu(null);
         if (sourceMenu) setSourceMenu(null);
         if (edgeMenu) setEdgeMenu(null);
+        if (naming) setNaming(null);
       }}
     >
       <header className="panel-header">
@@ -1042,6 +1166,27 @@ function NodeEditor() {
             <div className="rf-menu-title">Alt + ドラッグで、なぞった線をまとめて切れます</div>
           </FloatingMenu>
         )}
+        {inside && (
+          <div className="rf-crumbs">
+            <button onClick={leave} title="グループの外に出る (入口 / 出口のダブルクリックでも出られる)">全体</button>
+            <span>›</span>
+            <button onClick={() => openNaming(inside)} title="グループの名前を変える">{inside}</button>
+          </div>
+        )}
+        {naming && (
+          <FloatingMenu className="rf-menu" x={naming.x} y={naming.y}>
+            <form
+              className="rf-group-name"
+              onSubmit={(e) => {
+                e.preventDefault();
+                doRename(naming.name, String(new FormData(e.currentTarget).get('name') ?? ''));
+              }}
+            >
+              <input name="name" defaultValue={naming.name} autoFocus autoComplete="off" onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => e.key === 'Escape' && setNaming(null)} aria-label="グループの名前" />
+              <button type="submit">決定</button>
+            </form>
+          </FloatingMenu>
+        )}
         {status.text && <div className={`inspector-status node-editor-status ${status.kind}`} title={status.text}>{status.text.split('\n').slice(0, 3).join(' / ')}</div>}
         <ReactFlow
           nodes={nodes}
@@ -1068,6 +1213,12 @@ function NodeEditor() {
           onBeforeDelete={onBeforeDelete}
           onDelete={onDelete}
           onNodeClick={onNodeClick}
+          onNodeDoubleClick={(_, node) => {
+            const name = parseGroupId(node.id);
+            if (name !== null) enter(name);
+            else if (isGateId(node.id)) leave();
+          }}
+          zoomOnDoubleClick={false}
           onPaneClick={() => {
             setMenu(null);
             setNodeMenu(null);
@@ -1231,7 +1382,31 @@ function NodeEditor() {
             })()}
           </FloatingMenu>
         )}
-        {nodeMenu && !isMeshSource(nodeMenu.nodeId) && (
+        {nodeMenu && parseGroupId(nodeMenu.nodeId) !== null && (
+          <FloatingMenu className="rf-menu rf-node-menu" x={nodeMenu.x} y={nodeMenu.y}>
+            {(() => {
+              const name = parseGroupId(nodeMenu.nodeId)!;
+              const run = (f: () => void) => () => {
+                setNodeMenu(null);
+                f();
+              };
+              const targets = copyTargets(nodeMenu.nodeId);
+              const picked = targets.map(parseGroupId).filter((n): n is string => n !== null);
+              return (
+                <>
+                  <div className="rf-menu-title">グループ {name} (ノード {groups[name]?.length ?? 0})</div>
+                  <button onClick={run(() => enter(name))}>中に入る (ダブルクリック)</button>
+                  <button onClick={run(() => openNaming(name))}>名前を変える…</button>
+                  {targets.length > 1 && <button onClick={run(() => doGroup(targets))}>選んだノードを {picked[0]} に加える (Ctrl+G)</button>}
+                  <button onClick={run(() => doCopy(targets))}>コピー (Ctrl+C)</button>
+                  <button onClick={run(() => doDuplicate(targets))}>複製 (Ctrl+D)</button>
+                  <button onClick={run(() => doUngroup(picked))} title="畳むのをやめる。中のノードと線はそのまま残る">グループを解く (Ctrl+Shift+G)</button>
+                </>
+              );
+            })()}
+          </FloatingMenu>
+        )}
+        {nodeMenu && !isMeshSource(nodeMenu.nodeId) && !isGateId(nodeMenu.nodeId) && parseGroupId(nodeMenu.nodeId) === null && (
           <FloatingMenu className="rf-menu rf-node-menu" x={nodeMenu.x} y={nodeMenu.y}>
             <div className="rf-menu-title">{nodeMenu.nodeId.replace(/^\w+:/, '')}{parseSourceId(nodeMenu.nodeId) ? '' : ' の結果を表示'}</div>
             {(() => {
@@ -1335,6 +1510,29 @@ function NodeEditor() {
                 >
                   複製 (Ctrl+D)
                 </button>
+                {inside ? (
+                  <button
+                    onClick={() => {
+                      setNodeMenu(null);
+                      const ids = copyTargets(nodeMenu.nodeId);
+                      void apply(takeOut(withShownPositions(graph.graph), ids), `${inside} から出す (${ids.length})`);
+                    }}
+                  >
+                    グループから出す
+                  </button>
+                ) : (
+                  copyTargets(nodeMenu.nodeId).length > 1 && (
+                    <button
+                      title="選んだノードを 1 つのノードに畳む。ダブルクリックで中に入れる。描く結果は変わらない"
+                      onClick={() => {
+                        setNodeMenu(null);
+                        doGroup(copyTargets(nodeMenu.nodeId));
+                      }}
+                    >
+                      グループにまとめる (Ctrl+G)
+                    </button>
+                  )
+                )}
               </>
             )}
             {!nodeMenu.nodeId.startsWith('src:') && <button

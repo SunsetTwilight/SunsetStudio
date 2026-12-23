@@ -911,6 +911,28 @@ input.viewer-range {
   border-top: 1px solid var(--border);
   justify-content: flex-end;
 }
+.rf-group { width: 260px; background: #2b2f3a; border-width: 2px; } /* 幅は groups.ts の GROUP_WIDTH */
+.rf-group.holds { border-color: #7d6a4a; }
+.rf-badge.type-group { background: #4a5a8a; }
+.rf-gate { width: 170px; background: #23262d; border-style: dashed; padding-bottom: 5px; }
+.rf-gate .rf-row > span { width: 100%; }
+.rf-group .rf-in, .rf-group .rf-out { overflow: visible; }
+.rf-owner { overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
+.rf-crumbs {
+  position: absolute;
+  z-index: 6;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+}
+.rf-group-name { display: flex; gap: 4px; padding: 4px 8px; }
+.rf-group-name input { flex: 1; min-width: 140px; }
 .rf-bundle-toggle {
   display: block;
   width: 100%;

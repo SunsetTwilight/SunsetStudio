@@ -24,6 +24,7 @@ import type { JsonObject, JsonValue, NodeResourceVar, PortTypes } from '../bridg
 import { dropImages, imageOf, isWritten, renameImage, type ResourceImage } from './images';
 import { builtinId, constId, linkedSampler, removeSources, samplerId, savedNodes, sourceLabel, type SourceNodeData } from './sources';
 import { asArray, asObject, passesOf } from '../state/graph';
+import { renameMember } from './groups';
 import { canPassThrough, connectFlow, connectToResource, cutFlow, deriveFlow, dropUnused, parsePort, portKey, type TypeOf } from './flow';
 
 export type XY = [number, number];
@@ -336,7 +337,7 @@ export function withPositions(graph: JsonObject, positions: Record<string, XY>):
 }
 
 // dagre で左 → 右に並べる。keep にある位置は保つ (only = 位置のないノードだけを並べる)
-export function autoLayout(model: { nodes: ModelNode[]; edges: ModelEdge[] }, keep: Record<string, XY> = {}, onlyMissing = false): Record<string, XY> {
+export function autoLayout(model: { nodes: { id: string; width: number; height: number }[]; edges: { source: string; target: string }[] }, keep: Record<string, XY> = {}, onlyMissing = false): Record<string, XY> {
   const g = new dagre.graphlib.Graph();
   g.setGraph({ rankdir: 'LR', nodesep: 28, ranksep: 110, marginx: 20, marginy: 20 });
   g.setDefaultEdgeLabel(() => ({}));
@@ -687,7 +688,7 @@ export function renamePass(graph: JsonObject, from: string, to: string): JsonObj
     delete links[from];
   }
   const next = editor.samplerLinks ? { ...graph, editor: { ...editor, samplerLinks: links } } : graph;
-  return withPositions(setPasses(next, passes), positions);
+  return renameMember(withPositions(setPasses(next, passes), positions), passId(from), passId(to));
 }
 
 export function renameResource(graph: JsonObject, from: string, to: string): JsonObject | string {
@@ -723,5 +724,5 @@ export function renameResource(graph: JsonObject, from: string, to: string): Jso
     positions[resId(to)] = positions[resId(from)];
     delete positions[resId(from)];
   }
-  return withPositions(renameImage({ ...graph, resources: nextRes, passes }, from, to), positions);
+  return renameMember(withPositions(renameImage({ ...graph, resources: nextRes, passes }, from, to), positions), resId(from), resId(to));
 }
