@@ -37,7 +37,7 @@ public:
 	void init(GraphicsEngine& engine, ShaderLibrary& shaders, gfx::rg::PipelineLibrary& pipelines);
 	void shutdown(GraphicsEngine& engine);
 	// シェーダー / パイプラインが変わったので、インターフェースを調べ直す
-	void invalidate() { m_interfaces.clear(); ++m_generation; }
+	void invalidate() { m_interfaces.clear(); m_layouts.clear(); ++m_generation; }
 
 	struct Texture
 	{
@@ -78,6 +78,10 @@ public:
 	// 描画のコマンドに、物体ごとのリソースをつなぐ
 	static void bind(ICommandBuffer* cb, const Interface& itf, const Cache& cache);
 
+	// パスのパイプラインの cbuffer (b レジスタ) の並び。シェーダーが使っていなければ vars は空
+	CBufferLayout cbufferLayout(const gfx::rg::PassDesc& pass, uint32_t reg, uint32_t space);
+	uint64_t      generation() const { return m_generation; }
+
 	// シェーダーのステージのリフレクション (使っていない変数は入らない)。読めなければ nullptr (error に理由)
 	std::unique_ptr<GfxShaderReflection> reflectStage(const gfx::rg::ShaderStageAsset& st, ShaderStage stage, std::string& error);
 
@@ -107,6 +111,7 @@ private:
 	gfx::rg::PipelineLibrary* m_pipelines = nullptr;
 	std::map<std::string, Interface>  m_interfaces;   // パイプライン + つないでいる番号
 	uint64_t                          m_generation = 1;
+	std::map<std::string, CBufferLayout> m_layouts;   // パイプライン + b レジスタ
 	std::map<std::string, GpuTexture> m_textures;
 	uint64_t                          m_textureVersion = 0;   // テクスチャが届くたびに上げる
 	std::set<std::string>             m_missing;

@@ -21,6 +21,9 @@
 #include "EditorApp.h"
 
 #include "services/PassLinkage.h"
+#include "services/Project.h"
+#include "services/SchemaJson.h"
+#include "services/ShaderIo.h"
 
 #include "gfx/rendergraph/GraphAsset.h"
 #include "gfx/rendergraph/GraphJson.h"
@@ -73,7 +76,45 @@ struct PassInfo
 	std::vector<TargetDecl>        targets;   // PS の SV_Target
 	std::set<uint32_t>             graphBound;
 	std::string                    error;
+	std::string                    io;         // 入出力の宣言ファイル (.io.hlsli)。なければ空
+	std::string                    ioText;
 };
+
+// シェーダーのファイルの宣言、出力、#include。グラフを編集するたびに全パスの分を読むので、中身が同じなら前の結果を使う
+// (描画スレッドだけが使う)
+struct FileDecls
+{
+	std::string              text;
+	std::vector<ShaderDecl>  decls;
+	std::vector<TargetDecl>  targets;
+	std::vector<std::string> includes;
+};
+const FileDecls* readDecls(const std::filesystem::path& root, const std::string& file)
+{
+	static std::map<std::string, FileDecls> cache;
+	const std::filesystem::path path = root / gfx::rg::pathFromUtf8(file);
+	std::string text;
+	if (!gfx::rg::readTextFile(path, text))
+		return nullptr;
+	const auto [it, added] = cache.try_emplace(pathToUtf8(path));
+	FileDecls& f = it->second;
+	if (!added && f.text == text)
+		return &f;
+	static const std::regex inc(R"re(^\s*#\s*include\s*"([^"]+)")re");
+	f.decls   = parseShaderDecls(text, file);
+	f.targets = parseTargets(text);
+	for (TargetDecl& t : f.targets) t.file = file;
+	f.includes.clear();
+	std::istringstream lines(text);
+	for (std::string line; std::getline(lines, line);)
+	{
+		std::smatch m;
+		if (line.find("include") != std::string::npos && std::regex_search(line, m, inc))
+			f.includes.push_back(m[1].str());
+	}
+	f.text = std::move(text);
+	return &f;
+}
 
 // reflect = false ならファイルの文字だけ読む (シェーダーをコンパイルしない)
 PassInfo collectFor(ViewportRenderer& scene, const gfx::rg::PassDesc& pass, bool reflect = true)
@@ -98,7 +139,6 @@ PassInfo collectFor(ViewportRenderer& scene, const gfx::rg::PassDesc& pass, bool
 		stages.push_back({ "vs", &info.asset->vs, ShaderStage::Vertex });
 		stages.push_back({ "ps", &info.asset->ps, ShaderStage::Fragment });
 	}
-	static const std::regex inc(R"re(^\s*#\s*include\s*"([^"]+)")re");
 	for (const Stage& sg : stages)
 	{
 		const std::string stage = sg.name;
@@ -106,25 +146,33 @@ PassInfo collectFor(ViewportRenderer& scene, const gfx::rg::PassDesc& pass, bool
 		if (!st.used())
 			continue;
 		StageText t{ stage, st.file, {} };
-		gfx::rg::readTextFile(scene.assetRoot() / gfx::rg::pathFromUtf8(st.file), t.text);
-		for (auto& d : parseShaderDecls(t.text, st.file))
-			info.decls.push_back(d);
-		// 1 段の #include (ファイルと同じフォルダからの相対パス)
-		const std::string dir = st.file.find('/') != std::string::npos ? st.file.substr(0, st.file.rfind('/') + 1) : std::string();
-		std::istringstream lines(t.text);
-		for (std::string line; std::getline(lines, line);)
+		if (const FileDecls* f = readDecls(scene.assetRoot(), st.file))
 		{
-			std::smatch m;
-			if (!std::regex_search(line, m, inc))
-				continue;
-			const std::string rel = dir + m[1].str();
-			std::string text;
-			if (gfx::rg::readTextFile(scene.assetRoot() / gfx::rg::pathFromUtf8(rel), text))
-				for (auto& d : parseShaderDecls(text, rel))
-					info.decls.push_back(d);
+			t.text = f->text;
+			info.decls.insert(info.decls.end(), f->decls.begin(), f->decls.end());
+			// 1 段の #include (ファイルと同じフォルダからの相対パス)
+			const std::string dir = st.file.find('/') != std::string::npos ? st.file.substr(0, st.file.rfind('/') + 1) : std::string();
+			for (const std::string& name : f->includes)
+			{
+				const FileDecls* h = readDecls(scene.assetRoot(), dir + name);
+				if (!h)
+					continue;
+				const bool io = isIoFile(name);
+				for (ShaderDecl d : h->decls)
+				{
+					d.shared = !io;
+					info.decls.push_back(std::move(d));
+				}
+				if (!io || stage == "vs")
+					continue;
+				info.io     = dir + name;
+				info.ioText = h->text;
+				if (stage == "ps")
+					info.targets.insert(info.targets.end(), h->targets.begin(), h->targets.end());
+			}
+			if (stage == "ps")
+				info.targets.insert(info.targets.end(), f->targets.begin(), f->targets.end());
 		}
-		if (stage == "ps")
-			info.targets = parseTargets(t.text);
 		// リフレクション: 使っている変数に印。ファイルで分からなかったもの (register を書いていない) を足す
 		std::string err;
 		if (!reflect)
@@ -476,10 +524,14 @@ bool syncPass(ViewportRenderer& scene, gfx::rg::PassDesc& pass)
 
 	// グラフのテーブル: 描画ノードはグラフがつないでいるものだけ (ほかは物体ごとのリソース)
 	const bool drawList = pass.content.kind == ContentKind::DrawList;
-	std::vector<uint32_t> tables;
+	std::vector<uint32_t> tables, allTables;
 	for (uint32_t prm = 0; prm < l.numParameters; ++prm)
-		if (l.parameters[prm].parameterType == GfxRootParameterType::DescriptorTable && (!drawList || info.graphBound.count(prm)))
-			tables.push_back(prm);
+		if (l.parameters[prm].parameterType == GfxRootParameterType::DescriptorTable)
+		{
+			allTables.push_back(prm);
+			if (!drawList || info.graphBound.count(prm))
+				tables.push_back(prm);
+		}
 
 	// 今の入力 / 出力が指しているレジスタ
 	auto key = [](char cls, uint32_t reg, uint32_t space) { return std::string(1, cls) + std::to_string(reg) + "/" + std::to_string(space); };
@@ -497,7 +549,7 @@ bool syncPass(ViewportRenderer& scene, gfx::rg::PassDesc& pass)
 			continue;
 		if (covered.count(key(d.cls, d.reg, d.space)))
 			continue;
-		const auto pos = tablePosOfRegister(l, tables, d.cls, d.reg, d.space);
+		const auto pos = tablePosOfRegister(l, d.section == "graph" ? allTables : tables, d.cls, d.reg, d.space);
 		if (!pos)
 			continue;   // グラフのテーブルの外 (物体ごとのリソース、またはパイプラインに場所がない)
 		covered.insert(key(d.cls, d.reg, d.space));
@@ -506,6 +558,21 @@ bool syncPass(ViewportRenderer& scene, gfx::rg::PassDesc& pass)
 		r.as   = d.cls == 'u' ? Access::UAV : Access::SRV;
 		r.bind = { static_cast<int32_t>(pos->param), pos->offset };
 		add(d.cls == 'u' ? pass.outputs : pass.inputs, r);
+	}
+	// b レジスタ → 定数。つなぐ相手は cbuffer の名前から選び、分からなければ "zero" (未接続。すべて 0)
+	for (const ShaderDecl& d : info.decls)
+	{
+		if (d.cls != 'b' || (drawList && d.section != "graph"))
+			continue;   // 描画ノードでグラフがつないでいないものは、物体ごとの定数
+		const auto pos = constantPos(l, d.reg, d.space);
+		if (!pos || std::any_of(pass.constants.begin(), pass.constants.end(), [&](const ConstantRef& c) {
+				return c.bind.param == static_cast<int32_t>(pos->param) && c.bind.offset == pos->offset; }))
+			continue;
+		ConstantRef c;
+		c.source = d.name == "Frame" ? "frame" : d.name == "Lights" ? "lights" : d.name == "Object" && drawList ? "object" : "zero";
+		c.bind   = { static_cast<int32_t>(pos->param), pos->offset };
+		pass.constants.push_back(std::move(c));
+		changed = true;
 	}
 	if (info.asset->compute)
 		return changed;
@@ -549,6 +616,263 @@ bool syncPortsWithShaders(ViewportRenderer& scene, gfx::rg::GraphDesc& graph)
 	return changed;
 }
 
+// ---- グラフを切り替える前の準備 ----
+namespace
+{
+Json assetJson(const gfx::rg::PipelineAsset& a)
+{
+	return Json::parse(gfxJsonStringify(gfx::rg::pipelineAssetToJson(a)));
+}
+
+bool commitPipeline(ViewportRenderer& scene, const std::string& id, const gfx::rg::PipelineAsset& next, PipelineEdits& edits)
+{
+	Json before = assetJson(*scene.pipelines().asset(id));
+	if (!scene.pipelines().set(id, next))
+		return edits.warnings.push_back(id + ": シェーダーの宣言に合わせてパイプラインを変えられませんでした (理由はログ)"), false;
+	scene.invalidateResources();
+	const auto it = edits.items.find(id);
+	edits.items[id] = { it != edits.items.end() ? it->second.first : std::move(before), assetJson(*scene.pipelines().asset(id)) };
+	return true;
+}
+
+Json editorOf(const gfx::rg::GraphDesc& g)
+{
+	Json e = Json::parse(g.editor, nullptr, false);
+	return e.is_object() ? e : Json::object();
+}
+Json member(const Json& o, const std::string& key)
+{
+	const auto it = o.is_object() ? o.find(key) : o.end();
+	return it != o.end() && it->is_object() ? *it : Json::object();
+}
+
+// サンプラーのノードの設定 { filter, address }。比較のサンプラー (SamplerComparisonState) につなぐと、比較のフィルターにする
+GfxStaticSamplerDesc samplerFromNode(const ShaderDecl& d, const Json& node)
+{
+	GfxStaticSamplerDesc s = defaultSampler(d);
+	std::string filter = node.value("filter", std::string("MinMagMipLinear"));
+	if (d.type.find("Comparison") != std::string::npos)
+		filter = "Comparison" + filter;
+	const std::string address = node.value("address", std::string("Wrap"));
+	applyJson(Json{ { "filter", filter }, { "addressU", address }, { "addressV", address }, { "addressW", address } }, s);
+	return s;
+}
+
+std::string linkOf(const Json& links, const std::string& pass, const std::string& reg)
+{
+	const Json p  = member(links, pass);
+	const auto it = p.find(reg);
+	return it != p.end() && it->is_string() ? it->get<std::string>() : std::string();
+}
+
+// editor.samplerLinks (パス → { "s0": ノード名 }) を、パイプラインの静的サンプラーに反映する。
+// 同じパイプラインを使うほかのパスとつなぎ先が違えば、このパスのためにパイプラインを分ける
+void applySamplers(ViewportRenderer& scene, gfx::rg::GraphDesc& graph, PipelineEdits& edits)
+{
+	const Json now = editorOf(graph), old = editorOf(scene.graph().desc());
+	const Json links = member(now, "samplerLinks"), oldLinks = member(old, "samplerLinks"), nodes = member(now, "samplers");
+	if (links.empty() && oldLinks.empty())
+		return;
+	for (auto& pass : graph.passes)
+	{
+		if (pass.pipeline.empty() || (!links.contains(pass.name) && !oldLinks.contains(pass.name)))
+			continue;
+		const PassInfo info = collectFor(scene, pass, false);
+		if (!info.asset)
+			continue;
+		gfx::rg::PipelineAsset next = *info.asset;
+		bool changed = false, split = false;
+		std::set<uint32_t> seen;
+		for (const ShaderDecl& d : info.decls)
+		{
+			if (d.cls != 's' || d.space != 0 || !seen.insert(d.reg).second)
+				continue;
+			const std::string reg = "s" + std::to_string(d.reg), link = linkOf(links, pass.name, reg);
+			if (link.empty() && linkOf(oldLinks, pass.name, reg).empty())
+				continue;   // つないだことがない: パイプラインに書いてあるまま
+			const GfxStaticSamplerDesc want = link.empty() ? defaultSampler(d) : samplerFromNode(d, member(nodes, link));
+			for (uint32_t i = 0; i < next.layout.numStaticSamplers; ++i)
+			{
+				GfxStaticSamplerDesc& s = next.layout.staticSamplers[i];
+				if (s.shaderRegister != d.reg || s.registerSpace != 0)
+					continue;
+				if (s.filter == want.filter && s.addressU == want.addressU && s.addressV == want.addressV && s.addressW == want.addressW)
+					continue;
+				const GfxShaderVisibility vis = s.shaderVisibility;
+				s = want;
+				s.shaderVisibility = vis;
+				changed = true;
+				for (const auto& other : graph.passes)
+					if (&other != &pass && other.pipeline == pass.pipeline && linkOf(links, other.name, reg) != link)
+						split = true;
+			}
+		}
+		if (!changed)
+			continue;
+		if (!split)
+		{
+			commitPipeline(scene, pass.pipeline, next, edits);
+			continue;
+		}
+		std::string stem = pass.pipeline.substr(0, pass.pipeline.rfind(".json")) + "_";
+		for (char c : pass.name)
+			stem += std::isalnum(static_cast<unsigned char>(c)) ? static_cast<char>(std::tolower(static_cast<unsigned char>(c))) : '_';
+		std::string id = stem + ".json";
+		std::error_code ec;
+		for (int k = 2; std::filesystem::exists(scene.assetRoot() / gfx::rg::pathFromUtf8(id), ec); ++k)
+			id = stem + std::to_string(k) + ".json";
+		std::string error;
+		if (!gfx::rg::writeTextFileAtomic(scene.assetRoot() / gfx::rg::pathFromUtf8(id), assetJson(next).dump(2) + "\n", &error))
+		{
+			edits.warnings.push_back("パイプラインを分けられません: " + id + " " + error);
+			continue;
+		}
+		pass.pipeline = id;
+	}
+}
+} // namespace
+
+bool setPipelineJson(ViewportRenderer& scene, const std::string& id, const Json& json)
+{
+	GfxJson gj;
+	std::string error;
+	gfx::rg::PipelineAsset next;
+	if (!gfxJsonParse(json.dump(), gj, &error) || !gfx::rg::pipelineAssetFromJson(gj, next) || !scene.pipelines().set(id, next))
+		return false;
+	scene.invalidateResources();
+	return true;
+}
+
+void revertPipelines(ViewportRenderer& scene, const PipelineEdits& edits)
+{
+	for (const auto& [id, e] : edits.items)
+		setPipelineJson(scene, id, e.first);
+}
+
+UndoStack::Entry graphEntry(const std::string& label, Json before, Json after, const PipelineEdits& edits)
+{
+	if (edits.items.empty())
+		return { label, "graph", "", std::move(before), std::move(after) };
+	Json pb = Json::object(), pa = Json::object();
+	for (const auto& [id, e] : edits.items)
+	{
+		pb[id] = e.first;
+		pa[id] = e.second;
+	}
+	return { label, "graphPipelines", "", { { "graph", std::move(before) }, { "pipelines", std::move(pb) } },
+	         { { "graph", std::move(after) }, { "pipelines", std::move(pa) } } };
+}
+
+void prepareGraph(ViewportRenderer& scene, gfx::rg::GraphDesc& graph, PipelineEdits& edits)
+{
+	// 1. 宣言に合わせて、パイプラインに足りない場所を足す
+	for (const auto& pass : graph.passes)
+	{
+		if (pass.type == gfx::rg::PassType::Copy)
+			continue;
+		const PassInfo info = collectFor(scene, pass, false);
+		if (!info.asset)
+			continue;
+		gfx::rg::PipelineAsset next = *info.asset;
+		std::string error;
+		if (ensureLayout(next.layout, info.decls, pass.content.kind == gfx::rg::ContentKind::DrawList, info.graphBound, &error))
+			commitPipeline(scene, pass.pipeline, next, edits);
+		if (!error.empty())
+			edits.warnings.push_back(pass.pipeline + ": " + error);
+	}
+	// 2. 〇
+	syncPortsWithShaders(scene, graph);
+	fillPortNames(scene, graph);
+	// 3. 自作の定数は、どの b レジスタにつないだかを source に入れる (同じノードを別の cbuffer につなげるように)
+	for (auto& pass : graph.passes)
+	{
+		const gfx::rg::PipelineAsset* a = pass.pipeline.empty() ? nullptr : scene.pipelines().asset(pass.pipeline);
+		for (auto& c : pass.constants)
+			if (c.source.rfind("const:", 0) == 0 && a && c.bind.valid() && static_cast<uint32_t>(c.bind.param) < a->layout.numParameters)
+			{
+				const GfxRootParameter& rp = a->layout.parameters[c.bind.param];
+				const auto slot = tableSlotRegister(a->layout, static_cast<uint32_t>(c.bind.param), c.bind.offset);
+				c.source = c.source.substr(0, c.source.rfind("@b")) + "@b" + std::to_string(slot ? slot->reg : rp.shaderRegister);
+			}
+	}
+	// 4. サンプラー
+	applySamplers(scene, graph, edits);
+}
+
+namespace
+{
+// graph.portTypes: 定数とサンプラーの〇、入出力の宣言ファイル、同じシェーダーを使うほかのパス
+void addIoJson(ViewportRenderer& scene, const PassInfo& info, Json& out)
+{
+	const gfx::rg::PassDesc& pass = *info.pass;
+	Json constants = Json::array(), samplers = Json::array(), shared = Json::array();
+	if (info.asset)
+	{
+		const GfxBindingLayoutDesc& l = info.asset->layout;
+		for (size_t i = 0; i < pass.constants.size(); ++i)
+		{
+			const auto& c = pass.constants[i];
+			if (!c.bind.valid() || static_cast<uint32_t>(c.bind.param) >= l.numParameters)
+				continue;
+			const GfxRootParameter& rp = l.parameters[c.bind.param];
+			const auto     slot  = tableSlotRegister(l, static_cast<uint32_t>(c.bind.param), c.bind.offset);
+			const uint32_t reg   = slot ? slot->reg : rp.shaderRegister, space = slot ? slot->space : rp.registerSpace;
+			const ShaderDecl* d  = findDecl(info, 'b', reg, space);
+			Json x = { { "index", i }, { "name", d ? d->name : regName('b', reg, space) }, { "register", regName('b', reg, space) } };
+			if (!d)
+				x["missing"] = "シェーダーに " + regName('b', reg, space) + " の宣言がありません";
+			constants.push_back(std::move(x));
+		}
+		std::set<uint32_t> seen;
+		for (const ShaderDecl& d : info.decls)
+		{
+			if (d.cls != 's' || d.space != 0 || !seen.insert(d.reg).second)
+				continue;
+			Json x = { { "register", "s" + std::to_string(d.reg) }, { "name", d.name }, { "comparison", d.type.find("Comparison") != std::string::npos } };
+			for (uint32_t i = 0; i < l.numStaticSamplers; ++i)
+				if (l.staticSamplers[i].shaderRegister == d.reg && l.staticSamplers[i].registerSpace == 0)
+				{
+					x["filter"]  = gfxEnumName(gfxEnumInfo<GfxFilter>(), static_cast<uint64_t>(l.staticSamplers[i].filter));
+					x["address"] = gfxEnumName(gfxEnumInfo<GfxTextureAddressMode>(), static_cast<uint64_t>(l.staticSamplers[i].addressU));
+				}
+			samplers.push_back(std::move(x));
+		}
+		const std::string file = info.asset->compute ? info.asset->cs.file : info.asset->ps.file;
+		out["shader"] = file;
+		for (const auto& p : scene.graph().desc().passes)
+			if (p.name != pass.name && !p.pipeline.empty())
+				if (const gfx::rg::PipelineAsset* a = scene.pipelines().asset(p.pipeline))
+					if ((a->compute ? a->cs.file : a->ps.file) == file)
+						shared.push_back(p.name);
+	}
+	out["constants"] = std::move(constants);
+	out["samplers"]  = std::move(samplers);
+	out["shared"]    = std::move(shared);
+	out["io"]        = info.io;
+}
+
+// 自作の定数のノード → 値の欄 (つないだ cbuffer の変数。シェーダーが使っているものだけ分かる)
+Json constNodesJson(ViewportRenderer& scene)
+{
+	Json out = Json::object();
+	for (const auto& pass : scene.graph().desc().passes)
+		for (const auto& c : pass.constants)
+		{
+			const size_t at = c.source.rfind("@b");
+			if (c.source.rfind("const:", 0) != 0 || at == std::string::npos)
+				continue;
+			Json& vars = out[c.source.substr(6, at - 6)];
+			if (vars.is_null()) vars = Json::array();
+			for (const CBufferVar& v : scene.nodeResources().cbufferLayout(pass, static_cast<uint32_t>(std::stoul(c.source.substr(at + 2))), 0).vars)
+				if (std::none_of(vars.begin(), vars.end(), [&](const Json& x) { return x["name"] == v.name; }))
+					vars.push_back({ { "name", v.name }, { "type", cbufferKindName(v.kind) }, { "rows", v.rows }, { "columns", v.columns }, { "elements", v.elements } });
+		}
+	return out;
+}
+
+std::string includeNameOf(const std::string& io) { return io.substr(io.rfind('/') == std::string::npos ? 0 : io.rfind('/') + 1); }
+} // namespace
+
 void EditorApp::registerLinkageMethods()
 {
 	Bridge& b = m_host.bridge();
@@ -566,8 +890,9 @@ void EditorApp::registerLinkageMethods()
 				for (size_t i = 0; i < pass.inputs.size(); ++i)  inputs.push_back(portTypeJson(*scene, info, pass.inputs[i], i, false));
 				for (size_t i = 0; i < pass.outputs.size(); ++i) outputs.push_back(portTypeJson(*scene, info, pass.outputs[i], i, true));
 				passes[pass.name] = { { "inputs", std::move(inputs) }, { "outputs", std::move(outputs) } };
+				addIoJson(*scene, info, passes[pass.name]);
 			}
-			r.ok({ { "revision", scene->graph().revision() }, { "passes", std::move(passes) } });
+			r.ok({ { "revision", scene->graph().revision() }, { "passes", std::move(passes) }, { "constants", constNodesJson(*scene) } });
 		});
 	});
 
@@ -577,16 +902,21 @@ void EditorApp::registerLinkageMethods()
 			if (!scene)
 				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
 			gfx::rg::GraphDesc desc = scene->graph().desc();
-			if (!syncPortsWithShaders(*scene, desc))
+			PipelineEdits edits;
+			prepareGraph(*scene, desc, edits);
+			for (const auto& w : edits.warnings)
+				log("warning", "graph", w);
+			gfx::rg::GraphDesc named = scene->graph().desc();
+			fillPortNames(*scene, named);   // 定義名が入るだけなら、変更にしない (開いただけで「未保存」にしない)
+			if (desc == named && edits.items.empty())
 				return r.ok({ { "changed", false } });
-			fillPortNames(*scene, desc);
 			Json before = Json::parse(gfx::rg::graphToString(scene->graph().desc()));
 			const bool ok = scene->graph().set(std::move(desc), scene->compileOptions());
 			scene->graph().clearStatus();
 			if (!ok)
-				return r.error(BridgeError::InvalidParams, "シェーダーに合わせた入力 / 出力では、グラフをコンパイルできません");
+				return revertPipelines(*scene, edits), r.error(BridgeError::InvalidParams, "シェーダーに合わせた入力 / 出力では、グラフをコンパイルできません");
 			m_render.notifyGraph();
-			recordEdit({ "シェーダーに合わせて入力 / 出力を足す", "graph", "", std::move(before), Json::parse(gfx::rg::graphToString(scene->graph().desc())) });
+			recordEdit(graphEntry("シェーダーに合わせて〇を足す", std::move(before), Json::parse(gfx::rg::graphToString(scene->graph().desc())), edits));
 			r.ok({ { "changed", true } });
 		});
 	});
@@ -619,7 +949,8 @@ void EditorApp::registerLinkageMethods()
 			const auto st = std::find_if(info.stages.begin(), info.stages.end(), [&](const StageText& s) { return s.stage == stageName; });
 			if (st == info.stages.end())
 				return r.error(BridgeError::InvalidParams, "パイプラインに " + stageName + " のシェーダーがありません");
-			std::string text = st->text;
+			const std::string target = info.io.empty() ? st->file : info.io;   // 入出力の宣言ファイルがあれば、そこへ書く
+			std::string text = info.io.empty() ? st->text : info.ioText;
 			std::string name;
 			int line = 0;
 			// 変数名の元: 定義名、なければつないだリソースの名前、なければ in<番号> / out<番号>
@@ -633,7 +964,7 @@ void EditorApp::registerLinkageMethods()
 				const auto next = insertTargetMember(text, rtvTypeFor(scene->graph().desc(), ref), name, ref.rtvIndex, &line);
 				if (!next)
 					return r.error(BridgeError::InvalidParams,
-					               "SV_Target のメンバーを持つ構造体がないので、自動では足せません。PS の戻り値を構造体にしてください (" + st->file + ")");
+					               "SV_Target のメンバーを持つ構造体がないので、自動では足せません。PS の戻り値を構造体にしてください (" + target + ")");
 				text = *next;
 			}
 			else
@@ -652,10 +983,195 @@ void EditorApp::registerLinkageMethods()
 				                                (kind == "output" ? "出力" : "入力") + ")", &line);
 			}
 			std::string error;
-			if (!gfx::rg::writeTextFileAtomic(scene->assetRoot() / gfx::rg::pathFromUtf8(st->file), text, &error))
-				return r.error(BridgeError::Internal, "書けません: " + st->file + " " + error);
-			log("info", "shader", st->file + ": " + name + " の宣言を書き足しました (" + std::to_string(line) + " 行目)");
-			r.ok({ { "file", st->file }, { "name", name }, { "line", line } });
+			if (!gfx::rg::writeTextFileAtomic(scene->assetRoot() / gfx::rg::pathFromUtf8(target), text, &error))
+				return r.error(BridgeError::Internal, "書けません: " + target + " " + error);
+			log("info", "shader", target + ": " + name + " の宣言を書き足しました (" + std::to_string(line) + " 行目)");
+			r.ok({ { "file", target }, { "name", name }, { "line", line } });
+		});
+	});
+
+	// パスのシェーダー (PS / CS) の宣言を、入出力の宣言ファイル (.io.hlsli) に分ける (本体に書き足した宣言を移すのも同じ)。
+	// 分けたものがコンパイルできなければ、ファイルを元に戻してエラー
+	//  pass.splitIo { pass } → { io, shader, changed }
+	b.registerMethod("pass.splitIo", [this](const Json& p, Bridge::Reply r) {
+		const std::string pass = p.value("pass", std::string());
+		m_render.postScene([this, r, pass](GraphicsEngine& engine, ViewportRenderer* scene) {
+			if (!scene)
+				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+			const PassInfo info = collect(*scene, pass);
+			if (!info.pass || !info.asset)
+				return r.error(BridgeError::InvalidParams, info.error.empty() ? "このパスにはシェーダーがありません" : info.error);
+			const bool compute = info.asset->compute;
+			const gfx::rg::ShaderStageAsset& st = compute ? info.asset->cs : info.asset->ps;
+			const auto stage = std::find_if(info.stages.begin(), info.stages.end(), [&](const StageText& s) { return s.stage == (compute ? "cs" : "ps"); });
+			if (stage == info.stages.end())
+				return r.error(BridgeError::InvalidParams, "このパスには PS / CS がありません");
+			auto pathOf = [&](const std::string& rel) { return scene->assetRoot() / gfx::rg::pathFromUtf8(rel); };
+			std::error_code ec;
+			std::string io = info.io;
+			if (io.empty())
+			{
+				io = ioPathFor(st.file);
+				if (std::filesystem::exists(pathOf(io), ec))   // ほかのシェーダーのもの (gbuffer.vs と gbuffer.ps など)
+					io = st.file.substr(0, st.file.rfind(".hlsl")) + ".io.hlsli";
+				if (std::filesystem::exists(pathOf(io), ec))
+					return r.error(BridgeError::InvalidParams, "すでにあります: " + io);
+			}
+			std::set<std::string> regs;
+			for (const auto& c : info.pass->constants)
+				if (c.bind.valid() && static_cast<uint32_t>(c.bind.param) < info.asset->layout.numParameters)
+					regs.insert("b" + std::to_string(info.asset->layout.parameters[c.bind.param].shaderRegister));
+			for (const auto* refs : { &info.pass->inputs, &info.pass->outputs })
+				for (const auto& x : *refs)
+					if (x.bind.valid())
+						if (const auto slot = tableSlotRegister(info.asset->layout, static_cast<uint32_t>(x.bind.param), x.bind.offset))
+							regs.insert(std::string(1, slot->cls) + std::to_string(slot->reg));
+			const IoSplit s = splitShaderIo(stage->text, info.ioText, includeNameOf(io), st.entry, !compute,
+			                                info.pass->content.kind == gfx::rg::ContentKind::DrawList, regs);
+			if (!s.ok)
+				return r.error(BridgeError::InvalidParams, "入出力を分けられません (" + st.file + "): " + s.error);
+			if (!s.changed)
+				return r.ok({ { "io", io }, { "shader", st.file }, { "changed", false } });
+			std::string error;
+			auto restore = [&] {
+				gfx::rg::writeTextFileAtomic(pathOf(st.file), stage->text, nullptr);
+				if (info.io.empty()) std::filesystem::remove(pathOf(io), ec);
+				else                 gfx::rg::writeTextFileAtomic(pathOf(io), info.ioText, nullptr);
+			};
+			// 今のシェーダーがコンパイルできていないときは、分けたあとの確かめをしない (元からのエラーと区別できない)
+			auto compiles = [&](const std::string& text) {
+				const std::string name = pathToUtf8(pathOf(st.file)), dir1 = pathToUtf8(pathOf(st.file).parent_path()),
+				                  dir2 = pathToUtf8(scene->assetRoot() / "shaders");
+				const char* includes[] = { dir1.c_str(), dir2.c_str() };
+				ShaderDesc d;
+				d.stage           = compute ? ShaderStage::Compute : ShaderStage::Fragment;
+				d.source          = text.c_str();
+				d.entryPoint      = st.entry.c_str();
+				d.sourceName      = name.c_str();
+				d.targetProfile   = st.profile.empty() ? nullptr : st.profile.c_str();
+				d.includeDirs     = includes;
+				d.includeDirCount = 2;
+				const ShaderHandle h = engine.compileShader(d);
+				const bool ok = h.valid();
+				if (ok) engine.destroyShader(h);
+				return ok;
+			};
+			const bool check = st.defines.empty() && compiles(stage->text);
+			if (!gfx::rg::writeTextFileAtomic(pathOf(io), s.io, &error))
+				return r.error(BridgeError::Internal, "書けません: " + io + " " + error);
+			if (check && !compiles(s.shader))
+				return restore(), r.error(BridgeError::InvalidParams, "分けるとコンパイルできないので、元に戻しました (理由はログ): " + st.file);
+			if (!gfx::rg::writeTextFileAtomic(pathOf(st.file), s.shader, &error))
+				return restore(), r.error(BridgeError::Internal, "書けません: " + st.file + " " + error);
+			log("info", "shader", st.file + " の入出力の宣言を " + io + " に分けました");
+			r.ok({ { "io", io }, { "shader", st.file }, { "changed", true } });
+		});
+	});
+
+	// ノードの「＋」: 入出力の宣言ファイルに宣言を書き足し、〇を足す。link があれば、そのままつなぐ
+	//  pass.addPort { pass, kind: "input" | "output" | "constant" | "sampler", name, link? (リソース / 定数の source / サンプラーのノード),
+	//                 graph? (link 先のノードを足したグラフ) } → { file, line, name, register }
+	b.registerMethod("pass.addPort", [this](const Json& p, Bridge::Reply r) {
+		const std::string pass = p.value("pass", std::string()), kind = p.value("kind", std::string("input")),
+		                  want = p.value("name", std::string()), link = p.value("link", std::string());
+		const std::string graphText = p.contains("graph") && p.at("graph").is_object() ? p.at("graph").dump() : std::string();
+		m_render.postScene([this, r, pass, kind, want, link, graphText](GraphicsEngine&, ViewportRenderer* scene) {
+			if (!scene)
+				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+			const PassInfo info = collect(*scene, pass);
+			if (!info.pass || !info.asset)
+				return r.error(BridgeError::InvalidParams, info.error.empty() ? "このパスにはシェーダーがありません" : info.error);
+			if (info.io.empty())
+				return r.error(BridgeError::InvalidParams, "入出力の宣言ファイル (.io.hlsli) がありません");
+			gfx::rg::GraphDesc desc = scene->graph().desc();
+			if (!graphText.empty() && !gfx::rg::graphFromString(graphText, desc, nullptr))
+				return r.error(BridgeError::InvalidParams, "グラフの JSON が不正です");
+			std::string all = info.ioText;
+			for (const auto& s : info.stages) all += "\n" + s.text;
+			const std::string name = shaderIdentifierFor(want.empty() ? kind : want, all);
+			const GfxBindingLayoutDesc& l = info.asset->layout;
+			std::string decl, reg, text;
+			int line = 0;
+			if (kind == "output" && !info.asset->compute)
+			{
+				uint32_t index = 0;
+				while (std::any_of(info.targets.begin(), info.targets.end(), [&](const TargetDecl& t) { return t.index == index; })) ++index;
+				if (index >= GFX_MAX_RENDER_TARGETS)
+					return r.error(BridgeError::InvalidParams, "出力 (SV_Target) は 8 つまでです");
+				gfx::rg::PassResourceRef ref;
+				ref.res = link;
+				const auto next = insertTargetMember(info.ioText, rtvTypeFor(desc, ref), name, index, &line);
+				if (!next)
+					return r.error(BridgeError::InvalidParams, info.io + " に SV_Target の構造体がありません。`struct PSOut { float4 color : SV_Target0; };` の形で書いて、PS の戻り値にしてください");
+				text = *next;
+				reg  = "SV_Target" + std::to_string(index);
+			}
+			else
+			{
+				const char cls = kind == "constant" ? 'b' : kind == "sampler" ? 's' : kind == "output" ? 'u' : 't';
+				reg = std::string(1, cls) + std::to_string(nextFreeRegister(l, info.decls, cls));
+				const std::string at = " : register(" + reg + ")";
+				decl = cls == 'b' ? "cbuffer " + name + at + "\n{\n\tfloat4 " + name + "Value;\n};"
+				     : cls == 's' ? "SamplerState " + name + at + ";"
+				     : cls == 'u' ? "RWTexture2D<float4> " + name + at + ";"
+				                  : srvTypeFor(desc, link) + " " + name + at + ";";
+				text = insertIoDecl(info.ioText, "graph", decl, &line);
+			}
+			const auto file = scene->assetRoot() / gfx::rg::pathFromUtf8(info.io);
+			std::string error;
+			if (!gfx::rg::writeTextFileAtomic(file, text, &error))
+				return r.error(BridgeError::Internal, "書けません: " + info.io + " " + error);
+
+			// 〇を足して、つなぐ
+			PipelineEdits edits;
+			prepareGraph(*scene, desc, edits);
+			for (auto& ps : desc.passes)
+			{
+				if (ps.name != pass || link.empty())
+					continue;
+				if (kind == "constant")
+				{
+					const auto* a   = scene->pipelines().asset(ps.pipeline);
+					const auto  pos = a ? constantPos(a->layout, static_cast<uint32_t>(std::stoul(reg.substr(1))), 0) : std::nullopt;
+					for (auto& c : ps.constants)
+						if (pos && c.bind.param == static_cast<int32_t>(pos->param) && c.bind.offset == pos->offset) c.source = link;
+				}
+				else if (kind == "sampler")
+				{
+					Json e = editorOf(desc);
+					e["samplerLinks"][pass][reg] = link;
+					desc.editor = e.dump();
+				}
+				else
+					for (auto& x : kind == "output" ? ps.outputs : ps.inputs)
+						if (x.name == name)
+						{
+							x.res        = link;
+							x.viewFormat = GfxFormat::Unknown;
+						}
+			}
+			if (!link.empty())
+				prepareGraph(*scene, desc, edits);
+			for (const auto& w : edits.warnings)
+				log("warning", "graph", w);
+			Json before = Json::parse(gfx::rg::graphToString(scene->graph().desc()));
+			const bool ok = scene->graph().set(std::move(desc), scene->compileOptions());
+			std::string message = "〇を足せません。ファイルは元に戻しました";
+			for (const auto& m : scene->graph().messages())
+				if (m.rfind("error", 0) == 0) message += "\n" + m;
+			scene->graph().clearStatus();
+			if (!ok)
+			{
+				revertPipelines(*scene, edits);
+				gfx::rg::writeTextFileAtomic(file, info.ioText, nullptr);
+				return r.error(BridgeError::InvalidParams, message);
+			}
+			m_render.notifyGraph();
+			recordEdit(graphEntry(pass + " に " + name + " (" + reg + ") を足す", std::move(before), Json::parse(gfx::rg::graphToString(scene->graph().desc())), edits));
+			for (const auto& [id, e] : edits.items)
+				m_host.emit("pipeline.changed", { { "id", id } });
+			log("info", "shader", info.io + ": " + name + " (" + reg + ") を書き足しました (" + std::to_string(line) + " 行目)");
+			r.ok({ { "file", info.io }, { "line", line }, { "name", name }, { "register", reg } });
 		});
 	});
 }

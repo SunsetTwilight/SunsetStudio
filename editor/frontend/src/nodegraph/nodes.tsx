@@ -14,7 +14,18 @@ import type { PortTypeInfo } from '../bridge/protocol';
 import { shortFormat, shortType } from '../state/portTypes';
 import { isSelectableLayer } from '../state/layers';
 import { MESH_HANDLE, type MeshNodeData } from './meshes';
-import type { PassNodeData, RefInfo, ResourceNodeData } from './model';
+import type { ConstRow, PassNodeData, RefInfo, ResourceNodeData, SamplerRow } from './model';
+import { ADDRESSES, FILTERS, SOURCE_HELP, sourceLabel, type BuiltinNodeData, type ConstNodeData, type SamplerNodeData } from './sources';
+import { VarField } from '../inspector/NodeResourceEditor';
+import type { JsonValue } from '../bridge/protocol';
+
+// ノードの中の操作 (パネルが中身を入れる)
+export const nodeActions = {
+  pick: (_e: React.MouseEvent, _pass: string, _row: { constant: ConstRow } | { sampler: SamplerRow }) => {},
+  add: (_pass: string, _side: 'input' | 'output') => {},
+  setConst: (_node: string, _variable: string, _value: JsonValue, _label: string) => {},
+  setSampler: (_node: string, _patch: { filter?: string; address?: string }) => {},
+};
 
 export interface NodeRuntime {
   gpuMs?: number;
@@ -136,12 +147,38 @@ export function PassNode({ data, selected }: NodeProps & { data: PassFlowData })
             </div>
           );
         })}
+        {data.constants.map((c) => {
+          const open = c.source === 'zero';
+          return (
+            <div key={`c${c.index}`} className="rf-row rf-source-row">
+              <span className="rf-in" title={[`cbuffer ${c.name}`, c.missing ?? ''].filter(Boolean).join('\n')}>
+                <Handle type="target" position={Position.Left} id={`const:${c.index}`} className="rf-handle const" />
+                <span className={open ? 'rf-ref unconnected' : 'rf-ref'}>{c.missing ? '⚠ ' : ''}{c.name}</span>
+              </span>
+              <button className={`rf-chip nodrag${open ? ' open' : ''}`} title={`つなぐ相手を選ぶ (今: ${sourceLabel(c.source)}${SOURCE_HELP[c.source] ? ` = ${SOURCE_HELP[c.source]}` : ''})`} onClick={(e) => nodeActions.pick(e, data.name, { constant: c })}>
+                {open ? '⚠ ' : ''}{sourceLabel(c.source)}
+              </button>
+            </div>
+          );
+        })}
+        {data.samplers.map((s) => (
+          <div key={s.register} className="rf-row rf-source-row">
+            <span className="rf-in" title={`サンプラー ${s.name} (${s.register})`}>
+              <Handle type="target" position={Position.Left} id={`samp:${s.register}`} className="rf-handle sampler" />
+              <span className={s.link ? 'rf-ref' : 'rf-ref unconnected'}>{s.name}</span>
+            </span>
+            <button className="rf-chip nodrag" title="つなぐ相手を選ぶ" onClick={(e) => nodeActions.pick(e, data.name, { sampler: s })}>
+              {s.link || s.text}
+            </button>
+          </div>
+        ))}
         <div className="rf-row rf-new">
-          <span className="rf-in" title="リソースの右 (読む) からここへつなぐと、入力を加える">
-            <Handle type="target" position={Position.Left} id="in:new" className="rf-handle new" />+ 入力
+          <span className="rf-in" title="クリックで入力 / 定数 / サンプラーを足す。リソース、定数、サンプラーのノードからここへつないでも足せる">
+            <Handle type="target" position={Position.Left} id="in:new" className="rf-handle new" />
+            <button className="rf-add nodrag" onClick={() => nodeActions.add(data.name, 'input')}>＋ 入力</button>
           </span>
-          <span className="rf-out" title="ここからリソースの左 (書く) へつなぐと、出力を加える。何もない所で離すと、そこに新しいテクスチャを作って出力にする">
-            出力 +
+          <span className="rf-out" title="クリックで出力を足す。〇からリソースの左 (書く) へつないでも足せる。何もない所で離すと、そこに新しいテクスチャを作って出力にする">
+            <button className="rf-add nodrag" onClick={() => nodeActions.add(data.name, 'output')}>出力 ＋</button>
             <Handle type="source" position={Position.Right} id="out:new" className="rf-handle new" />
           </span>
         </div>
@@ -192,4 +229,59 @@ export const MeshNode = memo(function MeshNode({ data, selected }: NodeProps & {
   );
 });
 
-export const nodeTypes = { pass: PassNode, resource: ResourceNode, mesh: MeshNode };
+// 自作の定数: つないだ cbuffer の変数の値を、ノードの上で変える
+export function ConstNode({ data, selected }: NodeProps & { data: ConstNodeData }) {
+  return (
+    <div className={`rf-node rf-const${selected ? ' selected' : ''}`}>
+      <div className="rf-head">
+        <span className="rf-badge type-const">定数</span>
+        <span className="rf-name">{data.name}</span>
+        <Handle type="source" position={Position.Right} id="out" className="rf-handle const" />
+      </div>
+      {data.vars.length === 0 && <div className="rf-sub" title="シェーダーがまだ使っていない変数は出ません">つないだシェーダーが使う変数がここに出ます</div>}
+      {data.vars.map((v) => (
+        <div key={v.name} className="rf-const-row nodrag nowheel" title={`${v.type}${v.columns > 1 ? v.columns : ''} ${v.name}`}>
+          <span className="rf-ref">{v.name}</span>
+          <VarField v={v} value={data.values[v.name]} source={data.values[v.name] === undefined ? 'default' : 'object'} onSet={(val, label) => nodeActions.setConst(data.name, v.name, val, label)} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function SamplerNode({ data, selected }: NodeProps & { data: SamplerNodeData }) {
+  return (
+    <div className={`rf-node rf-sampler${selected ? ' selected' : ''}`}>
+      <div className="rf-head">
+        <span className="rf-badge type-sampler">S</span>
+        <span className="rf-name">{data.name}</span>
+        <Handle type="source" position={Position.Right} id="out" className="rf-handle sampler" />
+      </div>
+      <div className="rf-sampler-row nodrag">
+        <select title="フィルター (比較のサンプラーにつなぐと、比較のフィルターになる)" value={data.filter} onChange={(e) => nodeActions.setSampler(data.name, { filter: e.target.value })}>
+          {FILTERS.map(([v, label]) => (
+            <option key={v} value={v}>{label}</option>
+          ))}
+        </select>
+        <select title="範囲の外の扱い" value={data.address} onChange={(e) => nodeActions.setSampler(data.name, { address: e.target.value })}>
+          {ADDRESSES.map((a) => (
+            <option key={a}>{a}</option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
+
+export function BuiltinNode({ data, selected }: NodeProps & { data: BuiltinNodeData }) {
+  return (
+    <div className={`rf-node rf-const rf-builtin${selected ? ' selected' : ''}`} title={SOURCE_HELP[data.name]}>
+      <div className="rf-head">
+        <span className="rf-name">{data.label}</span>
+        <Handle type="source" position={Position.Right} id="out" className="rf-handle const" />
+      </div>
+    </div>
+  );
+}
+
+export const nodeTypes = { pass: PassNode, resource: ResourceNode, mesh: MeshNode, const: ConstNode, sampler: SamplerNode, builtin: BuiltinNode };

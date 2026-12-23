@@ -128,6 +128,12 @@ bool ViewportRenderer::init(GraphicsEngine& engine, ShaderLibrary& shaders, cons
 
 void ViewportRenderer::shutdown(GraphicsEngine& engine)
 {
+	for (auto& [key, c] : m_customCBs)
+		if (c.buffer.valid()) engine.destroyBuffer(c.buffer);
+	m_customCBs.clear();
+	if (m_zeroCB.valid()) engine.destroyBuffer(m_zeroCB);
+	m_zeroCB = {};
+	m_constRevision = ~0ull;
 	if (m_executor)  m_executor->clear();
 	if (m_pipelines) m_pipelines->clear();
 	m_executor.reset();
@@ -657,6 +663,52 @@ BufferHandle ViewportRenderer::constants(const std::string& source, const gfx::r
 		return ctx.view() == "shadow" ? m_shadowFrameCB : m_frameCB;
 	if (source == "lights" && m_engine)   // M5-5: シーンのライト (cbuffer Lights)
 		return m_lights.constants(*m_engine);
-	return {};   // "object" は draw の中でオブジェクトごとにつなぐ
+	if (source == "object" || !m_engine)
+		return {};   // draw の中でオブジェクトごとにつなぐ
+	if (source.rfind("const:", 0) == 0)
+		return customConstants(source, ctx);
+	if (!m_zeroCB.valid())
+	{
+		const std::vector<uint8_t> zero(65536, 0);
+		m_zeroCB = m_engine->createBuffer({ zero.size(), BufferUsage::Uniform });
+		if (m_zeroCB.valid())
+			m_engine->updateBuffer(m_zeroCB, zero.data(), zero.size());
+	}
+	return m_zeroCB;   // "zero" (つないでいない) と、知らない名前
+}
+
+BufferHandle ViewportRenderer::customConstants(const std::string& source, const gfx::rg::DrawContext& ctx)
+{
+	const uint64_t rev = m_graph->revision();
+	if (m_constRevision != rev)
+	{
+		const Json editor = Json::parse(m_graph->desc().editor, nullptr, false);
+		m_constNodes    = editor.is_object() ? editor.value("constants", Json::object()) : Json::object();
+		m_constRevision = rev;
+	}
+	const size_t at = source.rfind("@b");
+	if (at == std::string::npos)
+		return {};
+	CustomCB& c = m_customCBs[ctx.pass->desc.pipeline + "|" + source];
+	if (c.buffer.valid() && c.revision == rev && c.generation == m_nodeRes.generation())
+		return c.buffer;
+	const std::string name = source.substr(6, at - 6);
+	const CBufferLayout l = m_nodeRes.cbufferLayout(ctx.pass->desc, static_cast<uint32_t>(std::strtoul(source.c_str() + at + 2, nullptr, 10)), 0);
+	const Json node = m_constNodes.is_object() ? m_constNodes.value(name, Json::object()) : Json::object();
+	std::vector<uint8_t> bytes = packCBuffer(l, node.is_object() ? node.value("values", Json::object()) : Json::object());
+	bytes.resize(l.size, 0);
+	if (c.size != l.size && c.buffer.valid())
+	{
+		m_engine->destroyBuffer(c.buffer);
+		c.buffer = {};
+	}
+	if (!c.buffer.valid())
+		c.buffer = m_engine->createBuffer({ l.size, BufferUsage::Uniform });
+	if (c.buffer.valid())
+		m_engine->updateBuffer(c.buffer, bytes.data(), bytes.size());
+	c.size       = l.size;
+	c.revision   = rev;
+	c.generation = m_nodeRes.generation();
+	return c.buffer;
 }
 } // namespace studio

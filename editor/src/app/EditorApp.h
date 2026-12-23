@@ -82,6 +82,18 @@ void fillPortNames(ViewportRenderer& scene, gfx::rg::GraphDesc& graph);
 // パスの入力 / 出力 (ノードの〇) を、シェーダーの宣言に合わせて足す。消えた宣言のものは残す (⚠)。変えたら true (EditorLinkage.cpp)
 bool syncPortsWithShaders(ViewportRenderer& scene, gfx::rg::GraphDesc& graph);
 
+// グラフの編集と一緒に変えたパイプライン (id → 前 / 後のアセットの JSON)。元に戻すときはグラフと一緒に戻す
+struct PipelineEdits
+{
+	std::map<std::string, std::pair<Json, Json>> items;
+	std::vector<std::string>                     warnings;
+};
+// グラフを切り替える前の準備: シェーダーの宣言に合わせてパイプラインの場所を足し、〇を足し、定数とサンプラーのつながりを反映する (EditorLinkage.cpp)
+void prepareGraph(ViewportRenderer& scene, gfx::rg::GraphDesc& graph, PipelineEdits& edits);
+bool setPipelineJson(ViewportRenderer& scene, const std::string& id, const Json& json);
+void revertPipelines(ViewportRenderer& scene, const PipelineEdits& edits);
+UndoStack::Entry graphEntry(const std::string& label, Json before, Json after, const PipelineEdits& edits);
+
 class EditorApp
 {
 public:

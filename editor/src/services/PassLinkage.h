@@ -32,6 +32,8 @@ struct ShaderDecl
 	std::string file;          // アセットのパス (空ならリフレクションだけで分かったもの)
 	int         line  = 0;     // 1 から (0 = 分からない)
 	bool        used  = false; // シェーダーが使っている (リフレクションにある)
+	std::string section;       // .io.hlsli の欄 "graph" / "object" (書いていなければ空)
+	bool        shared = false; // 共通の #include の宣言 (本体と .io.hlsli 以外)。使うとは限らないので、パイプラインに場所を足さない
 };
 
 // ファイルの文字から、register を明示したリソースの宣言を集める (コメントは除く)
@@ -44,6 +46,7 @@ struct TargetDecl
 	std::string name;   // メンバーの名前 (関数の戻り値なら空)
 	int         line  = 0;
 	std::string type;   // 型 ("float4" / "uint" …。分からなければ空)
+	std::string file;
 };
 std::vector<TargetDecl> parseTargets(const std::string& text);
 

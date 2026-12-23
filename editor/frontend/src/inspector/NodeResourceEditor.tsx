@@ -154,7 +154,7 @@ export function NodeResourceEditor({ scene, obj, slots, apply }: Props) {
 }
 
 // 1 つの変数の欄 (float1〜4 は数、名前に Color を含む float3 / float4 は色、bool はチェック)
-function VarField({ v, value, source, onSet }: { v: NodeResourceVar; value: JsonValue | undefined; source: string; onSet: (v: JsonValue, label: string) => void }) {
+export function VarField({ v, value, source, onSet }: { v: NodeResourceVar; value: JsonValue | undefined; source: string; onSet: (v: JsonValue, label: string) => void }) {
   const count = v.columns * Math.max(v.elements, 1);
   if (v.rows !== 1) return <span className="muted">行列はまだ設定できません</span>;
   const nums = toNumbers(value, count) ?? defaultNumbers(v.name, v.type, count);

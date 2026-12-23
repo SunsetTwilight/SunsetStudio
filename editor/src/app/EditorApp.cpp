@@ -133,6 +133,7 @@ struct EditOutcome
 	Json                     result;
 	Json                     before, after;   // 履歴に入れる内容
 	std::vector<std::string> warnings;
+	PipelineEdits            pipelines;       // グラフと一緒に変えたパイプライン
 };
 
 // グラフ全体の JSON に切り替える
@@ -150,8 +151,8 @@ EditOutcome applyGraphEdit(ViewportRenderer& scene, const std::string& text, boo
 	}
 	if (fillNames)
 	{
-		syncPortsWithShaders(scene, desc);
-		fillPortNames(scene, desc);
+		prepareGraph(scene, desc, o.pipelines);
+		o.warnings = o.pipelines.warnings;
 	}
 	gfx::rg::GraphAsset& g = scene.graph();
 	o.before = Json::parse(gfx::rg::graphToString(g.desc()));
@@ -161,7 +162,10 @@ EditOutcome applyGraphEdit(ViewportRenderer& scene, const std::string& text, boo
 		if (m.rfind("error", 0) == 0) o.message += "\n" + m;
 	g.clearStatus();
 	if (!ok)
+	{
+		revertPipelines(scene, o.pipelines);
 		return o;
+	}
 	o.ok     = true;
 	o.after  = Json::parse(gfx::rg::graphToString(g.desc()));
 	o.result = graphJson(scene);
@@ -846,7 +850,11 @@ void EditorApp::registerMethods()
 			if (!o.ok)
 				return r.error(o.code, o.message);
 			m_render.notifyGraph();
-			recordEdit({ label, "graph", "", std::move(o.before), std::move(o.after) });
+			for (const auto& w : o.warnings)
+				log("warning", "graph", w);
+			recordEdit(graphEntry(label, std::move(o.before), std::move(o.after), o.pipelines));
+			for (const auto& [id, e] : o.pipelines.items)
+				m_host.emit("pipeline.changed", { { "id", id } });
 			r.ok(o.result);
 		});
 	});
@@ -1655,6 +1663,20 @@ void EditorApp::registerEditMethods()
 				o = applyGraphEdit(*scene, target.dump());
 				if (o.ok) m_render.notifyGraph();
 			}
+			else if (entry.kind == "graphPipelines")
+			{
+				PipelineEdits done;
+				bool ok = true;
+				for (const auto& [id, json] : target.at("pipelines").items())
+				{
+					ok = ok && setPipelineJson(*scene, id, json);
+					if (ok) done.items[id] = { undo ? entry.after.at("pipelines").at(id) : entry.before.at("pipelines").at(id), json };
+				}
+				if (ok) o = applyGraphEdit(*scene, target.at("graph").dump());
+				else    o.message = "パイプラインを戻せません (理由はログ)";
+				if (o.ok) m_render.notifyGraph();
+				else      revertPipelines(*scene, done);
+			}
 			else if (entry.kind == "pipeline")
 				o = applyPipelineEdit(*scene, entry.target, target);
 			else if (entry.kind == "pipelineAsset")
@@ -1688,6 +1710,9 @@ void EditorApp::registerEditMethods()
 				emitEditState();
 				if (entry.kind == "pipeline" || entry.kind == "pipelineAsset")
 					m_host.emit("pipeline.changed", { { "id", entry.target } });
+				if (entry.kind == "graphPipelines")
+					for (const auto& item : entry.after.at("pipelines").items())
+						m_host.emit("pipeline.changed", { { "id", item.key() } });
 				if (entry.kind == "scene")
 				{
 					SceneDesc desc;

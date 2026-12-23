@@ -43,6 +43,9 @@ add_library(studio_services STATIC
     src/services/NodeParams.cpp
     src/services/PassLinkage.h        # パスの入力 / 出力とシェーダーの宣言のつながり
     src/services/PassLinkage.cpp
+    src/services/TextLines.h
+    src/services/ShaderIo.h           # 入出力の宣言ファイル (.io.hlsli)
+    src/services/ShaderIo.cpp
     src/services/LightTypes.h         # ライトの種類 (定義、値の詰め方、hlsli の生成。M5-5)
     src/services/LightTypes.cpp
 )

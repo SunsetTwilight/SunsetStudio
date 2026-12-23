@@ -106,7 +106,13 @@ public:
 	void         draw(const gfx::rg::DrawListQuery& query, const gfx::rg::DrawContext& ctx) override;
 	BufferHandle constants(const std::string& source, const gfx::rg::DrawContext& ctx) override;
 
+	// パイプラインのレイアウトを変えた (物体ごとのリソースを調べ直す)
+	void invalidateResources() { m_nodeRes.invalidate(); }
+
 private:
+	// 自作の定数のノード: "const:<名前>@b<番号>"。値はグラフの editor.constants.<名前>.values (変数名で合わせる)
+	BufferHandle customConstants(const std::string& source, const gfx::rg::DrawContext& ctx);
+
 	// 1 回の描画 (立方体、またはモデルの (ノード, サブメッシュ))
 	struct DrawItem
 	{
@@ -163,6 +169,11 @@ private:
 	bool                m_shadowActive = false;
 	Mat4                m_shadowViewProj = Mat4::identity();
 	BufferHandle        m_shadowFrameCB;
+	struct CustomCB { BufferHandle buffer; uint32_t size = 0; uint64_t revision = 0, generation = 0; };
+	std::map<std::string, CustomCB> m_customCBs;   // パイプライン + source
+	Json                m_constNodes;               // editor.constants
+	uint64_t            m_constRevision = ~0ull;
+	BufferHandle        m_zeroCB;                   // つないでいない定数 (すべて 0)
 	GraphicsEngine*     m_engine = nullptr;   // draw の中で使う (init から shutdown まで)
 	size_t              m_reportedPipelineErrors = 0;
 	size_t              m_reportedExecutorErrors = 0;

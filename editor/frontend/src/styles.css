@@ -848,6 +848,40 @@ input.viewer-range {
 .rf-handle.read { background: #9aa3ad; }
 .rf-handle.new { background: #555b63; }
 .rf-handle.mesh { background: #5fb58a; }
+.rf-handle.const { background: #d9b84a; }
+.rf-handle.sampler { background: #a884d8; }
+.rf-edge.const .react-flow__edge-path { stroke: #d9b84a; stroke-width: 1.3; opacity: 0.7; }
+.rf-edge.sampler .react-flow__edge-path { stroke: #a884d8; stroke-width: 1.3; opacity: 0.8; }
+.rf-source-row { padding-right: 8px; }
+.rf-chip {
+  max-width: 48%;
+  padding: 0 7px;
+  border-radius: 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+}
+.rf-chip.open { color: var(--warning); }
+.rf-add { padding: 0 4px; border: none; background: transparent; color: inherit; font-size: 10px; }
+.rf-add:hover { color: var(--text); }
+.rf-const { width: 230px; background: #35301f; }
+.rf-builtin { width: 130px; }
+.rf-sampler { width: 200px; background: #2d2638; }
+.rf-const .rf-head, .rf-sampler .rf-head { position: relative; padding-bottom: 5px; }
+.rf-badge.type-const { background: #6b5a22; }
+.rf-badge.type-sampler { background: #594377; }
+.rf-const-row { display: flex; flex-direction: column; gap: 2px; padding: 1px 8px 5px; font-size: 10px; }
+.rf-const-row > .rf-ref { white-space: nowrap; }
+.rf-const-row .node-resource-numbers { flex-wrap: wrap; }
+.rf-const-row input.number { box-sizing: border-box; width: calc(25% - 3px); min-width: 0; padding: 1px 4px; font-size: 10px; }
+.rf-const-row input[type='color'] { width: 26px; height: 18px; padding: 0; }
+.rf-sampler-row { display: flex; gap: 4px; padding: 0 8px 7px; }
+.rf-sampler-row select { flex: 1; min-width: 0; font-size: 10px; }
+.io-pane { flex: none; border-bottom: 1px solid var(--border); }
+.io-pane-bar { display: flex; align-items: center; gap: 8px; padding: 3px 8px; font-size: 11px; }
+.io-pane-error { color: var(--error); }
+.io-pane-editor { position: relative; height: 170px; }
 .rf-edge.mesh .react-flow__edge-path { stroke: #5fb58a; stroke-width: 1.2; opacity: 0.55; }
 .rf-edge.mesh.active .react-flow__edge-path { stroke-width: 2.2; opacity: 1; }
 .rf-edge.mesh.idle .react-flow__edge-path { stroke-dasharray: 4 4; opacity: 0.35; }

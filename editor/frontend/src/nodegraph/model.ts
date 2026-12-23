@@ -18,7 +18,8 @@
 //  送るのは state/graph.ts の applyGraph (graph.set) なので、元に戻す / やり直すもそのまま効く。
 // ============================================================
 import dagre from '@dagrejs/dagre';
-import type { JsonObject, JsonValue } from '../bridge/protocol';
+import type { JsonObject, JsonValue, NodeResourceVar, PortTypes } from '../bridge/protocol';
+import { builtinId, constId, linkedSampler, removeSources, samplerId, savedNodes, sourceLabel, type SourceNodeData } from './sources';
 import { asArray, asObject, passesOf } from '../state/graph';
 
 export type XY = [number, number];
@@ -41,6 +42,23 @@ export interface PassNodeData extends Record<string, unknown> {
   layer?: string; // メッシュを描くパス (drawList) の描画レイヤー
   inputs: RefInfo[];
   outputs: RefInfo[];
+  constants: ConstRow[];
+  samplers: SamplerRow[];
+}
+
+// 定数 (cbuffer) の〇。source はつないだ相手 (frame / lights / object / const:<名前> / zero = 未接続)
+export interface ConstRow {
+  index: number;
+  name: string;
+  source: string;
+  missing?: string;
+}
+// サンプラーの〇。link はサンプラーのノードの名前 (空 = 未接続)
+export interface SamplerRow {
+  register: string;
+  name: string;
+  link: string;
+  text: string;
 }
 
 export interface ResourceNodeData extends Record<string, unknown> {
@@ -56,8 +74,8 @@ export const PASS_WIDTH = 300;
 export const RES_WIDTH = 190;
 export const ROW_HEIGHT = 22;
 
-export function passNodeHeight(d: { inputs: unknown[]; outputs: unknown[]; layer?: string }) {
-  return 52 + ROW_HEIGHT * (Math.max(d.inputs.length, d.outputs.length) + (d.layer ? 2 : 1));
+export function passNodeHeight(d: { inputs: unknown[]; outputs: unknown[]; layer?: string; constants?: unknown[]; samplers?: unknown[] }) {
+  return 52 + ROW_HEIGHT * (Math.max(d.inputs.length, d.outputs.length) + (d.constants?.length ?? 0) + (d.samplers?.length ?? 0) + (d.layer ? 2 : 1));
 }
 export const RES_HEIGHT = 58;
 
@@ -161,7 +179,7 @@ export function previewTargets(graph: JsonObject, nodeId: string): PreviewTarget
 // ---- グラフ → ノードと線 (位置はまだ付けない) ----
 export interface ModelNode {
   id: string;
-  data: PassNodeData | ResourceNodeData;
+  data: PassNodeData | ResourceNodeData | SourceNodeData;
   width: number;
   height: number;
 }
@@ -173,9 +191,11 @@ export interface ModelEdge {
   targetHandle: string;
   label: string;
   write: boolean;
+  kind?: 'const' | 'sampler';
 }
 
-export function buildModel(graph: JsonObject): { nodes: ModelNode[]; edges: ModelEdge[] } {
+// ports: シェーダーから読んだ定数とサンプラーの〇 (graph.portTypes)。builtins: frame / lights / object もノードと線で出す
+export function buildModel(graph: JsonObject, ports: PortTypes | null = null, builtins = false): { nodes: ModelNode[]; edges: ModelEdge[] } {
   const nodes: ModelNode[] = [];
   const edges: ModelEdge[] = [];
   const resources = asObject(graph.resources);
@@ -215,7 +235,28 @@ export function buildModel(graph: JsonObject): { nodes: ModelNode[]; edges: Mode
       layer: String(asObject(asObject(p.content).drawList).layer ?? '') || undefined,
       inputs: refsOf(p, 'inputs'),
       outputs: refsOf(p, 'outputs'),
+      constants: asArray(p.constants).map((v, index) => {
+        const port = ports?.passes[name]?.constants.find((c) => c.index === index);
+        const source = String(asObject(v).source ?? '');
+        return { index, name: port?.name ?? source, source, missing: port?.missing };
+      }),
+      samplers: (ports?.passes[name]?.samplers ?? []).map((s) => ({
+        register: s.register,
+        name: s.name,
+        link: linkedSampler(graph, name, s.register),
+        text: [(s.filter ?? '').replace(/^Comparison/, '').replace('MinMagMip', ''), s.address ?? ''].filter(Boolean).join(' / '),
+      })),
     };
+    for (const c of data.constants) {
+      const custom = /^const:(.*?)(@b\d+)?$/.exec(c.source)?.[1];
+      if (custom === undefined && (!builtins || c.source === 'zero' || c.source === 'inline')) continue;
+      const source = custom !== undefined ? constId(custom) : builtinId(c.source);
+      if (custom === undefined && !nodes.some((n) => n.id === source))
+        nodes.push({ id: source, data: { kind: 'builtin', name: c.source, label: sourceLabel(c.source) }, width: 130, height: 34 });
+      edges.push({ id: `c:${name}:${c.index}`, source, sourceHandle: 'out', target: passId(name), targetHandle: `const:${c.index}`, label: '', write: false, kind: 'const' });
+    }
+    for (const s of data.samplers)
+      if (s.link) edges.push({ id: `s:${name}:${s.register}`, source: samplerId(s.link), sourceHandle: 'out', target: passId(name), targetHandle: `samp:${s.register}`, label: '', write: false, kind: 'sampler' });
     nodes.push({ id: passId(name), data, width: PASS_WIDTH, height: passNodeHeight(data) });
     for (const r of data.inputs)
       if (resourceNames.has(r.res))
@@ -240,7 +281,9 @@ export function buildModel(graph: JsonObject): { nodes: ModelNode[]; edges: Mode
           write: true,
         });
   }
-  return { nodes, edges };
+  for (const n of savedNodes(graph, (ports?.constants ?? {}) as Record<string, NodeResourceVar[]>)) nodes.push(n);
+  const ids = new Set(nodes.map((n) => n.id));
+  return { nodes, edges: edges.filter((e) => ids.has(e.source) && ids.has(e.target)) };
 }
 
 // ---- 位置 ----
@@ -388,7 +431,8 @@ export function connect(graph: JsonObject, source: string, sourceHandle: string,
 }
 
 // 線を消す。入力 / 出力 (ノードの〇) は残して未接続にする
-export function removeEdges(graph: JsonObject, edgeIds: string[]): JsonObject {
+export function removeEdges(graph0: JsonObject, edgeIds: string[]): JsonObject {
+  const graph = removeSources(graph0, edgeIds, []);
   const drop = new Map<string, { inputs: Set<number>; outputs: Set<number> }>();
   for (const id of edgeIds) {
     const m = /^([rw]):(.*):(\d+)$/.exec(id);
@@ -413,7 +457,8 @@ export function removeEdges(graph: JsonObject, edgeIds: string[]): JsonObject {
 }
 
 // ノードを消す。パスは after の参照も消す。リソースを読み書きしていた入力 / 出力は、〇を残して未接続にする
-export function removeNodes(graph: JsonObject, nodeIds: string[]): JsonObject {
+export function removeNodes(graph0: JsonObject, nodeIds: string[]): JsonObject {
+  const graph = removeSources(graph0, [], nodeIds);
   const passes = new Set<string>();
   const resources = new Set<string>();
   for (const id of nodeIds) {
@@ -648,7 +693,14 @@ export function renamePass(graph: JsonObject, from: string, to: string): JsonObj
     positions[passId(to)] = positions[passId(from)];
     delete positions[passId(from)];
   }
-  return withPositions(setPasses(graph, passes), positions);
+  const editor = asObject(graph.editor);
+  const links = { ...asObject(editor.samplerLinks) };
+  if (links[from]) {
+    links[to] = links[from];
+    delete links[from];
+  }
+  const next = editor.samplerLinks ? { ...graph, editor: { ...editor, samplerLinks: links } } : graph;
+  return withPositions(setPasses(next, passes), positions);
 }
 
 export function renameResource(graph: JsonObject, from: string, to: string): JsonObject | string {

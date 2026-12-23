@@ -22,6 +22,36 @@ bool kindOf(GfxShaderVariableType t, CBufferVar::Kind& out)
 	default:                           return false;
 	}
 }
+// リフレクションから、b レジスタの cbuffer の変数の並びを集める
+void fillLayout(const std::vector<std::unique_ptr<GfxShaderReflection>>& refls, uint32_t reg, uint32_t space, CBufferLayout& out)
+{
+	for (const auto& r : refls)
+		for (uint32_t c = 0; c < r->cbufferCount && c < GFX_MAX_SHADER_CBUFFERS; ++c)
+		{
+			const GfxShaderCBuffer& sc = r->cbuffers[c];
+			if (sc.bindPoint != reg || sc.space != space)
+				continue;
+			out.name = sc.name;
+			out.size = std::max(out.size, (sc.size + 15u) & ~15u);
+			for (uint32_t v = sc.firstVariable; v < sc.firstVariable + sc.variableCount && v < r->variableCount; ++v)
+			{
+				const GfxShaderVariable& sv = r->variables[v];
+				CBufferVar var;
+				if (!kindOf(sv.variableType, var.kind) || sv.variableClass == GfxShaderVariableClass::Struct)
+					continue;
+				var.name     = sv.name;
+				var.offset   = sv.offset;
+				var.size     = sv.size;
+				var.rows     = std::max(sv.rows, 1u);
+				var.columns  = std::max(sv.columns, 1u);
+				var.elements = sv.elements;
+				auto& vars = out.vars;
+				if (std::none_of(vars.begin(), vars.end(), [&](const CBufferVar& x) { return x.name == var.name; }))
+					vars.push_back(var);
+			}
+		}
+	std::sort(out.vars.begin(), out.vars.end(), [](const CBufferVar& a, const CBufferVar& b) { return a.offset < b.offset; });
+}
 } // namespace
 
 void NodeResources::init(GraphicsEngine& engine, ShaderLibrary& shaders, gfx::rg::PipelineLibrary& pipelines)
@@ -41,6 +71,7 @@ void NodeResources::init(GraphicsEngine& engine, ShaderLibrary& shaders, gfx::rg
 void NodeResources::shutdown(GraphicsEngine& engine)
 {
 	m_interfaces.clear();
+	m_layouts.clear();
 	for (auto& [id, t] : m_textures)
 	{
 		if (t.srgb.valid())   engine.destroyTexture(t.srgb);
@@ -127,32 +158,7 @@ NodeResources::Interface NodeResources::build(const gfx::rg::PassDesc& pass)
 			cb.param        = i;
 			cb.layout.reg   = rp.shaderRegister;
 			cb.layout.size  = 16;   // シェーダーが使っていなくても、空の定数バッファをつなぐ
-			for (const auto& r : refls)
-				for (uint32_t c = 0; c < r->cbufferCount && c < GFX_MAX_SHADER_CBUFFERS; ++c)
-				{
-					const GfxShaderCBuffer& sc = r->cbuffers[c];
-					if (sc.bindPoint != rp.shaderRegister || sc.space != rp.registerSpace)
-						continue;
-					cb.layout.name = sc.name;
-					cb.layout.size = std::max(cb.layout.size, (sc.size + 15u) & ~15u);
-					for (uint32_t v = sc.firstVariable; v < sc.firstVariable + sc.variableCount && v < r->variableCount; ++v)
-					{
-						const GfxShaderVariable& sv = r->variables[v];
-						CBufferVar var;
-						if (!kindOf(sv.variableType, var.kind) || sv.variableClass == GfxShaderVariableClass::Struct)
-							continue;
-						var.name     = sv.name;
-						var.offset   = sv.offset;
-						var.size     = sv.size;
-						var.rows     = std::max(sv.rows, 1u);
-						var.columns  = std::max(sv.columns, 1u);
-						var.elements = sv.elements;
-						auto& vars = cb.layout.vars;
-						if (std::none_of(vars.begin(), vars.end(), [&](const CBufferVar& x) { return x.name == var.name; }))
-							vars.push_back(var);
-					}
-				}
-			std::sort(cb.layout.vars.begin(), cb.layout.vars.end(), [](const CBufferVar& a, const CBufferVar& b) { return a.offset < b.offset; });
+			fillLayout(refls, rp.shaderRegister, rp.registerSpace, cb.layout);
 			itf.cbuffers.push_back(std::move(cb));
 		}
 		else if (rp.parameterType == GfxRootParameterType::DescriptorTable)
@@ -204,6 +210,29 @@ NodeResources::Interface NodeResources::build(const gfx::rg::PassDesc& pass)
 	}
 	itf.ok = true;
 	return itf;
+}
+
+CBufferLayout NodeResources::cbufferLayout(const gfx::rg::PassDesc& pass, uint32_t reg, uint32_t space)
+{
+	const std::string key = pass.pipeline + "#" + std::to_string(reg) + "/" + std::to_string(space);
+	if (const auto it = m_layouts.find(key); it != m_layouts.end())
+		return it->second;
+	CBufferLayout l;
+	l.reg  = reg;
+	l.size = 16;
+	if (const gfx::rg::PipelineAsset* a = m_pipelines->asset(pass.pipeline))
+	{
+		std::vector<std::unique_ptr<GfxShaderReflection>> refls;
+		std::string err;
+		const std::pair<const gfx::rg::ShaderStageAsset*, ShaderStage> stages[] = {
+			{ &a->vs, ShaderStage::Vertex }, { &a->ps, ShaderStage::Fragment }, { &a->cs, ShaderStage::Compute } };
+		for (const auto& [st, stage] : stages)
+			if (st->used())
+				if (auto r = reflectStage(*st, stage, err))
+					refls.push_back(std::move(r));
+		fillLayout(refls, reg, space, l);
+	}
+	return m_layouts[key] = l;
 }
 
 std::unique_ptr<GfxShaderReflection> NodeResources::reflectStage(const gfx::rg::ShaderStageAsset& st, ShaderStage stage, std::string& error)

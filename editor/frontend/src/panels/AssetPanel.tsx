@@ -15,7 +15,9 @@ import type { ShaderCompileResult, ShaderUsage } from '../bridge/protocol';
 import { CodeEditor, type CodeEditorApi, type EditorMarker } from '../editor/CodeEditor';
 import { parseShaderMessages, sameShaderFile, type ShaderDiagnostic } from '../editor/hlsl';
 import { languageOf } from '../editor/monaco';
-import { fileName, loadPipelineShaders, type Stage } from '../state/assets';
+import { dirtyFiles, fileName, loadPipelineShaders, type Stage } from '../state/assets';
+import { loadPortTypes, syncPorts } from '../state/portTypes';
+import { IoPane } from './IoPane';
 import { openPipelineTab } from '../state/dock';
 import { errorText } from '../state/graph';
 import { studioStore, useStudio } from '../state/store';
@@ -42,6 +44,14 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
   const [usages, setUsages] = useState<ShaderUsage[]>([]);
   const reloadError = useStudio((s) => s.shaderErrors[path]);
   const graph = useStudio((s) => s.graph);
+  const portTypes = useStudio((s) => s.portTypes);
+  const isHeader = path.endsWith('.hlsli'); // 単独ではコンパイルしない
+  // このシェーダーの入出力の宣言ファイルと、それを使うパス
+  const [ioPass, ioFile] = useMemo(() => {
+    const e = Object.entries(portTypes?.passes ?? {}).find(([, p]) => p.shader === path);
+    return e ? [e[0], e[1].io] : ['', ''];
+  }, [portTypes, path]);
+  const [stray, setStray] = useState(false); // 本体に書いたままの宣言がある
 
   // 読み込み
   useEffect(() => {
@@ -65,6 +75,9 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
   // タイトル (保存していない変更は ●)
   useEffect(() => {
     props.api.setTitle(`${fileName(path)}${dirty ? ' ●' : ''}`);
+    if (dirty) dirtyFiles.add(path);
+    else dirtyFiles.delete(path);
+    return () => void dirtyFiles.delete(path);
   }, [dirty, path, props.api]);
 
   // 外で保存された変更を読み直す (2 秒ごと。保存していない変更があれば知らせるだけ)
@@ -85,6 +98,11 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
     }, 2000);
     return () => window.clearInterval(t);
   }, [initial, path]);
+
+  // 本体に残っている宣言 (register を書いたもの)
+  useEffect(() => {
+    setStray(initial !== null && !isHeader && /^\s*[^/\n]*:\s*register\s*\(/m.test(saved.current));
+  }, [initial, dirty, status, isHeader]);
 
   const stage: Stage | undefined = usages[0]?.stage;
   const compile = useCallback(
@@ -125,7 +143,8 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
       saved.current = text;
       setDirty(current.current !== saved.current);
       setExternal(false);
-      if (isShader) await compile(text, '保存しました');
+      if (isShader && isHeader) setStatus({ kind: 'ok', text: '保存しました (使っているシェーダーを自動でコンパイルし直します)' });
+      else if (isShader) await compile(text, '保存しました');
       else {
         setStatus({ kind: 'ok', text: '保存しました (パイプラインは自動で読み直します)' });
         if (path.startsWith('pipelines/')) void loadPipelineShaders(studioStore.get().graph?.pipelines ?? []);
@@ -133,7 +152,7 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
     } catch (e) {
       setStatus({ kind: 'error', text: errorText(e) });
     }
-  }, [path, language, isShader, compile]);
+  }, [path, language, isShader, isHeader, compile]);
 
   const reloadFromDisk = useCallback(async () => {
     const r = await call('asset.read', { path });
@@ -191,7 +210,7 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
         <button onClick={() => void save()} title="保存して描画に反映する (Ctrl+S)">
           {isShader ? '保存してコンパイル' : '保存'}
         </button>
-        {isShader && (
+        {isShader && !isHeader && (
           <button onClick={() => void compile(current.current, 'コンパイルだけ')} title="保存せずに、今の内容でコンパイルして確かめる">
             コンパイルだけ
           </button>
@@ -216,6 +235,22 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
         </div>
       )}
       {status.text && <div className={`inspector-status ${status.kind}`}>{status.text}</div>}
+      {ioPass && ioFile && stray && !dirty && (
+        <div className="inspector-status busy">
+          本体に入出力の宣言があります (このままでも動きます)
+          <button
+            onClick={() =>
+              void call('pass.splitIo', { pass: ioPass })
+                .then(() => reloadFromDisk())
+                .then(() => syncPorts().then(loadPortTypes))
+                .catch((e) => setStatus({ kind: 'error', text: errorText(e) }))
+            }
+          >
+            入出力のファイルへ移す
+          </button>
+        </div>
+      )}
+      {ioFile && <IoPane key={ioFile} path={ioFile} />}
       <div className="asset-editor">
         <CodeEditor
           value={initial}

@@ -330,8 +330,34 @@ export interface PortTypeInfo {
 }
 export interface PortTypes {
   revision: number;
-  passes: Record<string, { inputs: PortTypeInfo[]; outputs: PortTypeInfo[] }>;
+  passes: Record<string, PassPorts>;
+  constants: Record<string, NodeResourceVar[]>; // 自作の定数のノード → つないだ cbuffer の変数
 }
+// 定数 (cbuffer) の〇。index はパスの constants の番号
+export interface ConstantPort {
+  index: number;
+  name: string;
+  register: string; // "b2"
+  missing?: string;
+}
+// サンプラーの〇。filter / address はパイプラインの今の設定
+export interface SamplerPort {
+  register: string; // "s0"
+  name: string;
+  comparison: boolean;
+  filter?: string;
+  address?: string;
+}
+export interface PassPorts {
+  inputs: PortTypeInfo[];
+  outputs: PortTypeInfo[];
+  constants: ConstantPort[];
+  samplers: SamplerPort[];
+  shader?: string; // PS (Compute なら CS)
+  io: string; // 入出力の宣言ファイル (.io.hlsli)。分けていなければ空
+  shared: string[]; // 同じシェーダーを使うほかのパス
+}
+export type PortKind = 'input' | 'output' | 'constant' | 'sampler';
 export interface PassLinkRef extends PortTypeInfo {
   index: number;
   status: LinkStatus;
@@ -447,6 +473,11 @@ export interface Methods {
   'pass.linkage': { params: { pass: string }; result: PassLinkage };
   'graph.portTypes': { params: Record<string, never>; result: PortTypes };
   'graph.syncPorts': { params: Record<string, never>; result: { changed: boolean } };
+  'pass.splitIo': { params: { pass: string }; result: { io: string; shader: string; changed: boolean } };
+  'pass.addPort': {
+    params: { pass: string; kind: PortKind; name: string; link?: string; graph?: JsonObject };
+    result: { file: string; line: number; name: string; register: string };
+  };
   'pass.declare': { params: { pass: string; kind: 'input' | 'output'; index: number }; result: { file: string; name: string; line: number } };
   'graph.get': { params: Record<string, never>; result: GraphInfo };
   'graph.set': { params: { graph: JsonObject; label?: string }; result: GraphInfo };
@@ -504,7 +535,7 @@ export interface Methods {
   'asset.read': { params: { path: string }; result: { path: string; text: string } };
   'asset.write': { params: { path: string; text: string; create?: boolean }; result: { path: string } };
   'asset.templates': { params: Record<string, never>; result: { templates: AssetTemplate[] } };
-  'asset.create': { params: { template: string; path: string; shader?: string; vs?: string }; result: { path: string; text: string } };
+  'asset.create': { params: { template: string; path: string; shader?: string; vs?: string }; result: { path: string; text: string; io?: string } };
   'asset.openExternal': { params: { path: string; app: 'default' | 'vscode'; line?: number }; result: { opened: boolean } };
   'shader.compile': {
     params: { path: string; text?: string; stage?: 'vs' | 'ps' | 'cs'; entry?: string; profile?: string };

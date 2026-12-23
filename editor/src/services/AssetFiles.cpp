@@ -97,10 +97,16 @@ const char* k_FullscreenPS = R"hlsl(// 全画面のピクセルシェーダー (
 
 Texture2D gInput : register(t0);
 
-float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target0
+struct PSOut
 {
-	const float3 c = gInput.Load(int3(pos.xy, 0)).rgb;
-	return float4(c, 1);
+	float4 color : SV_Target0;
+};
+
+PSOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0)
+{
+	PSOut o = (PSOut)0;
+	o.color = float4(gInput.Load(int3(pos.xy, 0)).rgb, 1);
+	return o;
 }
 )hlsl";
 
@@ -137,10 +143,17 @@ struct PSIn
 	float3 normal : NORMAL;
 };
 
-float4 main(PSIn i) : SV_Target0
+struct PSOut
 {
+	float4 color : SV_Target0;
+};
+
+PSOut main(PSIn i)
+{
+	PSOut o = (PSOut)0;
 	const float ndl = saturate(dot(normalize(i.normal), -gLightDir.xyz));
-	return float4(gColor.rgb * (0.2 + 0.8 * ndl), 1);
+	o.color = float4(gColor.rgb * (0.2 + 0.8 * ndl), 1);
+	return o;
 }
 )hlsl";
 
@@ -215,13 +228,20 @@ struct PSIn
 	float2 uv     : TEXCOORD0;
 };
 
-float4 main(PSIn i) : SV_Target0
+struct PSOut
 {
+	float4 color : SV_Target0;
+};
+
+PSOut main(PSIn i)
+{
+	PSOut o = (PSOut)0;
 	const float4 c = baseColor * baseColorMap.Sample(gSampler, i.uv) * gColor;
 	if (alphaCutoff > 0 && c.a < alphaCutoff)
 		discard;
 	const float ndl = saturate(dot(normalize(i.normal), -gLightDir.xyz));
-	return float4(c.rgb * (0.25 + 0.75 * ndl), 1);
+	o.color = float4(c.rgb * (0.25 + 0.75 * ndl), 1);
+	return o;
 }
 )hlsl";
 

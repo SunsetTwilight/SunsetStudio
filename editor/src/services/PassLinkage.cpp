@@ -3,14 +3,14 @@
 // ============================================================
 #include "PassLinkage.h"
 
+#include "services/TextLines.h"
+
 #include <algorithm>
 #include <cctype>
 #include <regex>
 #include <sstream>
 
 namespace studio
-{
-namespace
 {
 std::vector<std::string> splitLines(const std::string& text)
 {
@@ -66,7 +66,6 @@ std::string joinLines(const std::vector<std::string>& lines, const std::string& 
 	}
 	return out;
 }
-} // namespace
 
 std::vector<ShaderDecl> parseShaderDecls(const std::string& text, const std::string& file)
 {
@@ -74,12 +73,16 @@ std::vector<ShaderDecl> parseShaderDecls(const std::string& text, const std::str
 	static const std::regex re(R"(^\s*((?:RW)?(?:Texture\w*|StructuredBuffer|ByteAddressBuffer|Buffer|SamplerState|SamplerComparisonState)(?:\s*<[^>]*>)?)\s+(\w+)\s*(?:\[[^\]]*\])?\s*:\s*register\s*\(\s*([tusb])(\d+)\s*(?:,\s*space(\d+)\s*)?\))");
 	static const std::regex cb(R"(^\s*cbuffer\s+(\w+)\s*:\s*register\s*\(\s*b(\d+)\s*(?:,\s*space(\d+)\s*)?\))");
 	std::vector<ShaderDecl> out;
+	static const std::regex head(R"(^\s*//\s*\[(graph|object)\])");   // 欄 (.io.hlsli。services/ShaderIo.h)
+	std::string section;
 	bool inBlock = false;
 	const auto lines = splitLines(text);
 	for (size_t i = 0; i < lines.size(); ++i)
 	{
-		const std::string l = stripComments(lines[i], inBlock);
 		std::smatch m;
+		if (!inBlock && std::regex_search(lines[i], m, head))
+			section = m[1].str();
+		const std::string l = stripComments(lines[i], inBlock);
 		if (std::regex_search(l, m, re))
 		{
 			ShaderDecl d;
@@ -90,6 +93,7 @@ std::vector<ShaderDecl> parseShaderDecls(const std::string& text, const std::str
 			d.space = m[5].matched ? static_cast<uint32_t>(std::stoul(m[5].str())) : 0;
 			d.file  = file;
 			d.line  = static_cast<int>(i) + 1;
+			d.section = section;
 			out.push_back(d);
 		}
 		else if (std::regex_search(l, m, cb))
@@ -102,6 +106,7 @@ std::vector<ShaderDecl> parseShaderDecls(const std::string& text, const std::str
 			d.space = m[3].matched ? static_cast<uint32_t>(std::stoul(m[3].str())) : 0;
 			d.file  = file;
 			d.line  = static_cast<int>(i) + 1;
+			d.section = section;
 			out.push_back(d);
 		}
 	}

@@ -13,6 +13,7 @@
 #include "EditorApp.h"
 #include "host/ExternalOpen.h"
 #include "services/AssetFiles.h"
+#include "services/ShaderIo.h"
 #include "services/SchemaJson.h"
 
 #include "gfx/rendergraph/GraphAsset.h"
@@ -189,10 +190,24 @@ void EditorApp::registerAssetMethods()
 			return r.error(BridgeError::InvalidParams, "すでにあります: " + rel);
 		std::filesystem::create_directories(file.parent_path(), ec);
 		std::string error;
+		// PS / CS は、入出力の宣言を <名前>.io.hlsli に分けて作る (ノードの〇の軸。services/ShaderIo.h)
+		std::string io;
+		const AssetTemplate* tmpl = findAssetTemplate(p.value("template", std::string()));
+		if (tmpl && (tmpl->stage == "ps" || tmpl->stage == "cs"))
+		{
+			io = ioPathFor(rel);
+			const auto ioFile = m_project->assetRoot() / gfx::rg::pathFromUtf8(io);
+			const bool mesh   = tmpl->id == "shader.draw.ps" || tmpl->id == "shader.raster.ps";
+			const IoSplit s   = splitShaderIo(text, "", io.substr(io.rfind('/') + 1), "main", tmpl->stage == "ps", mesh, { "b0", "b1" });
+			if (s.ok && !std::filesystem::exists(ioFile, ec) && gfx::rg::writeTextFileAtomic(ioFile, s.io, &error))
+				text = s.shader;
+			else
+				io.clear();
+		}
 		if (!gfx::rg::writeTextFileAtomic(file, text, &error))
 			return r.error(BridgeError::Internal, "作れません: " + rel + (error.empty() ? "" : " (" + error + ")"));
 		log("info", "asset", "作りました: " + rel);
-		r.ok({ { "path", rel }, { "text", text } });
+		r.ok({ { "path", rel }, { "text", text }, { "io", io } });
 	});
 
 	// 外部のアプリで開く (app = "default" / "vscode")。起動を待つので別のスレッドで

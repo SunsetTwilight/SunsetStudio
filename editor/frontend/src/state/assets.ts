@@ -10,6 +10,9 @@ import { call, isConnected } from '../bridge/client';
 import type { JsonObject } from '../bridge/protocol';
 import { studioStore, type PipelineShaders } from './store';
 
+// 保存していない変更のあるファイル (AssetPanel が入れる)。ノードの「＋」がファイルを書き換える前に確かめる
+export const dirtyFiles = new Set<string>();
+
 export type Stage = 'vs' | 'ps' | 'cs';
 export const STAGES: Stage[] = ['vs', 'ps', 'cs'];
 
