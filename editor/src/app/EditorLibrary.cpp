@@ -19,6 +19,7 @@
 
 #include "sunset/asset/model/Model.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace studio
@@ -27,6 +28,19 @@ namespace sa = sunset::asset;
 
 namespace
 {
+std::string base64(const std::string& in)
+{
+	static const char* k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	std::string out;
+	out.reserve((in.size() + 2) / 3 * 4);
+	for (size_t i = 0; i < in.size(); i += 3)
+	{
+		uint32_t v = 0;
+		for (size_t j = 0; j < 3; ++j) v = v << 8 | (i + j < in.size() ? static_cast<uint8_t>(in[i + j]) : 0);
+		for (size_t j = 0; j < 4; ++j) out += j <= in.size() - i ? k[v >> (18 - 6 * j) & 63] : '=';
+	}
+	return out;
+}
 // 半透明 (Blend) のスロットの取り込んだ値で、描かないアルファの境目 (ディファードでは混ぜられないので、ほぼ透明なところだけ捨てる)
 constexpr float k_BlendAlphaCutoff = 0.01f;
 
@@ -254,6 +268,46 @@ void EditorApp::registerLibraryMethods()
 		                       (result.copied.empty() ? "" : " (ほかに " + std::to_string(result.copied.size()) + " ファイルをコピー)"));
 		m_host.emit("library.changed", Json::object());
 		r.ok({ { "id", result.id }, { "path", result.path }, { "copied", result.copied }, { "warnings", result.warnings } });
+	});
+
+	// ノードとインスペクターに出す小さな画像 (長い辺が 128 まで)
+	b.registerMethod("library.thumbnail", [this](const Json& p, Bridge::Reply r) {
+		if (!m_project || !m_library.isOpen())
+			return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+		const sa::AssetRecord* rec = m_library.find(p.value("id", std::string()));
+		if (!rec || rec->missing || rec->meta.importer != "texture")
+			return r.error(BridgeError::InvalidParams, "画像のアセットがありません");
+		m_libraryWorker.post([this, r, rec = *rec, cache = m_library.cacheDir()] {
+			sa::Diagnostics diag;
+			const std::shared_ptr<const sa::Texture> t = m_library.loadTexture(rec, cache, diag);
+			Json out;
+			if (t && t->width > 0 && t->height > 0 && t->rgba.size() >= size_t(t->width) * t->height * 4)
+			{
+				const uint32_t w = t->width, h = t->height, longest = std::max(w, h);
+				const uint32_t tw = longest <= 128 ? w : std::max(1u, w * 128 / longest);
+				const uint32_t th = longest <= 128 ? h : std::max(1u, h * 128 / longest);
+				std::string px(size_t(tw) * th * 4, '\0');
+				for (uint32_t y = 0; y < th; ++y)
+					for (uint32_t x = 0; x < tw; ++x)
+					{
+						// 縮める範囲の平均
+						const uint32_t x0 = uint32_t(uint64_t(x) * w / tw), x1 = std::max(x0 + 1, uint32_t(uint64_t(x + 1) * w / tw));
+						const uint32_t y0 = uint32_t(uint64_t(y) * h / th), y1 = std::max(y0 + 1, uint32_t(uint64_t(y + 1) * h / th));
+						uint64_t sum[4] = {};
+						for (uint32_t sy = y0; sy < y1; ++sy)
+							for (uint32_t sx = x0; sx < x1; ++sx)
+								for (int c = 0; c < 4; ++c) sum[c] += t->rgba[(size_t(sy) * w + sx) * 4 + c];
+						const uint64_t n = uint64_t(x1 - x0) * (y1 - y0);
+						for (int c = 0; c < 4; ++c) px[(size_t(y) * tw + x) * 4 + c] = static_cast<char>(sum[c] / n);
+					}
+				out = { { "width", tw }, { "height", th }, { "sourceWidth", w }, { "sourceHeight", h }, { "rgba", base64(px) } };
+			}
+			m_host.post([r, out] {
+				if (out.is_null())
+					return r.error(BridgeError::Internal, "画像を読めません");
+				r.ok(out);
+			});
+		});
 	});
 
 	b.registerMethod("library.refresh", [this](const Json&, Bridge::Reply r) {

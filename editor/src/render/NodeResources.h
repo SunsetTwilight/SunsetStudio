@@ -91,6 +91,13 @@ public:
 
 	// ---- テクスチャ ----
 	void setTexture(GraphicsEngine& engine, const std::string& id, std::shared_ptr<const sunset::asset::Texture> texture);
+	// グラフのリソースに指定した画像。まだ届いていない / 読めないものは白
+	TextureHandle image(GraphicsEngine& engine, const std::string& id, bool srgb)
+	{
+		bool missing = false;
+		const TextureHandle h = texture(engine, id, srgb, missing);
+		return h.valid() ? h : m_white;
+	}
 	std::vector<std::string> takeMissingTextures();
 
 	std::vector<std::string> takeErrors();

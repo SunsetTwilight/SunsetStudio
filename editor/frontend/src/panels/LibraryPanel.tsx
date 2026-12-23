@@ -147,12 +147,12 @@ function AssetDetails({ asset, onReimport }: { asset: LibraryAsset; onReimport: 
     <div className="library-details">
       <div className="form-row">
         <span className="form-label">ID</span>
-        <span className="form-control muted selectable">{asset.id}</span>
+        <span className="form-control muted text-selectable">{asset.id}</span>
       </div>
       {asset.external && (
         <div className="form-row">
           <span className="form-label">外部</span>
-          <span className="form-control muted selectable">{asset.source}</span>
+          <span className="form-control muted text-selectable">{asset.source}</span>
         </div>
       )}
       <div className="form-row">

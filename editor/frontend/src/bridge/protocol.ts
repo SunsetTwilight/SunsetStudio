@@ -276,6 +276,14 @@ export interface LibraryInfo {
   assets: LibraryAsset[];
   extensions: string[];
 }
+// 縮小した画像 (RGBA8 の base64)
+export interface LibraryThumbnail {
+  width: number;
+  height: number;
+  sourceWidth: number;
+  sourceHeight: number;
+  rgba: string;
+}
 export interface LibraryImportResult {
   canceled?: boolean;
   id?: string;
@@ -500,6 +508,7 @@ export interface Methods {
   'scene.nodeResources': { params: { id: string }; result: { id: string; nodes: NodeResourceInfo[] } };
   'library.list': { params: Record<string, never>; result: LibraryInfo };
   'library.import': { params: { mode: 'copy' | 'link'; file?: string }; result: LibraryImportResult };
+  'library.thumbnail': { params: { id: string }; result: LibraryThumbnail };
   'library.refresh': { params: Record<string, never>; result: { created: number; reIded: number; reloaded: string[] } };
   'library.reimport': { params: { id: string }; result: { id: string } };
   'library.load': { params: { id: string }; result: { id: string; status: string } };

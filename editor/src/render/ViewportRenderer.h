@@ -171,6 +171,11 @@ private:
 	BufferHandle        m_shadowFrameCB;
 	struct CustomCB { BufferHandle buffer; uint32_t size = 0; uint64_t revision = 0, generation = 0; };
 	std::map<std::string, CustomCB> m_customCBs;   // パイプライン + source
+	// グラフのリソースに指定した画像 (editor.images) を渡す
+	void importImages(GraphicsEngine& engine, gfx::rg::FrameInputs& in);
+	struct GraphImage { std::string resource, asset; bool srgb = true; };
+	std::vector<GraphImage> m_images;
+	uint64_t                m_imageRevision = ~0ull;
 	Json                m_constNodes;               // editor.constants
 	uint64_t            m_constRevision = ~0ull;
 	BufferHandle        m_zeroCB;                   // つないでいない定数 (すべて 0)

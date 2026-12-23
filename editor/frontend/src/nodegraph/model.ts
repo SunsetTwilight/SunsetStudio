@@ -19,6 +19,7 @@
 // ============================================================
 import dagre from '@dagrejs/dagre';
 import type { JsonObject, JsonValue, NodeResourceVar, PortTypes } from '../bridge/protocol';
+import { dropImages, imageOf, isWritten, renameImage, type ResourceImage } from './images';
 import { builtinId, constId, linkedSampler, removeSources, samplerId, savedNodes, sourceLabel, type SourceNodeData } from './sources';
 import { asArray, asObject, passesOf } from '../state/graph';
 
@@ -68,6 +69,8 @@ export interface ResourceNodeData extends Record<string, unknown> {
   format: string;
   size: string;
   resKind: string;
+  image?: ResourceImage; // 指定した画像
+  canPick: boolean; // ノードの上で画像を選べる (画像か、どのパスも書いていないテクスチャ)
 }
 
 export const PASS_WIDTH = 300;
@@ -78,6 +81,8 @@ export function passNodeHeight(d: { inputs: unknown[]; outputs: unknown[]; layer
   return 52 + ROW_HEIGHT * (Math.max(d.inputs.length, d.outputs.length) + (d.constants?.length ?? 0) + (d.samplers?.length ?? 0) + (d.layer ? 2 : 1));
 }
 export const RES_HEIGHT = 58;
+export const PICK_HEIGHT = 28; // 画像を選ぶ行
+export const THUMB_HEIGHT = 70;
 
 export const passId = (name: string) => `pass:${name}`;
 export const resId = (name: string) => `res:${name}`;
@@ -209,18 +214,22 @@ export function buildModel(graph: JsonObject, ports: PortTypes | null = null, bu
   for (const name of resourceNames) {
     const r = asObject(resources[name]);
     const imported = name.startsWith('$');
+    const image = imageOf(graph, name);
+    const canPick = !!image || (!imported && String(r.kind ?? 'texture') === 'texture' && !isWritten(graph, name));
     nodes.push({
       id: resId(name),
       data: {
         kind: 'resource',
         name,
         imported,
-        format: imported ? 'インポート' : String(r.format ?? ''),
-        size: imported ? '' : sizeText(r),
-        resKind: imported ? 'imported' : String(r.kind ?? 'texture'),
+        format: image ? (image.srgb ? '画像 (sRGB)' : '画像 (リニア)') : imported ? 'インポート' : String(r.format ?? ''),
+        size: imported || image ? '' : sizeText(r),
+        resKind: image ? 'image' : imported ? 'imported' : String(r.kind ?? 'texture'),
+        image,
+        canPick,
       },
       width: RES_WIDTH,
-      height: RES_HEIGHT,
+      height: RES_HEIGHT + (canPick ? PICK_HEIGHT : 0) + (image ? THUMB_HEIGHT : 0),
     });
   }
 
@@ -479,7 +488,7 @@ export function removeNodes(graph0: JsonObject, nodeIds: string[]): JsonObject {
   for (const r of resources) delete res[r];
   const positions = savedPositions(graph);
   for (const id of nodeIds) delete positions[id];
-  return withPositions({ ...graph, resources: res, passes: nextPasses }, positions);
+  return withPositions(dropImages({ ...graph, resources: res, passes: nextPasses }, resources), positions);
 }
 
 function uniqueName(base: string, taken: Set<string>): string {
@@ -736,5 +745,5 @@ export function renameResource(graph: JsonObject, from: string, to: string): Jso
     positions[resId(to)] = positions[resId(from)];
     delete positions[resId(from)];
   }
-  return withPositions({ ...graph, resources: nextRes, passes }, positions);
+  return withPositions(renameImage({ ...graph, resources: nextRes, passes }, from, to), positions);
 }

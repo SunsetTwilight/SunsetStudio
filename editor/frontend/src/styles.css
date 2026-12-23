@@ -724,6 +724,14 @@ input.viewer-range {
   background: #2e2a36;
   border-style: dashed;
 }
+.rf-res.kind-image {
+  background: #23343a;
+}
+.rf-pick { padding: 0 12px 6px; }
+.image-select { width: 100%; min-width: 0; }
+.rf-pick .image-select { font-size: 10px; }
+.image-thumb { display: block; max-width: 160px; max-height: 128px; image-rendering: auto; background: repeating-conic-gradient(#444 0 25%, #333 0 50%) 0 0 / 12px 12px; }
+.rf-res .image-thumb { height: 62px; max-width: 160px; margin: 2px auto 6px; }
 .rf-res.kind-buffer {
   background: #2c3326;
 }
@@ -1327,7 +1335,8 @@ button.link:disabled {
   font-size: 12px;
   padding: 4px 0;
 }
-.selectable {
+/* React Flow のノードにも selectable というクラスが付くので、その名前は使わない */
+.text-selectable {
   user-select: text;
   word-break: break-all;
 }

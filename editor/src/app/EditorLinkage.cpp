@@ -39,6 +39,7 @@ namespace studio
 {
 namespace
 {
+Json editorOf(const gfx::rg::GraphDesc& g);   // グラフの editor (エディターだけが使う情報)
 struct StageText
 {
 	std::string stage;   // "vs" / "ps" / "cs"
@@ -254,6 +255,14 @@ std::string refFormat(ViewportRenderer& scene, const gfx::rg::PassDesc& pass, co
 		for (const auto& d : g.desc().resources)
 			if (d.name == base && d.kind == gfx::rg::ResourceKind::Texture)
 				return formatName(d.format);
+			else if (d.name == base && d.kind == gfx::rg::ResourceKind::Imported && base[0] != '$')
+			{
+				// 指定した画像 (ViewportRenderer::importImages)
+				const Json e = editorOf(g.desc());
+				const Json images = e.value("images", Json::object());
+				const Json image  = images.value(base, Json::object());
+				return image.value("srgb", true) ? "R8G8B8A8_Unorm_sRGB" : "R8G8B8A8_Unorm";
+			}
 		return {};
 	}
 	if (!output)

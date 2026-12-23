@@ -134,6 +134,7 @@ void ViewportRenderer::shutdown(GraphicsEngine& engine)
 	if (m_zeroCB.valid()) engine.destroyBuffer(m_zeroCB);
 	m_zeroCB = {};
 	m_constRevision = ~0ull;
+	m_imageRevision = ~0ull;
 	if (m_executor)  m_executor->clear();
 	if (m_pipelines) m_pipelines->clear();
 	m_executor.reset();
@@ -257,6 +258,7 @@ void ViewportRenderer::render(GraphicsEngine& engine, IRenderTarget* rt, uint32_
 	in.height   = height;
 	in.provider = this;
 	in.imports["$backbuffer"] = gfx::rg::ImportedResource::fromRenderTarget(rt);
+	importImages(engine, in);
 
 	ICommandBuffer* cb = engine.allocCommandBuffer();
 	if (!cb)
@@ -655,6 +657,32 @@ Json ViewportRenderer::describeNodeResources(const std::string& objectId)
 		out.push_back(std::move(j));
 	}
 	return out;
+}
+
+void ViewportRenderer::importImages(GraphicsEngine& engine, gfx::rg::FrameInputs& in)
+{
+	if (m_imageRevision != m_graph->revision())
+	{
+		m_imageRevision = m_graph->revision();
+		m_images.clear();
+		const Json editor = Json::parse(m_graph->desc().editor, nullptr, false);
+		const Json images = editor.is_object() ? editor.value("images", Json::object()) : Json::object();
+		for (const auto& r : m_graph->desc().resources)
+		{
+			if (r.kind != gfx::rg::ResourceKind::Imported || r.name.empty() || r.name[0] == '$')
+				continue;
+			// 画像の情報がなくても白を渡す (渡さないと、グラフ全体を描けない)
+			GraphImage g{ r.name, {}, true };
+			if (const auto it = images.find(r.name); it != images.end() && it->is_object())
+			{
+				if (const auto a = it->find("asset"); a != it->end() && a->is_string()) g.asset = a->get<std::string>();
+				if (const auto s = it->find("srgb"); s != it->end() && s->is_boolean()) g.srgb = s->get<bool>();
+			}
+			m_images.push_back(std::move(g));
+		}
+	}
+	for (const GraphImage& g : m_images)
+		in.imports[g.resource] = gfx::rg::ImportedResource::fromTexture(m_nodeRes.image(engine, g.asset, g.srgb));
 }
 
 BufferHandle ViewportRenderer::constants(const std::string& source, const gfx::rg::DrawContext& ctx)

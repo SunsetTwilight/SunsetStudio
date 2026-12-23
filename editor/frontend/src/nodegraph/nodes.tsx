@@ -16,6 +16,8 @@ import { isSelectableLayer } from '../state/layers';
 import { MESH_HANDLE, type MeshNodeData } from './meshes';
 import type { ConstRow, PassNodeData, RefInfo, ResourceNodeData, SamplerRow } from './model';
 import { ADDRESSES, FILTERS, SOURCE_HELP, sourceLabel, type BuiltinNodeData, type ConstNodeData, type SamplerNodeData } from './sources';
+import { ImageSelect, Thumbnail } from './ImageField';
+import type { ResourceImage } from './images';
 import { VarField } from '../inspector/NodeResourceEditor';
 import type { JsonValue } from '../bridge/protocol';
 
@@ -24,6 +26,7 @@ export const nodeActions = {
   pick: (_e: React.MouseEvent, _pass: string, _row: { constant: ConstRow } | { sampler: SamplerRow }) => {},
   add: (_pass: string, _side: 'input' | 'output') => {},
   setConst: (_node: string, _variable: string, _value: JsonValue, _label: string) => {},
+  setImage: (_resource: string, _image: ResourceImage | null, _label: string) => {},
   setSampler: (_node: string, _patch: { filter?: string; address?: string }) => {},
 };
 
@@ -194,7 +197,7 @@ export function ResourceNode({ data, selected }: NodeProps & { data: ResourceFlo
     .join(' ');
   return (
     <div className={cls} title={diagTitle(rt) || undefined}>
-      <Handle type="target" position={Position.Left} id="in" className="rf-handle write" />
+      {!data.image && <Handle type="target" position={Position.Left} id="in" className="rf-handle write" />}
       <div className="rf-head">
         <span className="rf-name">{data.name}</span>
       </div>
@@ -202,6 +205,12 @@ export function ResourceNode({ data, selected }: NodeProps & { data: ResourceFlo
         {data.format} {data.size}
         {rt.skipped ? ` · ${rt.skipped}` : ''}
       </div>
+      {data.image && <Thumbnail id={data.image.asset} />}
+      {data.canPick && (
+        <div className="rf-pick nodrag">
+          <ImageSelect image={data.image} onSet={(image, label) => nodeActions.setImage(data.name, image, label)} />
+        </div>
+      )}
       <Handle type="source" position={Position.Right} id="out" className="rf-handle read" />
     </div>
   );

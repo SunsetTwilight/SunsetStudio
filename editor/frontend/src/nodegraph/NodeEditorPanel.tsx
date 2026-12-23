@@ -85,6 +85,7 @@ import {
   sourceLabel,
 } from './sources';
 import type { ConstRow, SamplerRow } from './model';
+import { isWritten, setResourceImage } from './images';
 
 const SKIP_LABEL: Record<string, string> = { disabled: '無効', condition: '条件が偽', culled: '結果に届かない', unconnected: '未接続の入力 / 出力がある' };
 
@@ -370,6 +371,7 @@ function NodeEditor() {
       setSourceMenu({ x: e.clientX - (rect?.left ?? 0), y: e.clientY - (rect?.top ?? 0), pass, ...row });
     };
     nodeActions.setConst = (node, variable, value, label) => void apply(setConstValue(graph.graph, node, variable, value), `${node}.${variable}: ${label}`);
+    nodeActions.setImage = (resource, image, label) => void apply(setResourceImage(graph.graph, resource, image), `${resource} の画像: ${label}`);
     nodeActions.setSampler = (node, patch) => void apply(setSampler(graph.graph, node, patch), `${node}: ${Object.values(patch).join(' ')}`);
   });
 
@@ -459,6 +461,9 @@ function NodeEditor() {
         if (linked) void apply(linked.graph, linked.label);
         return;
       }
+      const from = model?.nodes.find((n) => n.id === c.source)?.data;
+      if (from?.kind === 'resource' && from.resKind === 'texture' && !isWritten(graph.graph, from.name))
+        return setStatus({ kind: 'error', text: `${from.name} はまだ空です。ノードの「画像を選ぶ…」で画像を選ぶか、先にパスの出力を ${from.name} につないでください` });
       // 「＋」につないだら、シェーダーに宣言を書き足して〇を作る (Copy のパスと、深度に書く出力は宣言がいらない)
       const passName = parseNodeId(toNew ? c.target : c.source);
       const resName = parseNodeId(toNew ? c.source : c.target);

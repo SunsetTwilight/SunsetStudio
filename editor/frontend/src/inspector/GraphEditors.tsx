@@ -24,6 +24,8 @@ import {
   errorText,
 } from '../state/graph';
 import { studioStore } from '../state/store';
+import { ImageSelect, Thumbnail } from '../nodegraph/ImageField';
+import { imageOf, isWritten, setResourceImage } from '../nodegraph/images';
 import { showInViewer } from '../panels/ViewerPanel';
 import { renamePass, renameResource, addInputPort, addOutputPort, renamePort, generatedTexture } from '../nodegraph/model';
 import { openPreviewTab } from '../state/dock';
@@ -439,6 +441,7 @@ export function ResourceEditor({ graph, name }: { graph: GraphInfo; name: string
   if (!asObject(g.resources)[name]) return <div className="placeholder">リソース '{name}' はありません</div>;
   const info = graph.resources.find((r) => r.name === name);
   const kind = String(res.kind ?? 'texture');
+  const image = imageOf(g, name);
   const size = asObject(res.size);
   const relative = size.relative !== undefined;
   const update = (patch: (r: JsonObject) => JsonObject, what: string) => void apply(withResource(g, name, patch), what);
@@ -465,8 +468,33 @@ export function ResourceEditor({ graph, name }: { graph: GraphInfo; name: string
       {renameError && <div className="inspector-status error">{renameError}</div>}
       <div className="form-row">
         <span className="form-label">種類</span>
-        <span className="form-control">{kind}</span>
+        <span className="form-control">{image ? '画像 (読み取り専用)' : kind}</span>
       </div>
+      {(image || kind === 'texture') && (
+        <div className="form-row">
+          <span className="form-label">画像</span>
+          <span className="form-control">
+            <ImageSelect image={image} onSet={(i, label) => void apply(setResourceImage(g, name, i), `${name} の画像: ${label}`)} />
+          </span>
+        </div>
+      )}
+      {!image && kind === 'texture' && isWritten(g, name) && <div className="muted form-empty">パスが書いているテクスチャです。画像を選ぶと、書いている線は外れます</div>}
+      {image && (
+        <>
+          <div className="form-row">
+            <span className="form-label" title="色の画像はオン。ノイズ、マスク、法線、LUT など値として読むものはオフ">色 (sRGB) として読む</span>
+            <span className="form-control">
+              <input type="checkbox" checked={image.srgb} onChange={(e) => void apply(setResourceImage(g, name, { ...image, srgb: e.target.checked }), `${name} の画像: ${e.target.checked ? 'sRGB' : 'リニア'}`)} />
+            </span>
+          </div>
+          <div className="form-row">
+            <span className="form-label" />
+            <span className="form-control">
+              <Thumbnail id={image.asset} />
+            </span>
+          </div>
+        </>
+      )}
       {kind === 'texture' && (
         <>
           <div className="form-row">
