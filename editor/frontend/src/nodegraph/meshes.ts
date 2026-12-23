@@ -4,6 +4,8 @@
 //    ノード  mesh:<物体の id>。右の〇 (out) は物体の描画レイヤー。スロットが 2 つ以上あれば、行ごとに slot:<名前> の〇
 //    線      メッシュ → パスの「メッシュ」の〇 (mesh)。物体の layers / slotLayers から作る (別のデータは持たない)。
 //            線をつなぐと描画レイヤーをそれに替え (元の線は外れる)、消すと外す。2 つ以上で描くには右クリックのメニューで足す
+//    束      同じノードで描くメッシュが BUNDLE_MIN 個以上あれば、1 つの束 bundle:<描画レイヤーの並び> にまとめる (bundleMeshes)。
+//            どこにも描かれないものも 1 つの束になる。スロットごとに指定を分けた物体は、〇が別々なのでまとめない
 //    位置    ほかのノードと同じ、グラフの editor.nodes。なければグラフの左に格子で並べる
 //  ライトは出さない。Shadow (影を落とすかで決まる) と Grid には線を出さない。
 // ============================================================
@@ -43,6 +45,46 @@ export interface MeshModel {
   edges: MeshEdge[];
   counts: Record<string, number>; // パスの名前 → 描くメッシュの数 (Shadow は影を落とすもの)
 }
+
+// 描いたときの線。束なら、中のメッシュの線をまとめたもの (items)
+export interface MeshViewEdge {
+  id: string;
+  source: string;
+  sourceHandle: string;
+  target: string;
+  layer: string;
+  idle: boolean;
+  items: MeshEdge[];
+}
+export interface BundleMember {
+  id: string; // 物体の id
+  name: string;
+  hidden: boolean;
+}
+export interface BundleNodeData extends Record<string, unknown> {
+  kind: 'bundle';
+  title: string; // 描くノードの名前。なければ「未接続」
+  members: BundleMember[];
+  undrawn: boolean;
+}
+export interface BundleModelNode {
+  id: string;
+  data: BundleNodeData;
+  width: number;
+  height: number;
+}
+export interface MeshView {
+  nodes: (MeshModelNode | BundleModelNode)[];
+  edges: MeshViewEdge[];
+  bundleOf: Map<string, string>; // 物体の id → 入っている束のノードの id
+}
+
+export const BUNDLE_MIN = 6; // これより少なければ 1 つずつ出す
+const BUNDLE_HEIGHT = 54;
+// 開いた束の高さ (見積もり)。下に並べるメッシュが一覧に隠れないようにする
+export const openBundleHeight = (members: number) => BUNDLE_HEIGHT + (members > 10 ? 28 : 0) + Math.min(members * 22, 242);
+export const isBundleId = (id: string) => id.startsWith('bundle:');
+export const isMeshSource = (id: string) => id.startsWith('mesh:') || isBundleId(id);
 
 export const MESH_HANDLE = 'mesh'; // パスの側の〇
 export const MESH_WIDTH = 170;
@@ -122,9 +164,65 @@ export function buildMeshes(scene: SceneJson, graphNodes: ModelNode[], slotsOf: 
   return out;
 }
 
+// 同じノードで描くメッシュを束ねる
+export function bundleMeshes(m: MeshModel, min = BUNDLE_MIN): MeshView {
+  const edgesOf = new Map<string, MeshEdge[]>();
+  for (const e of m.edges) edgesOf.set(e.objectId, [...(edgesOf.get(e.objectId) ?? []), e]);
+  const groups = new Map<string, MeshModelNode[]>();
+  for (const n of m.nodes) {
+    if (n.data.slots.some((s) => s.override)) continue;
+    // React Flow は id をセレクターの引用符の中に入れるので、引用符が残らない形にする
+    const key = [...new Set((edgesOf.get(n.data.id) ?? []).map((e) => encodeURIComponent(e.layer)))].sort().join('+');
+    const g = groups.get(key);
+    if (g) g.push(n);
+    else groups.set(key, [n]);
+  }
+  const out: MeshView = { nodes: [], edges: [], bundleOf: new Map() };
+  for (const [key, members] of groups) {
+    if (members.length < min) continue;
+    const id = `bundle:${key}`;
+    const lines = new Map<string, MeshViewEdge>();
+    for (const n of members) {
+      out.bundleOf.set(n.data.id, id);
+      for (const e of edgesOf.get(n.data.id) ?? []) {
+        const line = lines.get(e.target);
+        if (line) line.items.push(e);
+        else lines.set(e.target, { id: `mb:${JSON.stringify([key, e.target])}`, source: id, sourceHandle: 'out', target: e.target, layer: e.layer, idle: e.idle, items: [e] });
+      }
+    }
+    out.edges.push(...lines.values());
+    out.nodes.push({
+      id,
+      data: {
+        kind: 'bundle',
+        title: [...lines.values()].map((e) => e.target.slice(5)).join(' + ') || '未接続',
+        members: members.map((n) => ({ id: n.data.id, name: n.data.name, hidden: n.data.hidden })),
+        undrawn: members.some((n) => n.data.undrawn),
+      },
+      width: MESH_WIDTH,
+      height: BUNDLE_HEIGHT,
+    });
+  }
+  out.nodes.push(...m.nodes.filter((n) => !out.bundleOf.has(n.data.id)));
+  for (const e of m.edges)
+    if (!out.bundleOf.has(e.objectId)) out.edges.push({ id: e.id, source: e.source, sourceHandle: e.sourceHandle, target: e.target, layer: e.layer, idle: e.idle, items: [e] });
+  return out;
+}
+
+// 線を引き出した〇が表す物体と、その物体の〇。束の全体 (out) か、一覧の 1 行 (obj:<id>。選んだ行の 1 つなら選んだものすべて)
+export function meshSource(view: MeshView, nodeId: string, handle: string, picked: ReadonlySet<string>): { ids: string[]; handle: string } {
+  const single = parseMeshId(nodeId);
+  if (single !== null) return { ids: [single], handle };
+  const node = view.nodes.find((n) => n.id === nodeId);
+  const members = node?.data.kind === 'bundle' ? node.data.members.map((x) => x.id) : [];
+  if (!handle.startsWith('obj:')) return { ids: members, handle: 'out' };
+  const id = handle.slice(4);
+  return { ids: picked.has(id) ? members.filter((x) => picked.has(x)) : [id], handle: 'out' };
+}
+
 // メッシュの位置: 保存した位置があればそれ。ないものは、グラフ (graphPositions) の左に、上から下へ並べて右の列から埋める。
 // 保存した位置のメッシュがあれば、その下に並べる (重ならないように)
-export function meshPositions(nodes: MeshModelNode[], saved: Record<string, XY>, graphPositions: Record<string, XY>): Record<string, XY> {
+export function meshPositions(nodes: { id: string; height: number }[], saved: Record<string, XY>, graphPositions: Record<string, XY>): Record<string, XY> {
   const out: Record<string, XY> = {};
   const missing = nodes.filter((n) => !saved[n.id]);
   const placed = nodes.filter((n) => saved[n.id]);
@@ -158,6 +256,28 @@ export function connectMesh(scene: SceneJson, objectId: string, handle: string, 
   if (layers.includes(layer) && (add || layers.length === 1) && (slot === null || obj.slotLayers?.[slot])) return { error: `${obj.name} はすでに ${layer} につながっています` };
   const next = !add ? [layer] : layers.includes(layer) ? layers : [...layers, layer];
   return { scene: setLayers(scene, obj, slot, next), label: `${obj.name}${slot ? ` (${slot})` : ''} を ${layer} で描く` };
+}
+
+// 複数のメッシュをまとめてつなぐ。すでにつながっているものは飛ばす (1 つも変わらなければエラー)
+export function connectMeshes(scene: SceneJson, ids: string[], handle: string, layer: string, knownOf: (o: SceneObjectJson) => string[], add = false): MeshEditResult {
+  let next = scene;
+  let last: { label: string } | null = null;
+  let error = '';
+  let count = 0;
+  for (const id of ids) {
+    const obj = next.objects.find((o) => o.id === id);
+    if (!obj) continue;
+    const r = connectMesh(next, id, handle, layer, knownOf(obj), add);
+    if ('error' in r) {
+      error ||= r.error;
+      continue;
+    }
+    next = r.scene;
+    last = r;
+    ++count;
+  }
+  if (!last) return { error: ids.length > 1 && isSelectableLayer(layer) ? `${ids.length} 個のメッシュは、すでに ${layer} につながっています` : error || 'メッシュがありません' };
+  return { scene: next, label: count > 1 ? `${count} 個のメッシュを ${layer} で描く` : last.label };
 }
 
 // 線を消す: その描画レイヤーを外す

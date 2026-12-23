@@ -7,16 +7,16 @@
 //                  行には定義名を出す (未接続は薄く。つないだリソースは線とツールチップで分かる)。
 //                  入力 / 出力はシェーダーの宣言で決まり、線を消しても〇は残る。シェーダーにないものは ⚠
 //    ResourceNode  リソース。左 (in) に書くパス、右 (out) から読むパス
+//    BundleNode    同じノードで描くメッシュの束。開くと一覧が出て、行の〇 (obj:<id>) から 1 つずつ (選んだ行はまとめて) つなげる
 //    MeshNode      シーンのメッシュ。右 (out、スロットごとに slot:<名前>) から、描くパスの「メッシュ」の〇へつながる
 //  実行の情報 (GPU 時間、実行しない理由、コンパイルの診断) は data の runtime に入れて渡す。
 // ============================================================
-import { memo } from 'react';
-import { useEffect } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Handle, Position, type NodeProps, useUpdateNodeInternals } from '@xyflow/react';
 import type { PortTypeInfo } from '../bridge/protocol';
 import { shortFormat, shortType } from '../state/portTypes';
 import { isSelectableLayer } from '../state/layers';
-import { MESH_HANDLE, type MeshNodeData } from './meshes';
+import { MESH_HANDLE, type BundleNodeData, type MeshNodeData } from './meshes';
 import type { ConstRow, PassNodeData, RefInfo, ResourceNodeData, SamplerRow } from './model';
 import { ADDRESSES, FILTERS, SOURCE_HELP, sourceLabel, type BuiltinNodeData, type ConstNodeData, type SamplerNodeData } from './sources';
 import { ImageSelect, Thumbnail } from './ImageField';
@@ -30,6 +30,9 @@ export const nodeActions = {
   add: (_pass: string, _side: 'input' | 'output') => {},
   depthMode: (_pass: string, _mode: 'read' | 'write') => {},
   selectResource: (_resource: string) => {},
+  toggleBundle: (_id: string) => {},
+  pickMember: (_e: React.MouseEvent, _bundle: string, _object: string, _shown: string[]) => {},
+  memberMenu: (_e: React.MouseEvent, _bundle: string, _object: string) => {},
   setConst: (_node: string, _variable: string, _value: JsonValue, _label: string) => {},
   setImage: (_resource: string, _image: ResourceImage | null, _label: string) => {},
   setSampler: (_node: string, _patch: { filter?: string; address?: string }) => {},
@@ -262,6 +265,63 @@ export const MeshNode = memo(function MeshNode({ data, selected }: NodeProps & {
   );
 });
 
+// 束。閉じていても、選んだメッシュの行だけは出す (そこから引き出せるように)
+export interface BundleView extends BundleNodeData {
+  open: boolean;
+  picked: string[]; // 選んだ行
+}
+export const BundleNode = memo(function BundleNode({ id, data, selected }: NodeProps & { data: BundleView }) {
+  const [filter, setFilter] = useState('');
+  const picked = new Set(data.picked);
+  const word = filter.trim().toLowerCase();
+  const rows = data.members.filter((m) => (data.open ? !word || m.name.toLowerCase().includes(word) : picked.has(m.id)));
+  const shown = rows.map((m) => m.id);
+  const measure = useUpdateNodeInternals();
+  const key = shown.join('|');
+  useEffect(() => measure(id), [measure, id, key]);
+  const cls = ['rf-node', 'rf-mesh', 'rf-bundle', selected ? 'selected' : '', data.undrawn ? 'undrawn' : ''].filter(Boolean).join(' ');
+  return (
+    <div className={cls} title={data.undrawn ? 'どの有効なパスにも描かれないメッシュの束 (ビューポートではピンク)' : undefined}>
+      <div className="rf-head" title="右の〇は、束のメッシュすべてを表す" onDoubleClick={() => nodeActions.toggleBundle(id)}>
+        <span className="rf-badge type-mesh">M</span>
+        <span className="rf-name">メッシュ {data.members.length}</span>
+        {data.undrawn && <span className="rf-undrawn">⚠</span>}
+        <Handle type="source" position={Position.Right} id="out" className="rf-handle mesh" />
+      </div>
+      <button
+        className="rf-bundle-toggle nodrag"
+        aria-expanded={data.open}
+        onClick={(e) => {
+          e.stopPropagation();
+          nodeActions.toggleBundle(id);
+        }}
+      >
+        {data.open ? '▾' : '▸'} {data.title}
+      </button>
+      {data.open && data.members.length > 10 && (
+        <input className="rf-bundle-filter nodrag" type="search" placeholder="名前で絞り込む" value={filter} onChange={(e) => setFilter(e.target.value)} onClick={(e) => e.stopPropagation()} />
+      )}
+      {rows.length > 0 && (
+        // 行が動くと〇の位置も変わるので、スクロールしたら測り直してもらう
+        <div className="rf-bundle-list nodrag nowheel" onScroll={() => measure(id)}>
+          {rows.map((m) => (
+            <div
+              key={m.id}
+              className={`rf-row rf-member${picked.has(m.id) ? ' picked' : ''}${m.hidden ? ' hidden' : ''}`}
+              title={`${m.name}${m.hidden ? ' (非表示)' : ''}\n右の〇から線を引くと、このメッシュだけを移す。Ctrl / Shift + クリックで複数選べる`}
+              onClick={(e) => nodeActions.pickMember(e, id, m.id, shown)}
+              onContextMenu={(e) => nodeActions.memberMenu(e, id, m.id)}
+            >
+              <span className="rf-ref">{m.name}</span>
+              <Handle type="source" position={Position.Right} id={`obj:${m.id}`} className="rf-handle mesh" />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+});
+
 // 自作の定数: つないだ cbuffer の変数の値を、ノードの上で変える
 export function ConstNode({ data, selected }: NodeProps & { data: ConstNodeData }) {
   return (
@@ -317,4 +377,4 @@ export function BuiltinNode({ data, selected }: NodeProps & { data: BuiltinNodeD
   );
 }
 
-export const nodeTypes = { pass: PassNode, resource: ResourceNode, mesh: MeshNode, const: ConstNode, sampler: SamplerNode, builtin: BuiltinNode };
+export const nodeTypes = { pass: PassNode, resource: ResourceNode, mesh: MeshNode, bundle: BundleNode, const: ConstNode, sampler: SamplerNode, builtin: BuiltinNode };

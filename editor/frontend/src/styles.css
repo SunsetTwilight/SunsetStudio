@@ -891,6 +891,7 @@ input.viewer-range {
 .io-pane-error { color: var(--error); }
 .io-pane-editor { position: relative; height: 170px; }
 .rf-edge.mesh .react-flow__edge-path { stroke: #5fb58a; stroke-width: 1.2; opacity: 0.55; }
+.rf-edge.mesh.bundle .react-flow__edge-path { stroke-width: 3; opacity: 0.7; }
 .rf-edge.mesh.active .react-flow__edge-path { stroke-width: 2.2; opacity: 1; }
 .rf-edge.mesh.idle .react-flow__edge-path { stroke-dasharray: 4 4; opacity: 0.35; }
 .rf-mesh {
@@ -910,6 +911,28 @@ input.viewer-range {
   border-top: 1px solid var(--border);
   justify-content: flex-end;
 }
+.rf-bundle-toggle {
+  display: block;
+  width: 100%;
+  padding: 3px 8px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rf-bundle-filter { box-sizing: border-box; width: calc(100% - 12px); margin: 0 6px 4px; padding: 2px 6px; font-size: 11px; }
+.rf-bundle-list { max-height: 242px; overflow-y: auto; overflow-x: hidden; border-top: 1px solid var(--border); }
+.rf-member { position: relative; height: 22px; box-sizing: border-box; padding: 0 20px 0 8px; cursor: pointer; }
+.rf-member:hover { background: #2d4037; }
+.rf-member.picked { background: #35624c; }
+.rf-member.hidden { opacity: 0.55; }
+.rf-member .rf-ref { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rf-member .react-flow__handle.rf-handle { right: 10px; } /* はみ出すとスクロールの枠で切れるので、行の中に置く */
 .rf-mesh-row .rf-in { width: 100%; }
 .rf-edge.write .react-flow__edge-path { stroke: var(--accent); stroke-width: 1.6; }
 .rf-in.wide, .rf-out.wide { width: auto; flex: 1; }

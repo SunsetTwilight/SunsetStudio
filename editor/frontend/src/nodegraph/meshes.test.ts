@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { JsonObject, SceneJson, SceneObjectJson } from '../bridge/protocol';
 import { newObject } from '../state/scene';
-import { buildMeshes, connectMesh, disconnectMeshes, meshPositions } from './meshes';
+import { buildMeshes, bundleMeshes, connectMesh, connectMeshes, disconnectMeshes, meshPositions, meshSource } from './meshes';
 import { buildModel } from './model';
 
 const pass = (name: string, layer: string, enabled = true): JsonObject => ({ name, type: 'Raster', enabled, content: { drawList: { layer } } });
@@ -55,6 +55,39 @@ describe('メッシュのノード', () => {
     const s: SceneJson = { version: 1, objects: [o('a', { slotLayers: { Default: ['Draw'] } })] };
     expect(lines(s)).toEqual(['mesh:a/out>pass:Draw']);
     expect(ok(connectMesh(s, 'a', 'out', 'Opaque', ['Default'])).objects[0].slotLayers).toEqual({ Default: ['Opaque'] });
+  });
+
+  it('同じノードで描くメッシュが 6 個以上なら束ねる。束の線は中のメッシュの線をまとめたもの', () => {
+    const many = (n: number, layers?: string[]) => Array.from({ length: n }, (_, i) => o(`${layers?.join('') ?? 'c'}${i}`, layers ? { layers } : {}));
+    const view = (s: SceneJson) => bundleMeshes(buildMeshes(s, nodes, slotsOf));
+    expect(view({ version: 1, objects: many(5) }).nodes.map((n) => n.id)).toHaveLength(5);
+    const s: SceneJson = { version: 1, objects: [...many(8), ...many(6, []), ...many(2, ['Draw']), ...many(6, ['Opaque', 'Draw']), o('hero', { slotLayers: { Hair: ['Draw'] } })] };
+    const v = view(s);
+    const bundles = v.nodes.flatMap((n) => (n.data.kind === 'bundle' ? [[n.id, n.data.title, n.data.members.length, n.data.undrawn]] : []));
+    expect(bundles).toEqual([
+      ['bundle:Opaque', 'GBuffer', 8, false],
+      ['bundle:', '未接続', 6, true],
+      ['bundle:Draw+Opaque', 'GBuffer + Draw', 6, false],
+    ]);
+    expect(v.nodes.slice(3).map((n) => n.id)).toEqual(['mesh:Draw0', 'mesh:Draw1', 'mesh:hero']);
+    const line = v.edges.find((e) => e.source === 'bundle:Opaque')!;
+    expect([line.target, line.items.length]).toEqual(['pass:GBuffer', 8]);
+    // 切ると、中のメッシュがすべて未接続の束へ移る
+    const cut = view(disconnectMeshes(s, line.items, slotsOf));
+    expect(cut.nodes.find((n) => n.id === 'bundle:')?.data).toMatchObject({ members: { length: 14 } });
+  });
+
+  it('束の〇は全部、一覧の行はその 1 つ (選んだ行なら選んだものすべて) をつなぐ', () => {
+    const s: SceneJson = { version: 1, objects: Array.from({ length: 7 }, (_, i) => o(`c${i}`)) };
+    const v = bundleMeshes(buildMeshes(s, nodes, slotsOf));
+    const id = 'bundle:Opaque';
+    expect(meshSource(v, id, 'out', new Set(['c1'])).ids).toHaveLength(7);
+    expect(meshSource(v, id, 'obj:c2', new Set(['c1', 'c3'])).ids).toEqual(['c2']);
+    expect(meshSource(v, id, 'obj:c3', new Set(['c1', 'c3'])).ids).toEqual(['c1', 'c3']);
+    const r = ok(connectMeshes(s, ['c1', 'c3'], 'out', 'Draw', slotsOf));
+    expect(r.objects.filter((x) => x.layers).map((x) => x.id)).toEqual(['c1', 'c3']);
+    expect(connectMeshes(s, ['c1', 'c3'], 'out', 'Opaque', slotsOf)).toHaveProperty('error');
+    expect(connectMeshes(s, ['c1', 'c3'], 'out', 'Shadow', slotsOf)).toMatchObject({ error: expect.stringMatching(/影/) });
   });
 
   it('位置: 保存したものは保ち、ないものはグラフの左に重ならないように並べる', () => {
