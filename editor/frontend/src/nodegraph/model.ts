@@ -432,7 +432,7 @@ export function connect(graph: JsonObject, source: string, sourceHandle: string,
     }
     const as = nextOutputAs(p, formatOf(graph, res));
     const ref: JsonObject = { res, as };
-    if (as.startsWith('RTV') || as === 'DSV') ref.load = 'clear';
+    if (as.startsWith('RTV') || as === 'DSV') ref.load = 'auto'; // 最初に書くパスなら消し、あとのパスなら重ねる
     if (as === 'UAV') ref.bind = nextBind(p);
     return { ...p, outputs: [...outputs, ref] };
   });
@@ -534,29 +534,15 @@ export function drawNodeNames(graph: JsonObject, files: string[]): DrawNodeNames
 }
 
 // 描画ノードが描く色: sceneColor があればそれ、なければ $backbuffer。
-// $backbuffer (アプリが渡す出力) とグラフのテクスチャ (深度) は 1 つのパスの出力に混ぜられないので、そのときは深度なし
-export function drawNodeTarget(graph: JsonObject): { color: string; depth: boolean } {
-  return asObject(graph.resources).sceneColor ? { color: 'sceneColor', depth: true } : { color: '$backbuffer', depth: false };
+export function drawNodeTarget(graph: JsonObject): string {
+  return asObject(graph.resources).sceneColor ? 'sceneColor' : '$backbuffer';
 }
 
 // 描画ノードを加える。layer はノードの名前と同じ (インスペクターの描画レイヤーで選べる)。
 //   色: drawNodeTarget。sceneColor ならディファードのライティングのあと、読むパスの前に入れる。$backbuffer なら最後に
-//   深度: sceneColor のとき、depth があれば読み書き (load)、なければ depth のリソースを作ってクリアする
+//   深度: 同じ色に描くほかの描画ノードと共通のもの。エディターの graph.set がつなぐ (services/TargetSharing)
 export function addDrawPass(graph: JsonObject, name: string, pipeline: string, at: XY): JsonObject {
-  const resources = { ...asObject(graph.resources) };
-  const target = drawNodeTarget(graph);
-  const color = target.color;
-  const outputs: JsonObject[] = [{ res: color, as: 'RTV0', load: 'load' }];
-  if (target.depth) {
-    let depthLoad = 'load';
-    let depth = Object.keys(resources).find((r) => r === 'depth' && isDepthFormat(String(asObject(resources[r]).format ?? '')));
-    if (!depth) {
-      depth = uniqueName('depth', new Set(Object.keys(resources)));
-      resources[depth] = { format: 'D32_Float', size: { relative: 1 }, clear: { depth: 1 } };
-      depthLoad = 'clear';
-    }
-    outputs.push({ res: depth, as: 'DSV', load: depthLoad });
-  }
+  const color = drawNodeTarget(graph);
   const pass: JsonObject = {
     name,
     type: 'Raster',
@@ -565,7 +551,7 @@ export function addDrawPass(graph: JsonObject, name: string, pipeline: string, a
       { source: 'object', bind: { param: 0 } },
       { source: 'frame', bind: { param: 1 } },
     ],
-    outputs,
+    outputs: [{ res: color, as: 'RTV0', load: 'auto' }],
     content: { drawList: { layer: name } },
   };
   const passes = passesOf(graph);
@@ -575,7 +561,7 @@ export function addDrawPass(graph: JsonObject, name: string, pipeline: string, a
   const index = color === '$backbuffer' || reader < 0 ? passes.length : reader;
   const next = [...passes.slice(0, index), pass, ...passes.slice(index)];
   const positions = { ...savedPositions(graph), [passId(name)]: at };
-  return withPositions(setPasses({ ...graph, resources }, next), positions);
+  return withPositions(setPasses(graph, next), positions);
 }
 
 // パスに出力を加える。新しいテクスチャを作り、空いている使い方で書く (Raster は空いている RTV、Compute は UAV、Copy は CopyDst)。
@@ -600,7 +586,7 @@ export function addOutput(graph: JsonObject, passName: string, at?: XY): { graph
   const name = uniqueName(`${passName}Out`, new Set(Object.keys(resources)));
   resources[name] = { format, size: { relative: 1 } };
   const ref: JsonObject = { res: name, as };
-  if (as.startsWith('RTV')) ref.load = 'clear';
+  if (as.startsWith('RTV')) ref.load = 'auto';
   if (as === 'UAV') ref.bind = nextBind(pass);
   const next = passesOf(graph).map((p) => (p.name === passName ? { ...p, outputs: [...outputs, ref] } : p));
   let g = setPasses({ ...graph, resources }, next);
@@ -655,7 +641,7 @@ export function addOutputPort(graph: JsonObject, passName: string): { graph: Jso
   const as = nextOutputAs(pass, 'R16G16B16A16_Float');
   if (as.startsWith('RTV') && outputs.some((r) => r.as === as)) return { error: `${passName} の RTV は 8 つまでです (空きがありません)` };
   const ref: JsonObject = { as };
-  if (as.startsWith('RTV')) ref.load = 'clear';
+  if (as.startsWith('RTV')) ref.load = 'auto';
   if (as === 'UAV') ref.bind = nextBind(pass);
   const next = passesOf(graph).map((p) => (p.name === passName ? { ...p, outputs: [...outputs, ref] } : p));
   return { graph: setPasses(graph, next), label: `${passName} に出力 ${as} を追加 (未接続)` };

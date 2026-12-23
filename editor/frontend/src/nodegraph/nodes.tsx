@@ -9,7 +9,8 @@
 //  実行の情報 (GPU 時間、実行しない理由、コンパイルの診断) は data の runtime に入れて渡す。
 // ============================================================
 import { memo } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { useEffect } from 'react';
+import { Handle, Position, type NodeProps, useUpdateNodeInternals } from '@xyflow/react';
 import type { PortTypeInfo } from '../bridge/protocol';
 import { shortFormat, shortType } from '../state/portTypes';
 import { isSelectableLayer } from '../state/layers';
@@ -82,8 +83,12 @@ function diagTitle(rt: NodeRuntime) {
   return [...rt.errors.map((e) => `エラー: ${e}`), ...rt.warnings.map((w) => `警告: ${w}`)].join('\n');
 }
 
-export function PassNode({ data, selected }: NodeProps & { data: PassFlowData }) {
+export function PassNode({ id, data, selected }: NodeProps & { data: PassFlowData }) {
   const rt = data.runtime;
+  // 〇が増減したら測り直してもらう (ノードの大きさが変わらないと React Flow は測り直さず、新しい〇の線が描かれない)
+  const measure = useUpdateNodeInternals();
+  const ports = [data.layer, data.inputs.length, data.outputs.length, data.constants.map((c) => c.index), data.samplers.map((x) => x.register)].join('|');
+  useEffect(() => measure(id), [measure, id, ports]);
   const rows = Math.max(data.inputs.length, data.outputs.length);
   const cls = ['rf-node', 'rf-pass', selected ? 'selected' : '', rt.skipped ? 'skipped' : '', rt.errors.length ? 'has-error' : rt.warnings.length ? 'has-warning' : '']
     .filter(Boolean)

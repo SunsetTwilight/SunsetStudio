@@ -56,6 +56,12 @@ describe('ノードのコピーと貼り付け', () => {
     expect((pass(r.graph, 'Blur2').inputs as JsonObject[]).map((i) => i.res)).toEqual(['a', 'pic2']);
     expect(((r.graph.editor as JsonObject).images as JsonObject).pic2).toEqual({ asset: 'id', srgb: true });
   });
+  it('auto の出力は、重ねる相手がいるときだけ同じ相手につながる', () => {
+    const auto = { ...graph, passes: (graph.passes as JsonObject[]).map((x) => ({ ...x, outputs: ((x.outputs ?? []) as JsonObject[]).map((o) => ({ ...o, load: 'auto' })) })) };
+    const paste = (n: string, to: string) => (pass(pasteNodes(auto, copyNodes(auto, [`pass:${n}`], {})!, { offset: 0 }).graph, to).outputs as JsonObject[])[0];
+    expect(paste('Blur', 'Blur2').res).toBeUndefined(); // 最初に書くパス: 元の結果を隠さない
+    expect(paste('Draw', 'Draw2')).toEqual({ res: 'b', as: 'RTV0', load: 'auto' });
+  });
   it('描画ノードは同じ相手に重ねて描き、レイヤーは自分の名前になる', () => {
     const p = pass(run(['pass:Draw']).graph, 'Draw2');
     expect((p.outputs as JsonObject[])[0]).toEqual({ res: 'b', as: 'RTV0', load: 'load' });

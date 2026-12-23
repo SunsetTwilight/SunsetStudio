@@ -62,7 +62,6 @@ import {
   buildModel,
   connect,
   drawNodeNames,
-  drawNodeTarget,
   parseNodeId,
   placeNode,
   previewTargets,
@@ -687,7 +686,20 @@ function NodeEditor() {
   const centerOfView = (): XY => {
     const rect = canvasRect();
     const p = flow.screenToFlowPosition({ x: (rect?.left ?? 0) + (rect?.width ?? 400) / 2, y: (rect?.top ?? 0) + (rect?.height ?? 300) / 2 });
-    return [p.x - 100, p.y - 40];
+    // すでにノードがある所なら、下の空いている所まで下げる (続けて足したときに、前のノードを隠さない)
+    const at: XY = [p.x - 100, p.y - 40];
+    const size = { w: 300, h: 170 };
+    const heightOf = (n: Node) => Math.max(n.measured?.height ?? 100, model?.nodes.find((x) => x.id === n.id)?.height ?? 0);
+    for (let i = 0; i < 100; ++i) {
+      const hit = nodes.find((n) => {
+        const w = n.measured?.width ?? 200;
+        const h = heightOf(n);
+        return n.position.x < at[0] + size.w && at[0] < n.position.x + w && n.position.y < at[1] + size.h && at[1] < n.position.y + h;
+      });
+      if (!hit) break;
+      at[1] = hit.position.y + heightOf(hit) + 40;
+    }
+    return at;
   };
 
   const doAddPass = (kind: PassKind, at: XY) => {
@@ -708,16 +720,14 @@ function NodeEditor() {
       setStatus({ kind: 'busy', text: `描画ノード ${n.name} のシェーダーとパイプラインを作っています…` });
       await call('asset.create', { template: 'shader.draw.vs', path: n.vs });
       await call('asset.create', { template: 'shader.draw.ps', path: n.ps });
-      const target = drawNodeTarget(graph.graph);
-      await call('asset.create', { template: target.depth ? 'pipeline.draw' : 'pipeline.draw.nodepth', path: n.pipeline, shader: n.ps, vs: n.vs });
+      await call('asset.create', { template: 'pipeline.draw', path: n.pipeline, shader: n.ps, vs: n.vs });
       if (!(await apply(addDrawPass(withShownPositions(graph.graph), n.name, n.pipeline, at), `描画ノード ${n.name} を追加`))) return null;
       studioStore.select({ kind: 'pass', name: n.name });
       void loadPipelineShaders([...graph.pipelines, n.pipeline]);
       setStatus({
         kind: 'ok',
         text:
-          `描画ノード ${n.name} を追加しました (${n.vs}、${n.ps}、${n.pipeline})。メッシュのノードからつなぐと、このノードで描きます` +
-          (target.depth ? '' : '。sceneColor がないので $backbuffer に深度なしで描きます'),
+          `描画ノード ${n.name} を追加しました (${n.vs}、${n.ps}、${n.pipeline})。メッシュのノードからつなぐと、このノードで描きます`,
       });
       return n.name;
     } catch (e) {

@@ -23,6 +23,7 @@ import {
   connectShaderVar,
   errorText,
 } from '../state/graph';
+import { BLEND_LABEL, blendModeOf, withBlendMode, type BlendMode } from '../state/blend';
 import { studioStore } from '../state/store';
 import { ImageSelect, Thumbnail } from '../nodegraph/ImageField';
 import { imageOf, isWritten, setResourceImage } from '../nodegraph/images';
@@ -46,7 +47,7 @@ type Status = { kind: 'idle' | 'busy' | 'ok' | 'error'; text: string };
 
 const INPUT_AS = ['SRV', 'UAV', 'DSVRead', 'CopySrc', 'IndirectArgs', 'ResolveSrc'];
 const OUTPUT_AS = ['RTV0', 'RTV1', 'RTV2', 'RTV3', 'RTV4', 'RTV5', 'RTV6', 'RTV7', 'DSV', 'UAV', 'CopyDst', 'ResolveDst'];
-const LOADS = ['load', 'clear', 'dontCare'];
+const LOADS = ['auto', 'load', 'clear', 'dontCare']; // auto: 最初に書くパスなら消し、あとのパスなら重ねる
 const NEEDS_BIND = new Set(['SRV', 'UAV']);
 
 // GfxFormat の名前 (スキーマから 1 回だけ取る)
@@ -155,6 +156,50 @@ function LinkLine({ link, output, onDeclare }: { link?: PassLinkRef; output: boo
         宣言を作る
       </button>
     </div>
+  );
+}
+
+// 重ね方: 同じ相手に書く前のパスの結果に、このパスの結果をどう重ねるか (パイプラインのブレンド)
+function BlendRow({ pipeline, drawsMeshes, shared }: { pipeline: string; drawsMeshes: boolean; shared: string[] }) {
+  const [desc, setDesc] = useState<JsonObject | null>(null);
+  const [error, setError] = useState('');
+  const [tick, setTick] = useState(0);
+  useEffect(() => on('pipeline.changed', (e) => e.id === pipeline && setTick((t) => t + 1)), [pipeline]);
+  useEffect(() => {
+    let alive = true;
+    call('pipeline.get', { id: pipeline })
+      .then((r) => alive && setDesc(r.desc))
+      .catch(() => alive && setDesc(null));
+    return () => {
+      alive = false;
+    };
+  }, [pipeline, tick]);
+  if (!desc) return null;
+  const mode = blendModeOf(desc);
+  const set = (m: BlendMode) => {
+    setError('');
+    call('pipeline.update', { id: pipeline, desc: withBlendMode(desc, m, drawsMeshes), label: `${pipeline} の重ね方: ${BLEND_LABEL[m]}` })
+      .then(() => setTick((t) => t + 1))
+      .catch((e) => setError(errorText(e)));
+  };
+  return (
+    <>
+      <div className="form-row" title="同じ相手に書く前のパスの結果に、このパスの結果をどう重ねるか。半透明は SV_Target の a で混ぜる">
+        <span className="form-label">重ね方</span>
+        <span className="form-control">
+          <select value={mode} onChange={(e) => set(e.target.value as BlendMode)}>
+            {mode === 'custom' && <option value="custom">カスタム</option>}
+            {(Object.keys(BLEND_LABEL) as BlendMode[]).map((m) => (
+              <option key={m} value={m}>
+                {BLEND_LABEL[m]}
+              </option>
+            ))}
+          </select>
+        </span>
+      </div>
+      {shared.length > 0 && <div className="muted form-empty">重ね方は、同じパイプラインを使う {shared.join('、')} にも効きます</div>}
+      {error && <div className="inspector-status error">{error}</div>}
+    </>
   );
 }
 
@@ -347,6 +392,13 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
             </button>
           </span>
         </div>
+      )}
+      {(pass.type ?? 'Raster') === 'Raster' && pipeline && asArray(pass.outputs).some((r) => String(asObject(r).as ?? '').startsWith('RTV')) && (
+        <BlendRow
+          pipeline={pipeline}
+          drawsMeshes={!!content.drawList}
+          shared={asArray(g.passes).map(asObject).filter((p) => p.name !== name && p.pipeline === pipeline).map((p) => String(p.name))}
+        />
       )}
       <div className="form-row" title="データの依存がないパスどうしは、小さいほど先に実行する">
         <span className="form-label">order</span>

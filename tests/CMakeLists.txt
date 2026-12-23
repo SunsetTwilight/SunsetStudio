@@ -55,6 +55,7 @@ add_executable(studio_tests_unit
     test_material_migration.cpp
     test_node_params.cpp
     test_pass_linkage.cpp
+    test_target_sharing.cpp
     test_shader_io.cpp
     test_lights.cpp
 )

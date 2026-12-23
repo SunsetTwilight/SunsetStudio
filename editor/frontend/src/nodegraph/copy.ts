@@ -29,7 +29,15 @@ export interface NodeClip {
 const FIXED_LAYERS = new Set(['Shadow', 'Grid']);
 
 // 前の内容に重ねて描く出力か。load の既定は load で、グラフの JSON では省かれる
-const drawsOver = (ref: JsonObject) => /^(RTV|DSV)/.test(String(ref.as ?? '')) && (ref.load === undefined || ref.load === 'load');
+const loads = (ref: JsonObject) => /^(RTV|DSV)/.test(String(ref.as ?? '')) && (ref.load === undefined || ref.load === 'load');
+// auto は、メッシュを描くパスか、前のパスが同じ相手に書いているとき
+const drawsOver = (g: JsonObject, pass: JsonObject, ref: JsonObject) => {
+  if (loads(ref)) return true;
+  if (ref.load !== 'auto') return false;
+  if (asObject(pass.content).drawList) return true;
+  const list = passesOf(g);
+  return list.slice(0, list.findIndex((p) => p.name === pass.name)).some((p) => asArray(p.outputs).some((o) => asObject(o).res === ref.res));
+};
 
 const own = (o: JsonObject, key: string) => Object.prototype.hasOwnProperty.call(o, key);
 const pick = (o: JsonObject, names: string[]): JsonObject => Object.fromEntries(names.filter((n) => own(o, n)).map((n) => [n, o[n]]));
@@ -119,10 +127,10 @@ export function pasteNodes(g: JsonObject, clip: NodeClip, at: XY | { offset: num
         const first = !written.has(res);
         written.add(res);
         // 先に書くパスをコピーしていなければ、重ねる相手がないのでクリアから始める
-        return { ...connected(ref, resMap.get(res)!), ...(first && drawsOver(ref) ? { load: 'clear' } : {}) };
+        return { ...connected(ref, resMap.get(res)!), ...(first && loads(ref) ? { load: 'clear' } : {}) };
       }
-      if (drawsOver(ref) && exists(res)) return v;
-      return { ...disconnected(ref), ...(drawsOver(ref) ? { load: 'clear' } : {}) };
+      if (drawsOver(g, p, ref) && exists(res)) return v;
+      return { ...disconnected(ref), ...(loads(ref) ? { load: 'clear' } : {}) };
     });
     const constants = asArray(p.constants).map((v): JsonValue => {
       const c = asObject(v);

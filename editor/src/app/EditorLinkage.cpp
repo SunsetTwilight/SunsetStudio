@@ -24,6 +24,7 @@
 #include "services/Project.h"
 #include "services/SchemaJson.h"
 #include "services/ShaderIo.h"
+#include "services/TargetSharing.h"
 
 #include "gfx/rendergraph/GraphAsset.h"
 #include "gfx/rendergraph/GraphJson.h"
@@ -596,7 +597,7 @@ bool syncPass(ViewportRenderer& scene, gfx::rg::PassDesc& pass)
 		r.name     = t.name.empty() ? "target" + std::to_string(t.index) : t.name;
 		r.as       = Access::RTV;
 		r.rtvIndex = t.index;
-		r.load     = LoadOp::Clear;
+		r.load     = LoadOp::Auto;
 		if (t.index < GFX_MAX_RENDER_TARGETS)
 			r.viewFormat = st.rtvFormats[t.index];
 		add(pass.outputs, r);
@@ -609,7 +610,7 @@ bool syncPass(ViewportRenderer& scene, gfx::rg::PassDesc& pass)
 		PassResourceRef r;
 		r.name       = "depth";
 		r.as         = Access::DSV;
-		r.load       = LoadOp::Clear;
+		r.load       = LoadOp::Auto;
 		r.viewFormat = st.dsvFormat;
 		add(pass.outputs, r);
 	}
@@ -791,6 +792,17 @@ void prepareGraph(ViewportRenderer& scene, gfx::rg::GraphDesc& graph, PipelineEd
 	}
 	// 2. 〇
 	syncPortsWithShaders(scene, graph);
+	// 同じ相手に書くパスは、前の結果を残し、深度を共有する
+	for (const std::string& name : shareTargets(scene.graph().desc(), graph).enableDepth)
+		for (const auto& pass : graph.passes)
+			if (const gfx::rg::PipelineAsset* a = pass.name == name ? scene.pipelines().asset(pass.pipeline) : nullptr;
+			    a && !a->compute && !a->state.depthStencilState.depthEnable)
+			{
+				gfx::rg::PipelineAsset next = *a;
+				next.state.depthStencilState.depthEnable    = true;
+				next.state.depthStencilState.depthWriteMask = GfxDepthWriteMask::All;
+				commitPipeline(scene, pass.pipeline, next, edits);
+			}
 	fillPortNames(scene, graph);
 	// 3. 自作の定数は、どの b レジスタにつないだかを source に入れる (同じノードを別の cbuffer につなげるように)
 	for (auto& pass : graph.passes)

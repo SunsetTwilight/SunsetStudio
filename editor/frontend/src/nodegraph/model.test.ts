@@ -109,14 +109,14 @@ describe('connect', () => {
     const added = addResource(graph, 'texture', [0, 0]);
     const r = connect(added.graph, 'pass:Lighting', 'out:new', `res:${added.name}`, 'in');
     if ('error' in r) throw new Error(r.error);
-    expect(refs(r.graph, 'Lighting', 'outputs')[1]).toEqual({ res: added.name, as: 'RTV1', load: 'clear' });
+    expect(refs(r.graph, 'Lighting', 'outputs')[1]).toEqual({ res: added.name, as: 'RTV1', load: 'auto' });
 
     const noDepth = removeNodes(addResource(graph, 'texture', [0, 0]).graph, []);
     const gb = asObject(passesOf(noDepth).find((p) => p.name === 'GBuffer'));
     gb.outputs = asArray(gb.outputs).slice(0, 2);
     const d = connect(noDepth, 'pass:GBuffer', 'out:new', 'res:depth', 'in');
     if ('error' in d) throw new Error(d.error);
-    expect(refs(d.graph, 'GBuffer', 'outputs')[2]).toEqual({ res: 'depth', as: 'DSV', load: 'clear' });
+    expect(refs(d.graph, 'GBuffer', 'outputs')[2]).toEqual({ res: 'depth', as: 'DSV', load: 'auto' });
   });
 
   it('パスどうし、リソースどうしはつなげない', () => {
@@ -151,7 +151,7 @@ describe('削除と追加', () => {
     expect(refs(i.graph, 'Lighting', 'inputs')[3]).toEqual({ as: 'SRV', bind: { param: 1, offset: 3 } });
     const o = addOutputPort(graph, 'GBuffer');
     if ('error' in o) throw new Error(o.error);
-    expect(refs(o.graph, 'GBuffer', 'outputs')[3]).toEqual({ as: 'RTV2', load: 'clear' });
+    expect(refs(o.graph, 'GBuffer', 'outputs')[3]).toEqual({ as: 'RTV2', load: 'auto' });
     expect('error' in addOutputPort({ ...graph, passes: [{ name: 'C', type: 'Copy' }] }, 'C')).toBe(true);
 
     const n = renamePort(o.graph, 'GBuffer', 'outputs', 3, 'mask');
@@ -189,7 +189,7 @@ describe('削除と追加', () => {
     expect(pass(b.graph, 'Pass')).toMatchObject({ type: 'Raster', pipeline: 'pipelines/composite.json', content: { fullscreen: true } });
     expect(savedPositions(b.graph)['pass:Pass2']).toEqual([7, 8]);
     // Raster のパスは出力がないとコンパイルできないので、新しいテクスチャを RTV0 で書く
-    expect(refs(b.graph, 'Pass2', 'outputs')).toEqual([{ res: 'Pass2Out', as: 'RTV0', load: 'clear' }]);
+    expect(refs(b.graph, 'Pass2', 'outputs')).toEqual([{ res: 'Pass2Out', as: 'RTV0', load: 'auto' }]);
     expect(asObject(b.graph.resources).Pass2Out).toEqual({ format: 'R8G8B8A8_Unorm', size: { relative: 1 } });
     expect(savedPositions(b.graph)['res:Pass2Out'][1]).toBe(8);
     const c = addPass(graph, 'Copy', 'x', [0, 0]);
@@ -207,25 +207,15 @@ describe('描画ノード', () => {
     expect(drawNodeNames(g, []).name).toBe('Draw2');
   });
 
-  it('ディファード: sceneColor と depth に書き、Lighting のあと Composite の前に入る', () => {
+  it('ディファード: sceneColor に重ねて描き、Lighting のあと Composite の前に入る (深度は graph.set がつなぐ)', () => {
     const g = addDrawPass(graph, 'Draw', 'pipelines/draw.json', [3, 4]);
     expect(passesOf(g).map((p) => p.name)).toEqual(['GBuffer', 'Lighting', 'Draw', 'Composite']);
     expect(pass(g, 'Draw')).toMatchObject({ type: 'Raster', pipeline: 'pipelines/draw.json', content: { drawList: { layer: 'Draw' } } });
-    expect(refs(g, 'Draw', 'outputs')).toEqual([
-      { res: 'sceneColor', as: 'RTV0', load: 'load' },
-      { res: 'depth', as: 'DSV', load: 'load' },
-    ]);
+    expect(refs(g, 'Draw', 'outputs')).toEqual([{ res: 'sceneColor', as: 'RTV0', load: 'auto' }]);
     expect(savedPositions(g)['pass:Draw']).toEqual([3, 4]);
   });
 
-  it('sceneColor はあるが depth がなければ、depth を作ってクリアする', () => {
-    const noDepth: JsonObject = { ...graph, resources: { sceneColor: { format: 'R16G16B16A16_Float', size: { relative: 1 } } } };
-    const g = addDrawPass(noDepth, 'Draw', 'pipelines/draw.json', [0, 0]);
-    expect(refs(g, 'Draw', 'outputs')[1]).toEqual({ res: 'depth', as: 'DSV', load: 'clear' });
-    expect(asObject(g.resources).depth).toMatchObject({ format: 'D32_Float' });
-  });
-
-  it('空のグラフ: $backbuffer に深度なしで描く (アプリの出力とグラフの深度は混ぜられない)', () => {
+  it('空のグラフ: $backbuffer に重ねて描く', () => {
     const empty: JsonObject = {
       version: 1,
       resources: {},
@@ -233,9 +223,8 @@ describe('描画ノード', () => {
     };
     const g = addDrawPass(empty, 'Draw', 'pipelines/draw.json', [0, 0]);
     expect(passesOf(g).map((p) => p.name)).toEqual(['Background', 'Draw']);
-    expect(drawNodeTarget(empty)).toEqual({ color: '$backbuffer', depth: false });
-    expect(refs(g, 'Draw', 'outputs')).toEqual([{ res: '$backbuffer', as: 'RTV0', load: 'load' }]);
-    expect(asObject(g.resources).depth).toBeUndefined();
+    expect(drawNodeTarget(empty)).toBe('$backbuffer');
+    expect(refs(g, 'Draw', 'outputs')).toEqual([{ res: '$backbuffer', as: 'RTV0', load: 'auto' }]);
   });
 });
 
@@ -284,7 +273,7 @@ describe('出力 / 入力の追加', () => {
     if ('error' in r) throw new Error(r.error);
     expect(r.resource).toBe('GBufferOut');
     expect(asObject(r.graph.resources).GBufferOut).toEqual({ format: 'R8G8B8A8_Unorm', size: { relative: 1 } });
-    expect(refs(r.graph, 'GBuffer', 'outputs')[3]).toEqual({ res: 'GBufferOut', as: 'RTV2', load: 'clear' });
+    expect(refs(r.graph, 'GBuffer', 'outputs')[3]).toEqual({ res: 'GBufferOut', as: 'RTV2', load: 'auto' });
     expect(savedPositions(r.graph)['res:GBufferOut']).toEqual([10, 20]);
     // Lighting は RTV0 に R16G16B16A16_Float を書いている
     const l = addOutput(graph, 'Lighting');

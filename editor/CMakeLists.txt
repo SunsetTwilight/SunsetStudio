@@ -43,6 +43,8 @@ add_library(studio_services STATIC
     src/services/NodeParams.cpp
     src/services/PassLinkage.h        # パスの入力 / 出力とシェーダーの宣言のつながり
     src/services/PassLinkage.cpp
+    src/services/TargetSharing.h      # 同じ相手に書くパスの重ね方 (load、深度の共有)
+    src/services/TargetSharing.cpp
     src/services/TextLines.h
     src/services/ShaderIo.h           # 入出力の宣言ファイル (.io.hlsli)
     src/services/ShaderIo.cpp
@@ -51,7 +53,7 @@ add_library(studio_services STATIC
 )
 target_include_directories(studio_services PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(studio_services
-    PUBLIC  SunsetGraphicsEngine::schema nlohmann_json::nlohmann_json
+    PUBLIC  SunsetGraphicsEngine::schema SunsetGraphicsEngine::rendergraph nlohmann_json::nlohmann_json
             SunsetAsset::core SunsetAsset::model SunsetAsset::texture
     PRIVATE studio_options
 )

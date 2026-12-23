@@ -286,7 +286,7 @@ std::string fullscreenPipeline(const std::string& ps)
 )";
 }
 
-// depth = false: 深度を使わない (出力が $backbuffer だけのとき。アプリの出力とグラフの深度は 1 つのパスに混ぜられない)
+// depth = false: 深度を使わない (前後関係によらず、いつも手前に重ねるとき)
 std::string drawPipeline(const std::string& vs, const std::string& ps, bool depth)
 {
 	return R"({
@@ -365,7 +365,7 @@ const std::vector<AssetTemplate>& assetTemplates()
 		{ "pipeline.fullscreen",  "pipeline", "全画面のパイプライン", "pipelines", ".json",    "",   "fullscreen.vs.hlsl + 選んだ PS、SRV 1 つ" },
 		{ "pipeline.compute",     "pipeline", "Compute のパイプライン", "pipelines", ".json",    "",   "選んだ CS、SRV 1 つ + UAV 1 つ" },
 		{ "pipeline.draw",        "pipeline", "描画ノードのパイプライン", "pipelines", ".json",    "",   "選んだ VS / PS、物体 (b0)、フレーム (b1)、物体ごとのリソース (b2 の定数と t0 のテクスチャ)" },
-		{ "pipeline.draw.nodepth", "pipeline", "描画ノードのパイプライン (深度なし)", "pipelines", ".json", "", "上と同じで深度を使わない ($backbuffer に直接描くとき)" },
+		{ "pipeline.draw.nodepth", "pipeline", "描画ノードのパイプライン (深度なし)", "pipelines", ".json", "", "上と同じで深度を使わない (いつも手前に重ねるとき)" },
 	};
 	return list;
 }
