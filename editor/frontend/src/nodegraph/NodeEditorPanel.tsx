@@ -13,11 +13,13 @@
 //           物体の描画レイヤーが変わる。何もない所で離すと、新しい描画ノードを作ってつなぐ。ヘッダーの「メッシュ」で隠せる
 //    定数   cbuffer とサンプラーの〇。名札を押してつなぐ相手を選ぶ。自作の定数とサンプラーはノードから線でつなぐ (sources.ts)
 //    ＋     入出力の宣言ファイル (.io.hlsli) に宣言を書き足して、〇を足す (AddPortDialog.tsx)
+//    選択   Shift + ドラッグで範囲、Ctrl + クリックで足す
 //    コピー Ctrl+C / Ctrl+V / Ctrl+D と右クリックのメニュー (copy.ts)
 //    操作   自動配置 (dagre)、全体を表示
 //  編集はすべてグラフ全体の JSON を graph.set で送る (コンパイルできなければエラーで前のまま、元に戻す / やり直すが効く)。
 // ============================================================
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Background,
   Controls,
@@ -25,6 +27,7 @@ import {
   ReactFlowProvider,
   applyNodeChanges,
   useReactFlow,
+  useStoreApi,
   type Connection,
   type FinalConnectionState,
   type Edge,
@@ -161,6 +164,28 @@ function NodeEditor() {
   const wrapper = useRef<HTMLDivElement>(null);
   const [edgeMenu, setEdgeMenu] = useState<{ x: number; y: number; ids: string[] } | null>(null);
   const pastedIds = useRef<Set<string> | null>(null); // 貼り付けて、まだ画面に出ていないノード
+  // Shift + ドラッグ = 範囲で選ぶ、Ctrl + クリック = 選択に足す。
+  // React Flow はキーを押した通知 (keydown) で見分けるが、フォーカスがほかの所 (ビューポートなど) にあるときや、日本語入力が
+  // オンのとき (key が Process になる) は分からず、画面の移動になっていた。マウスを押したときの Shift / Ctrl で決める
+  const [lasso, setLasso] = useState(false);
+  const flowStore = useStoreApi();
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.('.node-editor-canvas') || !wrapper.current?.contains(e.target as globalThis.Node)) return;
+      flowStore.setState({ multiSelectionActive: e.ctrlKey });
+      // React Flow が同じイベントを受け取る前に、範囲選択に切り替えておく
+      flushSync(() => setLasso(e.shiftKey && !e.altKey && e.button === 0));
+    };
+    const up = () => setTimeout(() => setLasso(false)); // 続く click で選択が消えないように、あとで戻す
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+    };
+  }, [flowStore]);
   const [knife, setKnife] = useState<Point[] | null>(null); // Alt + ドラッグでなぞっている線 (画面の座標)
   const [portRequest, setPortRequest] = useState<(Omit<AddPortRequest, 'name'> & { name?: string }) | null>(null);
   const [sourceMenu, setSourceMenu] = useState<{ x: number; y: number; pass: string; constant?: ConstRow; sampler?: SamplerRow } | null>(null);
@@ -936,6 +961,11 @@ function NodeEditor() {
             onPaneContextMenu(e);
           }}
           deleteKeyCode={['Delete', 'Backspace']}
+          selectionKeyCode={null}
+          multiSelectionKeyCode={null}
+          selectionOnDrag={lasso}
+          panOnDrag={!lasso}
+          autoPanOnSelection={false}
           colorMode="dark"
           minZoom={0.08}
           maxZoom={2}
