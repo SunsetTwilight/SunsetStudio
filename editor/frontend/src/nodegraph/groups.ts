@@ -6,6 +6,7 @@
 //    外から  group:<名前> のノード 1 つ。左右に、中でつながっていない〇と、外とつながっている〇を出す
 //    中から  中のノードと、入口 / 出口 (gate:in / gate:out) を出す。出入り口はいつも両方出し、外とつながる相手と、
 //            まだつながっていない中の〇 (open。点線で結ぶだけで、つながりではない) を並べる
+//    メッシュ  中にはメッシュのノードを出さず、入口の〇から入る。〇はいくつでも作れる (meshPorts.ts)
 //  グループと出入り口の〇の名前は "<本当のノード>|<本当の〇>"。線をつなぐときは realEnd で本当の〇に戻すので、
 //  つなぐ / 切る処理はグループを知らなくてよい (線の id もそのまま)
 // ============================================================
@@ -13,6 +14,7 @@ import type { JsonObject } from '../bridge/protocol';
 import { asArray, asObject, passesOf } from '../state/graph';
 import { isSelectableLayer } from '../state/layers';
 import { MESH_HANDLE } from './meshes';
+import { NEW_PORT, newPortId, portEdgeId, portNode, readMeshPorts, withMeshPorts, type MeshPort, type MeshPorts } from './meshPorts';
 import { savedPositions, withPositions, type ModelEdge, type ModelNode, type XY } from './model';
 
 export type Groups = Record<string, string[]>;
@@ -23,6 +25,8 @@ export interface GroupPort {
   owner: string; // 〇を持つノードの名前
   kind: PortKind;
   open?: boolean; // 中から見た出入り口で、外とまだつながっていない〇
+  count?: number; // 入口のメッシュの〇: 入ってくるメッシュの数
+  add?: boolean; // 入口の「＋ メッシュ」
 }
 export interface GroupNodeData extends Record<string, unknown> {
   kind: 'group';
@@ -47,6 +51,8 @@ interface EdgeEnds {
   source: string;
   sourceHandle: string;
   target: string;
+  port?: string; // 通る入口の〇
+  items?: unknown[]; // 1 本にまとめたメッシュの線
 }
 
 export const GROUP_WIDTH = 260;
@@ -88,7 +94,8 @@ export function withGroups(g: JsonObject, groups: Groups): JsonObject {
   const { groups: _old, ...editor } = asObject(g.editor);
   void _old;
   const kept = Object.fromEntries(Object.entries(groups).filter(([, m]) => m.length > 0));
-  return { ...g, editor: Object.keys(kept).length > 0 ? { ...editor, groups: kept } : editor };
+  const next = { ...g, editor: Object.keys(kept).length > 0 ? { ...editor, groups: kept } : editor };
+  return editor.meshPorts ? withMeshPorts(next, readMeshPorts(next, kept)) : next;
 }
 
 // グループの中だけの位置 (メッシュと出入り口) も含めて、なくなったグループのものを消す
@@ -119,6 +126,8 @@ export function groupNodes(g: JsonObject, ids: string[]): { graph: JsonObject; n
   const members = [...picked.flatMap((n) => groups[n]), ...nodes];
   const next: Groups = { ...groups };
   for (const n of picked.slice(1)) delete next[n];
+  const ports = readMeshPorts(g, groups);
+  if (picked.length > 1) g = withMeshPorts(g, { ...ports, [name]: picked.flatMap((n) => ports[n] ?? []) });
   next[name] = members;
   const saved = savedPositions(g);
   const at = members.map((id) => saved[id]).filter(Boolean);
@@ -158,14 +167,23 @@ export function renameGroup(g: JsonObject, from: string, to0: string): JsonObjec
     return [ids.find(([a]) => a === head)?.[1] ?? head, ...rest].join('|');
   };
   const positions = Object.fromEntries(Object.entries(savedPositions(g)).map(([id, p]) => [move(id), p]));
-  return withGroups(withPositions(g, positions), Object.fromEntries(Object.entries(groups).map(([n, m]) => [n === from ? to : n, m])));
+  const swap = <T,>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).map(([n, v]) => [n === from ? to : n, v]));
+  return withGroups(withMeshPorts(withPositions(g, positions), swap(readMeshPorts(g, groups))), swap(groups));
 }
 
 // ノードの名前が変わったとき (インスペクターの名前の変更)
 export function renameMember(g: JsonObject, from: string, to: string): JsonObject {
   const groups = asObject(asObject(g.editor).groups);
   if (!Object.values(groups).some((m) => asArray(m).includes(from))) return g;
-  return withGroups(g, Object.fromEntries(Object.entries(groups).map(([n, m]) => [n, asArray(m).map((id) => (id === from ? to : String(id)))])));
+  const swap = (m: JsonObject[string]) => asArray(m).map((id) => (id === from ? to : String(id)));
+  const editor = asObject(g.editor);
+  const ports = Object.fromEntries(Object.entries(asObject(editor.meshPorts)).map(([n, l]) => [n, asArray(l).map(asObject).map((p) => ({ ...p, to: swap(p.to) }))]));
+  return withGroups(editor.meshPorts ? { ...g, editor: { ...editor, meshPorts: ports } } : g, Object.fromEntries(Object.entries(groups).map(([n, m]) => [n, swap(m)])));
+}
+
+// グループを複製したとき: 〇も新しい id で複製する (from のグループの〇を、toId で読み替えて to のグループへ)
+export function clonePorts(list: MeshPort[], toId: (id: string) => string): MeshPort[] {
+  return list.map((p) => ({ id: newPortId(), name: p.name, to: p.to.map(toId) }));
 }
 
 // ---- 見え方 ----
@@ -207,7 +225,7 @@ export interface GroupView<M extends EdgeEnds> {
 }
 
 // current = 中に入っているグループ (空なら全体)
-export function groupView<M extends EdgeEnds>(model: { nodes: ModelNode[]; edges: ModelEdge[] }, meshEdges: M[], groups: Groups, current: string): GroupView<M> {
+export function groupView<M extends EdgeEnds>(model: { nodes: ModelNode[]; edges: ModelEdge[] }, meshEdges: M[], groups: Groups, current: string, meshPorts: MeshPorts = {}): GroupView<M> {
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
   const port = (node: string, handle: string, write: boolean): GroupPort => ({
     handle: `${node}|${handle}`,
@@ -224,7 +242,6 @@ export function groupView<M extends EdgeEnds>(model: { nodes: ModelNode[]; edges
     if (d.kind !== 'pass') return { inputs: [], outputs: [] };
     return {
       inputs: [
-        ...(d.layer && isSelectableLayer(d.layer) ? [port(n.id, MESH_HANDLE, false)] : []),
         ...d.inputs.map((r, i) => port(n.id, `in:${i}`, r.as === 'DSVRead')),
         ...d.outputs.flatMap((r, i) => (r.through ? [port(n.id, `thru:${i}`, true)] : [])),
       ],
@@ -232,11 +249,35 @@ export function groupView<M extends EdgeEnds>(model: { nodes: ModelNode[]; edges
     };
   };
 
+  // グループに入るメッシュの〇: 作った〇と、どの〇からもつながっていない (か、別にメッシュがつながっている) 描画ノードの既定の〇
+  const drawNodes = (name: string) => model.nodes.filter((n) => groups[name].includes(n.id) && n.data.kind === 'pass' && !!n.data.layer && isSelectableLayer(n.data.layer));
+  const meshRows = (name: string): { row: GroupPort; id: string; to: string[] }[] => {
+    const made = meshPorts[name] ?? [];
+    const count = (own: M[]) => own.reduce((a, e) => a + (e.items?.length ?? 1), 0);
+    const rows = made.map((p) => {
+      const own = meshEdges.filter((e) => e.port === p.id);
+      return { row: { handle: `${portNode(p.id)}|${MESH_HANDLE}`, label: p.name, owner: p.to.map(nameOf).join(', ') || '未接続', kind: 'mesh' as const, count: count(own.filter((e) => e.target === p.to[0])) }, id: p.id, to: p.to };
+    });
+    for (const n of drawNodes(name)) {
+      const own = meshEdges.filter((e) => !e.port && e.target === n.id);
+      if (own.length === 0 && made.some((p) => p.to.includes(n.id))) continue;
+      rows.push({ row: { ...port(n.id, MESH_HANDLE, false), kind: 'mesh', count: count(own) }, id: '', to: [n.id] });
+    }
+    return rows;
+  };
+
   if (current && groups[current]) {
     const inside = new Set(groups[current]);
     const [gin, gout] = [gateId('in', current), gateId('out', current)];
     const ports: Record<'in' | 'out', GroupPort[]> = { in: [], out: [] };
     const edges: ModelEdge[] = [];
+    // メッシュは入口の〇から入る。既定の〇は、メッシュが来るまでは点線
+    for (const { row, id, to } of meshRows(current)) {
+      const idle = !row.count;
+      ports.in.push(idle ? { ...row, open: true } : row);
+      for (const t of to) edges.push({ id: idle && !id ? `open:in:${row.handle}` : portEdgeId(id, t), source: gin, sourceHandle: row.handle, target: t, targetHandle: MESH_HANDLE, label: '', write: false, kind: idle && !id ? 'open' : 'mesh' });
+    }
+    if (drawNodes(current).length > 0) ports.in.push({ handle: `${NEW_PORT}|${MESH_HANDLE}`, label: '＋ メッシュ', owner: '', kind: 'mesh', add: true });
     for (const e of model.edges) {
       const [s, t] = [inside.has(e.source), inside.has(e.target)];
       if (s && t) edges.push(e);
@@ -251,7 +292,7 @@ export function groupView<M extends EdgeEnds>(model: { nodes: ModelNode[]; edges
       }
     }
     // まだつながっていない〇も出入り口に並べ、点線で結ぶ
-    const used = new Set([...model.edges.flatMap((e) => [`${e.source}|${e.sourceHandle}`, `${e.target}|${e.targetHandle}`]), ...meshEdges.map((e) => `${e.target}|${MESH_HANDLE}`)]);
+    const used = new Set(model.edges.flatMap((e) => [`${e.source}|${e.sourceHandle}`, `${e.target}|${e.targetHandle}`]));
     const hint = (side: 'in' | 'out', node: string, p: GroupPort) => {
       if (used.has(p.handle)) return;
       add(ports[side], { ...p, open: true });
@@ -265,16 +306,13 @@ export function groupView<M extends EdgeEnds>(model: { nodes: ModelNode[]; edges
       p.inputs.forEach((x) => hint('in', n.id, x));
       p.outputs.forEach((x) => hint('out', n.id, x));
     }
-    const lines = meshEdges.filter((e) => inside.has(e.target));
-    const linked = new Set(meshEdges.map((e) => e.source));
-    const shown = new Set(lines.map((e) => e.source));
     const gate = (side: 'in' | 'out'): GroupViewNode => ({ id: gateId(side, current), data: { kind: 'gate', side, ports: ports[side] }, width: GATE_WIDTH, height: 34 + Math.max(1, ports[side].length) * 22 });
     return {
       nodes: [gate('in'), ...model.nodes.filter((n) => inside.has(n.id)), gate('out')],
       edges,
-      meshEdges: lines,
+      meshEdges: [],
       meshHandle: () => MESH_HANDLE,
-      showMesh: (id) => shown.has(id) || !linked.has(id), // どこにも描かれないものは、中からもつなげるように出す
+      showMesh: () => false, // 入口の〇で表す
     };
   }
 
@@ -284,7 +322,7 @@ export function groupView<M extends EdgeEnds>(model: { nodes: ModelNode[]; edges
   for (const [name, members] of Object.entries(groups)) {
     const own = model.nodes.filter((n) => owner.get(n.id) === name);
     if (own.length === 0) continue;
-    const inputs: GroupPort[] = [];
+    const inputs: GroupPort[] = meshRows(name).map((r) => r.row);
     const outputs: GroupPort[] = [];
     const into = model.edges.filter((e) => owner.get(e.target) === name);
     const from = model.edges.filter((e) => owner.get(e.source) === name);
@@ -313,12 +351,24 @@ export function groupView<M extends EdgeEnds>(model: { nodes: ModelNode[]; edges
       ...(t !== undefined ? { target: groupId(t), targetHandle: `${e.target}|${e.targetHandle}` } : {}),
     });
   }
-  const real = new Map(meshEdges.map((e) => [e.id, e.target]));
+  // 同じ〇を通る線は、中でつながるノードの数によらず 1 本にまとめる
+  const lines = new Map<string, { edge: M; handle: string }>();
+  for (const e of meshEdges) {
+    const name = owner.get(e.target);
+    if (name === undefined) lines.set(e.id, { edge: e, handle: MESH_HANDLE });
+    else if (!e.port) lines.set(e.id, { edge: { ...e, target: groupId(name) }, handle: `${e.target}|${MESH_HANDLE}` });
+    else {
+      const id = `mp:${JSON.stringify([e.source, e.sourceHandle, e.port])}`;
+      const same = lines.get(id);
+      if (same) same.edge = { ...same.edge, items: [...(same.edge.items ?? []), ...(e.items ?? [])] };
+      else lines.set(id, { edge: { ...e, id, target: groupId(name) }, handle: `${portNode(e.port)}|${MESH_HANDLE}` });
+    }
+  }
   return {
     nodes,
     edges,
-    meshEdges: meshEdges.map((e) => (owner.has(e.target) ? { ...e, target: groupId(owner.get(e.target)!) } : e)),
-    meshHandle: (e) => (e.target.startsWith('group:') ? `${real.get(e.id)}|${MESH_HANDLE}` : MESH_HANDLE),
+    meshEdges: [...lines.values()].map((l) => l.edge),
+    meshHandle: (e) => lines.get(e.id)?.handle ?? MESH_HANDLE,
     showMesh: () => true,
   };
 }

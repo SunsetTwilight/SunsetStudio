@@ -11,6 +11,7 @@
 // ============================================================
 import type { SceneJson, SceneObjectJson } from '../bridge/protocol';
 import { DEFAULT_DRAW_LAYER, isSelectableLayer, objectDrawLayers, slotDrawLayers, withObjectLayers, withSlotLayers } from '../state/layers';
+import { hintKey, portHint, withPortHint } from './meshPorts';
 import type { ModelNode, PassNodeData, XY } from './model';
 
 export interface MeshSlot {
@@ -39,6 +40,7 @@ export interface MeshEdge {
   objectId: string;
   layer: string;
   idle: boolean; // 今は描かない線 (パスが無効、またはすべてのスロットが別の指定)
+  port?: string; // 通る、グループの入口の〇 (meshPorts.ts)
 }
 export interface MeshModel {
   nodes: MeshModelNode[];
@@ -54,6 +56,7 @@ export interface MeshViewEdge {
   target: string;
   layer: string;
   idle: boolean;
+  port?: string;
   items: MeshEdge[];
 }
 export interface BundleMember {
@@ -165,14 +168,14 @@ export function buildMeshes(scene: SceneJson, graphNodes: ModelNode[], slotsOf: 
 }
 
 // 同じノードで描くメッシュを束ねる
-export function bundleMeshes(m: MeshModel, min = BUNDLE_MIN): MeshView {
+export function bundleMeshes(m: MeshModel, min = BUNDLE_MIN, portName: (id: string) => string = (id) => id): MeshView {
   const edgesOf = new Map<string, MeshEdge[]>();
   for (const e of m.edges) edgesOf.set(e.objectId, [...(edgesOf.get(e.objectId) ?? []), e]);
   const groups = new Map<string, MeshModelNode[]>();
   for (const n of m.nodes) {
     if (n.data.slots.some((s) => s.override)) continue;
     // React Flow は id をセレクターの引用符の中に入れるので、引用符が残らない形にする
-    const key = [...new Set((edgesOf.get(n.data.id) ?? []).map((e) => encodeURIComponent(e.layer)))].sort().join('+');
+    const key = [...new Set((edgesOf.get(n.data.id) ?? []).map((e) => encodeURIComponent(e.layer) + (e.port ? `@${e.port}` : '')))].sort().join('+');
     const g = groups.get(key);
     if (g) g.push(n);
     else groups.set(key, [n]);
@@ -187,7 +190,7 @@ export function bundleMeshes(m: MeshModel, min = BUNDLE_MIN): MeshView {
       for (const e of edgesOf.get(n.data.id) ?? []) {
         const line = lines.get(e.target);
         if (line) line.items.push(e);
-        else lines.set(e.target, { id: `mb:${JSON.stringify([key, e.target])}`, source: id, sourceHandle: 'out', target: e.target, layer: e.layer, idle: e.idle, items: [e] });
+        else lines.set(e.target, { id: `mb:${JSON.stringify([key, e.target])}`, source: id, sourceHandle: 'out', target: e.target, layer: e.layer, idle: e.idle, port: e.port, items: [e] });
       }
     }
     out.edges.push(...lines.values());
@@ -195,7 +198,7 @@ export function bundleMeshes(m: MeshModel, min = BUNDLE_MIN): MeshView {
       id,
       data: {
         kind: 'bundle',
-        title: [...lines.values()].map((e) => e.target.slice(5)).join(' + ') || '未接続',
+        title: [...new Set([...lines.values()].map((e) => (e.port ? portName(e.port) : e.target.slice(5))))].join(' + ') || '未接続',
         members: members.map((n) => ({ id: n.data.id, name: n.data.name, hidden: n.data.hidden })),
         undrawn: members.some((n) => n.data.undrawn),
       },
@@ -205,7 +208,7 @@ export function bundleMeshes(m: MeshModel, min = BUNDLE_MIN): MeshView {
   }
   out.nodes.push(...m.nodes.filter((n) => !out.bundleOf.has(n.data.id)));
   for (const e of m.edges)
-    if (!out.bundleOf.has(e.objectId)) out.edges.push({ id: e.id, source: e.source, sourceHandle: e.sourceHandle, target: e.target, layer: e.layer, idle: e.idle, items: [e] });
+    if (!out.bundleOf.has(e.objectId)) out.edges.push({ id: e.id, source: e.source, sourceHandle: e.sourceHandle, target: e.target, layer: e.layer, idle: e.idle, port: e.port, items: [e] });
   return out;
 }
 
@@ -245,21 +248,30 @@ export function meshPositions(nodes: { id: string; height: number }[], saved: Re
 
 export type MeshEditResult = { scene: SceneJson; label: string } | { error: string };
 
-// メッシュの〇から、描画レイヤー layer のパスへつなぐ。今の線は外す (add なら残して足す)
-export function connectMesh(scene: SceneJson, objectId: string, handle: string, layer: string, known: string[], add = false): MeshEditResult {
+// メッシュの〇から、描画レイヤー layer のパスへつなぐ。今の線は外す (add なら残して足す)。
+// port = グループの入口の〇を通すとき。〇の先のパスが 2 つ以上なら、layer はそのすべて
+export function connectMesh(scene: SceneJson, objectId: string, handle: string, layer: string | string[], known: string[], add = false, port?: { id: string; name: string }): MeshEditResult {
+  const want = [...new Set(Array.isArray(layer) ? layer : [layer])];
   const obj = scene.objects.find((o) => o.id === objectId);
   if (!obj) return { error: `物体 ${objectId} がありません` };
-  if (!isSelectableLayer(layer)) return { error: layer === 'Shadow' ? '影は、物体のインスペクターの「影を落とす」で決まります' : `${layer} にはつなげません` };
+  const bad = want.find((l) => !isSelectableLayer(l));
+  if (bad !== undefined) return { error: bad === 'Shadow' ? '影は、物体のインスペクターの「影を落とす」で決まります' : `${bad} にはつなげません` };
+  const to = port?.name ?? want.join(', ');
   const slot = slotOfHandle(obj, allSlots(obj, known), handle);
   const layers = layersAt(obj, slot);
   // スロットの〇は、物体と同じレイヤーでも上書きがなければつなげる (そのスロットだけの指定になる)
-  if (layers.includes(layer) && (add || layers.length === 1) && (slot === null || obj.slotLayers?.[slot])) return { error: `${obj.name} はすでに ${layer} につながっています` };
-  const next = !add ? [layer] : layers.includes(layer) ? layers : [...layers, layer];
-  return { scene: setLayers(scene, obj, slot, next), label: `${obj.name}${slot ? ` (${slot})` : ''} を ${layer} で描く` };
+  const key = hintKey(objectId, handle);
+  const hint = portHint(scene, key);
+  const nextHint = port ? (add ? [...new Set([...hint, port.id])] : [port.id]) : add ? hint : [];
+  const samePort = port ? hint.includes(port.id) && nextHint.length === hint.length : true;
+  if (want.every((l) => layers.includes(l)) && (add || layers.length === want.length) && (slot === null || obj.slotLayers?.[slot]) && samePort) return { error: `${obj.name} はすでに ${to} につながっています` };
+  const next = !add ? want : [...layers, ...want.filter((l) => !layers.includes(l))];
+  return { scene: withPortHint(setLayers(scene, obj, slot, next), key, nextHint), label: `${obj.name}${slot ? ` (${slot})` : ''} を ${to} ${port ? 'へつなぐ' : 'で描く'}` };
 }
 
 // 複数のメッシュをまとめてつなぐ。すでにつながっているものは飛ばす (1 つも変わらなければエラー)
-export function connectMeshes(scene: SceneJson, ids: string[], handle: string, layer: string, knownOf: (o: SceneObjectJson) => string[], add = false): MeshEditResult {
+export function connectMeshes(scene: SceneJson, ids: string[], handle: string, layer: string | string[], knownOf: (o: SceneObjectJson) => string[], add = false, port?: { id: string; name: string }): MeshEditResult {
+  const to = port?.name ?? [layer].flat().join(', ');
   let next = scene;
   let last: { label: string } | null = null;
   let error = '';
@@ -267,7 +279,7 @@ export function connectMeshes(scene: SceneJson, ids: string[], handle: string, l
   for (const id of ids) {
     const obj = next.objects.find((o) => o.id === id);
     if (!obj) continue;
-    const r = connectMesh(next, id, handle, layer, knownOf(obj), add);
+    const r = connectMesh(next, id, handle, layer, knownOf(obj), add, port);
     if ('error' in r) {
       error ||= r.error;
       continue;
@@ -276,8 +288,8 @@ export function connectMeshes(scene: SceneJson, ids: string[], handle: string, l
     last = r;
     ++count;
   }
-  if (!last) return { error: ids.length > 1 && isSelectableLayer(layer) ? `${ids.length} 個のメッシュは、すでに ${layer} につながっています` : error || 'メッシュがありません' };
-  return { scene: next, label: count > 1 ? `${count} 個のメッシュを ${layer} で描く` : last.label };
+  if (!last) return { error: ids.length > 1 && [layer].flat().every(isSelectableLayer) ? `${ids.length} 個のメッシュは、すでに ${to} につながっています` : error || 'メッシュがありません' };
+  return { scene: next, label: count > 1 ? `${count} 個のメッシュを ${to} ${port ? 'へつなぐ' : 'で描く'}` : last.label };
 }
 
 // 線を消す: その描画レイヤーを外す
@@ -288,6 +300,8 @@ export function disconnectMeshes(scene: SceneJson, edges: MeshEdge[], knownOf: (
     if (!obj) continue;
     const slot = slotOfHandle(obj, allSlots(obj, knownOf(obj)), e.sourceHandle);
     next = setLayers(next, obj, slot, layersAt(obj, slot).filter((l) => l !== e.layer));
+    const key = hintKey(e.objectId, e.sourceHandle);
+    if (e.port) next = withPortHint(next, key, portHint(next, key).filter((p) => p !== e.port));
   }
   return next;
 }

@@ -41,7 +41,7 @@ describe('ノードのグループ', () => {
     expect(v.nodes.map((n) => n.id).sort()).toEqual(['pass:Back', 'pass:Composite', 'res:$backbuffer', id].sort());
     const d = v.nodes.find((n) => n.id === id)!.data;
     if (d.kind !== 'group') throw new Error();
-    expect(d.inputs.map((p) => p.handle)).toEqual(['pass:Skin|mesh', 'pass:Skin|thru:0', 'pass:Skin|thru:1', 'pass:Hair|mesh', 'pass:Eye|mesh']);
+    expect(d.inputs.map((p) => p.handle)).toEqual(['pass:Skin|mesh', 'pass:Hair|mesh', 'pass:Eye|mesh', 'pass:Skin|thru:0', 'pass:Skin|thru:1']);
     expect(d.outputs.map((p) => p.handle)).toEqual(['pass:Eye|out:0', 'pass:Eye|out:1']);
     const ends = v.edges.map((e) => `${e.id} ${e.source === id ? 'G' : e.source} ${e.target === id ? 'G' : e.target}`);
     expect(ends).toEqual(['t:Skin:0 pass:Back G', 't:Skin:1 pass:Back G', 'r:Composite:0 G pass:Composite', 'w:Composite:0 pass:Composite res:$backbuffer']);
@@ -52,8 +52,8 @@ describe('ノードのグループ', () => {
     const { graph, name } = make();
     const v = groupView(buildModel(graph), mesh, readGroups(graph), name);
     expect(v.nodes.map((n) => n.id)).toEqual([gateId('in', name), 'pass:Skin', 'pass:Hair', 'pass:Eye', gateId('out', name)]);
-    expect(v.edges.filter((e) => e.kind !== 'open')).toHaveLength(7);
-    expect([v.showMesh('mesh:a'), v.showMesh('mesh:b'), v.showMesh('mesh:unlinked')]).toEqual([true, false, true]);
+    expect(v.edges.filter((e) => e.kind !== 'open')).toHaveLength(8); // 流れの 7 本と、入口からのメッシュ 1 本
+    expect([v.showMesh('mesh:a'), v.showMesh('mesh:unlinked')]).toEqual([false, false]); // メッシュは入口の〇で表す
     const p = groupPositions(v.nodes, savedPositions(graph), savedPositions(graph), new Map([['pass:Eye', { width: 300, height: 0 }]]));
     expect([p[gateId('in', name)][0] < 300, p[gateId('out', name)][0] > 1400]).toEqual([true, true]);
   });
@@ -67,9 +67,9 @@ describe('ノードのグループ', () => {
       return d.ports.map((p) => `${p.open ? '-' : '+'}${p.handle}`);
     };
     const solo: JsonObject = { ...base, passes: [draw('Skin'), draw('Hair')] }; // 外とのつながりがない
-    expect(rows(solo, ['pass:Skin', 'pass:Hair'], 0, [])).toEqual(['-pass:Skin|mesh', '-pass:Skin|thru:0', '-pass:Skin|thru:1', '-pass:Hair|mesh']);
+    expect(rows(solo, ['pass:Skin', 'pass:Hair'], 0, [])).toEqual(['-pass:Skin|mesh', '-pass:Hair|mesh', '+port:new|mesh', '-pass:Skin|thru:0', '-pass:Skin|thru:1']);
     expect(rows(solo, ['pass:Skin', 'pass:Hair'], -1, [])).toEqual(['-pass:Hair|out:0', '-pass:Hair|out:1']);
-    expect(rows(placed, ['pass:Skin', 'pass:Hair', 'pass:Eye'], 0)).toEqual(['+pass:Back|out:0', '+pass:Back|out:1', '-pass:Hair|mesh', '-pass:Eye|mesh']);
+    expect(rows(placed, ['pass:Skin', 'pass:Hair', 'pass:Eye'], 0)).toEqual(['+pass:Skin|mesh', '-pass:Hair|mesh', '-pass:Eye|mesh', '+port:new|mesh', '+pass:Back|out:0', '+pass:Back|out:1']);
     const images: JsonObject = { ...base, resources: { a: {}, b: {} }, passes: [] };
     expect([rows(images, ['res:a', 'res:b'], 0), rows(images, ['res:a', 'res:b'], -1)]).toEqual([[], []]);
   });

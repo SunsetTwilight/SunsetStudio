@@ -15,7 +15,8 @@ import { asArray, asObject, passesOf } from '../state/graph';
 import { connected, disconnected, parseNodeId, passId, resId, savedPositions, withPositions, type XY } from './model';
 import { constId, parseSourceId, samplerId } from './sources';
 import { deriveFlow, parsePort } from './flow';
-import { groupId, parseGroupId, readGroups, uniqueGroupName, withGroups, type Groups } from './groups';
+import { clonePorts, groupId, parseGroupId, readGroups, uniqueGroupName, withGroups, type Groups } from './groups';
+import { readMeshPorts, withMeshPorts, type MeshPorts } from './meshPorts';
 
 export interface NodeClip {
   passes: JsonObject[]; // グラフの順
@@ -26,6 +27,7 @@ export interface NodeClip {
   samplerLinks: JsonObject;
   positions: Record<string, XY>;
   groups: Groups;
+  meshPorts: MeshPorts;
   count: number; // 見えているノードの数 (グループは 1 つと数える)
 }
 
@@ -85,7 +87,7 @@ export function copyNodes(g: JsonObject, picked: string[], shown: Record<string,
   const positions = Object.fromEntries([...copied, ...Object.keys(groups).map(groupId)].map((id) => [id, shown[id] ?? saved[id] ?? [0, 0]] as [string, XY]));
   const kept = Object.fromEntries(Object.entries(groups).map(([n, m]) => [n, m.filter((id) => copied.includes(id))]));
   const hidden = new Set(Object.values(kept).flat());
-  return { ...clip, positions, groups: kept, count: copied.filter((id) => !hidden.has(id)).length + Object.keys(kept).length };
+  return { ...clip, positions, groups: kept, meshPorts: readMeshPorts(g, kept), count: copied.filter((id) => !hidden.has(id)).length + Object.keys(kept).length };
 }
 
 // Blur → Blur2、Blur2 → Blur3
@@ -228,7 +230,8 @@ export function pasteNodes(g: JsonObject, clip: NodeClip, at: XY | { offset: num
     },
     { ...savedPositions(g), ...placed },
   );
-  const graph = groupMap.size > 0 ? withGroups(pasted, { ...groupsNow, ...Object.fromEntries([...groupMap].map(([from, to]) => [to, clip.groups[from].map(newId)])) }) : pasted;
+  const ports = Object.fromEntries([...groupMap].map(([from, to]) => [to, clonePorts(clip.meshPorts[from] ?? [], newId)]));
+  const graph = groupMap.size > 0 ? withGroups(withMeshPorts(pasted, { ...readMeshPorts(g, groupsNow), ...ports }), { ...groupsNow, ...Object.fromEntries([...groupMap].map(([from, to]) => [to, clip.groups[from].map(newId)])) }) : pasted;
   const ids = spots.filter(([id]) => !hidden.has(id)).map(([id]) => newId(id));
   return { graph, ids, label: ids.length === 1 ? (parseGroupId(ids[0]) ?? ids[0].replace(/^\w+:/, '')) : `${ids.length} 個のノード` };
 }

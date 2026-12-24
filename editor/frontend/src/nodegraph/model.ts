@@ -202,7 +202,7 @@ export interface ModelEdge {
   targetHandle: string;
   label: string;
   write: boolean;
-  kind?: 'const' | 'sampler' | 'open'; // open = グループの出入り口と未接続の〇を結ぶ点線 (つながりではない。groups.ts)
+  kind?: 'const' | 'sampler' | 'mesh' | 'open'; // open = グループの出入り口と未接続の〇を結ぶ点線 (つながりではない。groups.ts)
   res?: string; // 線を流れるリソース
 }
 

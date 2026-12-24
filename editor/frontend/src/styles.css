@@ -917,6 +917,9 @@ input.viewer-range {
 .rf-gate { width: 170px; background: #23262d; border-style: dashed; padding-bottom: 5px; }
 .rf-gate .rf-row > span { width: 100%; }
 .rf-open { opacity: 0.55; }
+.rf-mesh-add { border: 0; padding: 0; background: none; color: #5fb58a; font: inherit; cursor: pointer; }
+.rf-mesh-add:hover { text-decoration: underline; }
+.rf-count { flex: none; padding: 0 5px; border-radius: 7px; background: #24513d; color: #a9e0c4; font-size: 10px; }
 .rf-handle.open { background: #1c1f24; border-style: dashed; }
 .react-flow__edge.rf-edge.open { pointer-events: none; }
 .rf-edge.open .react-flow__edge-path { stroke: #7d8590; stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.8; }

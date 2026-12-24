@@ -76,6 +76,7 @@ import {
   type XY,
 } from './model';
 import { copyNodes, pasteNodes, type NodeClip } from './copy';
+import { NEW_PORT, assignPorts, linkPort, newPortId, parsePortEdge, parsePortNode, readMeshPorts, uniquePortName, unlinkPort, withMeshPorts, type MeshPort } from './meshPorts';
 import { addToGroup, groupId, groupNodes, groupPositions, groupView, isGateId, parseGroupId, pruneGroups, readGroups, realEnd, renameGroup, takeOut, ungroup, type Groups } from './groups';
 import { edgesCrossing, type Point } from './cut';
 import { connectNewInput, parsePort, setDepthMode, type TypeOf } from './flow';
@@ -214,9 +215,17 @@ function NodeEditor() {
 
   const model = useMemo(() => (graph ? buildModel(graph.graph, portTypes, showSources) : null), [graph, portTypes, showSources]);
   const slotsOf = useCallback((o: SceneObjectJson) => objectSlots(o, library), [library]);
-  const meshes = useMemo(() => (scene && model ? buildMeshes(scene, model.nodes, slotsOf) : null), [scene, model, slotsOf]);
+  const groups = useMemo<Groups>(() => (graph ? readGroups(graph.graph) : {}), [graph]);
+  // グループの入口の、メッシュの〇
+  const meshPorts = useMemo(() => (graph ? readMeshPorts(graph.graph, groups) : {}), [graph, groups]);
+  const portOf = useCallback((id: string): MeshPort | undefined => Object.values(meshPorts).flat().find((p) => p.id === id), [meshPorts]);
+  const meshes = useMemo(() => {
+    if (!scene || !model) return null;
+    const m = buildMeshes(scene, model.nodes, slotsOf);
+    return { ...m, edges: assignPorts(m.edges, meshPorts, scene) };
+  }, [scene, model, slotsOf, meshPorts]);
   // 同じノードで描くメッシュは束ねて出す
-  const meshView = useMemo(() => (meshes ? bundleMeshes(meshes) : null), [meshes]);
+  const meshView = useMemo(() => (meshes ? bundleMeshes(meshes, undefined, (id) => portOf(id)?.name ?? id) : null), [meshes, portOf]);
   const [openBundles, setOpenBundles] = useState<ReadonlySet<string>>(new Set());
   const [picks, setPicks] = useState<ReadonlySet<string>>(new Set()); // 束の一覧で選んだメッシュ
   const objectId = selection?.kind === 'object' ? selection.id : '';
@@ -232,9 +241,8 @@ function NodeEditor() {
   );
   // グループ: 全体では畳んだノード、中に入ったら (inside) 中のノードだけを出す
   const [insideName, setInside] = useState('');
-  const groups = useMemo<Groups>(() => (graph ? readGroups(graph.graph) : {}), [graph]);
   const inside = groups[insideName] ? insideName : ''; // 元に戻すなどでなくなったら、全体に戻る
-  const view = useMemo(() => (model ? groupView(model, meshView?.edges ?? [], groups, inside) : null), [model, meshView, groups, inside]);
+  const view = useMemo(() => (model ? groupView(model, meshView?.edges ?? [], groups, inside, meshPorts) : null), [model, meshView, groups, inside, meshPorts]);
   const shownMeshes = useMemo(() => (showMeshes ? meshNodes.filter((n) => view?.showMesh(n.id)) : []), [showMeshes, meshNodes, view]);
   // メッシュの位置は、グループの中では別に持つ (全体の画面とは置き場所が違うため)
   const posKey = (id: string) => (inside && isMeshSource(id) ? `${groupId(inside)}|${id}` : id);
@@ -370,7 +378,7 @@ function NodeEditor() {
         labelBgPadding: [4, 2] as [number, number],
         labelBgBorderRadius: 3,
         // 入力の〇には線が 1 本だけなので、そこから線の端をつまめる (何もない所で離すと切れる)
-        reconnectable: e.id.startsWith('w:') || e.kind === 'open' ? false : ('target' as const),
+        reconnectable: e.id.startsWith('w:') || e.kind === 'open' || e.kind === 'mesh' ? false : ('target' as const),
         ...(e.kind === 'open' ? { selectable: false, deletable: false, focusable: false } : {}),
       })),
     [view, selectedRes],
@@ -417,14 +425,16 @@ function NodeEditor() {
     return !err;
   }, []);
   // メッシュの〇から描画レイヤー layer のパスへつなぐ (元の線は外れる)。
-  // change: 'add' = 元の線を残して足す、線 = その線だけを付け替える
+  // change: 'add' = 元の線を残して足す、線 = その線だけを付け替える。port = グループの入口の〇を通す (layer は〇の先のすべて)
   const linkMesh = useCallback(
-    (from: { ids: string[]; handle: string }, layer: string, change?: 'add' | MeshEdge[]) => {
+    (from: { ids: string[]; handle: string }, layer: string | string[], change?: 'add' | MeshEdge[], port?: MeshPort) => {
       const cur = studioStore.get().scene?.scene; // 描画ノードを作ったあとにも呼ぶので、今のシーンを読む
       if (!cur) return;
-      const r = connectMeshes(cur, from.ids, from.handle, layer, slotsOf, !!change);
+      if (port && port.to.length === 0) return setStatus({ kind: 'error', text: `${port.name} は、グループの中でまだどこにもつながっていません。先に中に入り、入口の ${port.name} から描画ノードの「メッシュ」へ線を引いてください` });
+      const base = change && change !== 'add' ? disconnectMeshes(cur, change, slotsOf) : cur;
+      const r = connectMeshes(base, from.ids, from.handle, layer, slotsOf, !!change, port);
       if ('error' in r) return setStatus({ kind: 'error', text: r.error });
-      void editScene(change && change !== 'add' ? disconnectMeshes(r.scene, change, slotsOf) : r.scene, r.label);
+      void editScene(r.scene, r.label);
     },
     [slotsOf, editScene],
   );
@@ -435,14 +445,47 @@ function NodeEditor() {
     },
     [model],
   );
+  // メッシュを、描画ノードか、グループの入口の〇へつなぐ
+  const linkMeshTo = useCallback(
+    (from: { ids: string[]; handle: string }, node: string, change?: MeshEdge[]) => {
+      const id = parsePortNode(node);
+      if (id === null) return linkMesh(from, layerOfPass(node), change);
+      const port = portOf(id);
+      if (port) linkMesh(from, port.to.map(layerOfPass), change, port);
+    },
+    [linkMesh, layerOfPass, portOf],
+  );
+  // グループの中: 入口のメッシュの〇から、描画ノードへつなぐ。〇に入っているメッシュは、つないだ先でも描く
+  const linkInside = async (from: string, pass: string) => {
+    if (!graph || !inside) return;
+    const r = linkPort(meshPorts[inside] ?? [], from, pass);
+    if ('error' in r) return setStatus({ kind: 'error', text: r.error });
+    const id = parsePortNode(from);
+    const own = from === NEW_PORT ? [] : (meshes?.edges ?? []).filter((e) => (id !== null ? e.port === id : !e.port && e.target === from));
+    const name = r.ports.length > (meshPorts[inside]?.length ?? 0) ? r.ports[r.ports.length - 1].name : (r.ports.find((p) => p.id === id)?.name ?? 'メッシュ');
+    if (!(await apply(withMeshPorts(graph.graph, { ...meshPorts, [inside]: r.ports }), `入口の ${name} を ${pass.slice(5)} へつなぐ`))) return;
+    let cur = studioStore.get().scene?.scene;
+    if (!cur || own.length === 0) return;
+    const layer = layerOfPass(pass);
+    let changed = false;
+    for (const handle of new Set(own.map((e) => e.sourceHandle))) {
+      const c = connectMeshes(cur, [...new Set(own.filter((e) => e.sourceHandle === handle).map((e) => e.objectId))], handle, layer, slotsOf, true);
+      if ('error' in c) continue;
+      cur = c.scene;
+      changed = true;
+    }
+    if (changed) await editScene(cur, `入口の ${name} のメッシュを ${pass.slice(5)} でも描く`);
+  };
+  const setPorts = (list: MeshPort[], label: string) => graph && void apply(withMeshPorts(graph.graph, { ...meshPorts, [inside]: list }), label);
+
   // 線の端をドラッグして、別の〇へつなぎ替える
   const onConnectRef = useRef<(c: Connection) => void>(() => {});
   const onReconnect = useCallback(
     (old0: Edge, c0: Connection) => {
       const [old, c] = [{ ...old0, ...realLink(old0) }, realLink(c0)];
-      const e = meshView?.edges.find((x) => x.id === old.id);
+      const e = view?.meshEdges.find((x) => x.id === old.id);
       if (e) {
-        if (c.target !== old.target) linkMesh({ ids: e.items.map((x) => x.objectId), handle: e.sourceHandle }, layerOfPass(c.target), e.items);
+        if (c.target !== old.target) linkMeshTo({ ids: [...new Set(e.items.map((x) => x.objectId))], handle: e.sourceHandle }, c.target, e.items);
         return;
       }
       if (!graph || (c.target === old.target && c.targetHandle === old.targetHandle)) return;
@@ -452,7 +495,7 @@ function NodeEditor() {
       if ('error' in r) return setStatus({ kind: 'error', text: r.error });
       void apply(r.graph, `つなぎ替え: ${r.label}`);
     },
-    [graph, apply, meshView, linkMesh, layerOfPass, typeOf],
+    [graph, apply, view, linkMeshTo, typeOf],
   );
 
   const onNodesChange = useCallback((changes: NodeChange[]) => setNodes((ns) => applyNodeChanges(changes, ns)), []);
@@ -574,7 +617,9 @@ function NodeEditor() {
     const handle = c.targetHandle ?? '';
     if (src) return c.target.startsWith('pass:') && (handle === 'in:new' || (src.kind === 'sampler' ? handle.startsWith('samp:') : handle.startsWith('const:')));
     if (handle.startsWith('samp:') || handle.startsWith('const:')) return false;
-    if (isMeshSource(c.source) || c.targetHandle === MESH_HANDLE) return isMeshSource(c.source) && c.targetHandle === MESH_HANDLE;
+    // メッシュは「メッシュ」の〇へ。グループの中では、入口の〇 (port:<id> / pass:<名前> の mesh) から
+    if (isMeshSource(c.source) || c.targetHandle === MESH_HANDLE || c.sourceHandle === MESH_HANDLE)
+      return c.targetHandle === MESH_HANDLE && (isMeshSource(c.source) || (c.sourceHandle === MESH_HANDLE && isGateId(c0.source) && c.target.startsWith('pass:') && c.source !== c.target));
     const s = parseNodeId(c.source);
     const t = parseNodeId(c.target);
     if (!s || !t || c.source === c.target) return false;
@@ -583,6 +628,8 @@ function NodeEditor() {
   }, []);
 
   const cutEdgesRef = useRef<(ids: string[]) => void>(() => {});
+  const linkInsideRef = useRef(linkInside);
+  linkInsideRef.current = linkInside;
   const reconnecting = useRef(false); // 線のつなぎ替え中 (何もない所で離しても、描画ノードを作らない)
   // 「出力 +」を何もない所で離したら、そこに新しいテクスチャを作って出力にする
   const onConnectEnd = useCallback(
@@ -599,6 +646,13 @@ function NodeEditor() {
         return;
       }
       const n = parseNodeId(fromId);
+      // グループの中で、描画ノードの「メッシュ」の〇から引き抜いたら、入口からの線を切る (1 本のとき)
+      if (fromHandle === MESH_HANDLE && n?.kind === 'pass') {
+        const a = state.from ? flow.flowToScreenPosition(state.from) : null;
+        const own = isGateId(state.fromNode.id) ? [] : (view?.edges ?? []).filter((x) => x.kind === 'mesh' && x.target === fromId);
+        if (a && own.length === 1 && Math.hypot(point.clientX - a.x, point.clientY - a.y) > 15) cutEdgesRef.current([own[0].id]);
+        return;
+      }
       // 受け取る〇を真ん中からつまんで、何もない所で離したら、その線を切る (押しただけでは切らない)
       const taken = /^(in|thru):(\d+)$/.exec(fromHandle);
       if (n?.kind === 'pass' && taken) {
@@ -628,14 +682,15 @@ function NodeEditor() {
       if ('error' in r) return setStatus({ kind: 'error', text: r.error });
       void apply(r.graph, r.label).then((ok) => ok && studioStore.select({ kind: 'resource', name: r.resource }));
     },
-    [graph, model, portTypes, apply, flow, nodes, linkMesh, meshView, picked],
+    [graph, model, portTypes, apply, flow, nodes, linkMesh, meshView, picked, view],
   );
 
   const onConnect = useCallback(
     (c0: Connection) => {
       if (!graph) return;
       const c = realLink(c0);
-      if (isMeshSource(c.source)) return meshView ? linkMesh(meshSource(meshView, c.source, c.sourceHandle ?? 'out', picked), layerOfPass(c.target)) : undefined;
+      if (isMeshSource(c.source)) return meshView ? linkMeshTo(meshSource(meshView, c.source, c.sourceHandle ?? 'out', picked), c.target) : undefined;
+      if (c.sourceHandle === MESH_HANDLE) return void linkInsideRef.current(c.source, c.target);
       const toNew = c.targetHandle === 'in:new';
       const src = parseSourceId(c.source);
       if (src && toNew) {
@@ -680,7 +735,7 @@ function NodeEditor() {
       }
       void apply(r.graph, label);
     },
-    [graph, model, portTypes, nodes, apply, linkMesh, layerOfPass, typeOf, meshView, picked],
+    [graph, model, portTypes, nodes, apply, linkMeshTo, typeOf, meshView, picked],
   );
 
   onConnectRef.current = onConnect;
@@ -692,16 +747,21 @@ function NodeEditor() {
     (list: string[]) => {
       if (!graph || list.length === 0) return;
       const ids = new Set(list);
-      const lines = (meshView?.edges ?? []).filter((e) => ids.has(e.id));
-      const mesh = lines.flatMap((e) => e.items);
-      const own = ids.size - lines.length;
+      const lines = (view?.meshEdges ?? []).filter((e) => ids.has(e.id));
+      // グループの中の、入口の〇からの線: 〇のつながりを外し、入っているメッシュもそのノードでは描かない
+      const inner = list.map(parsePortEdge).filter((x) => x !== null);
+      const mesh = [...lines.flatMap((e) => e.items), ...(meshes?.edges ?? []).filter((e) => inner.some((x) => (e.port ?? '') === x.port && e.target === x.pass))];
+      const made = inner.filter((x) => x.port);
+      const own = ids.size - lines.length - inner.length + made.length;
       void (async () => {
-        if (own > 0 && !(await apply(removeEdges(graph.graph, [...ids], typeOf), `線を切る (${own})`))) return;
+        const next = made.reduce((p, x) => Object.fromEntries(Object.entries(p).map(([n, l]) => [n, unlinkPort(l, x.port, x.pass)])), meshPorts);
+        const cut = removeEdges(graph.graph, [...ids], typeOf);
+        if (own > 0 && !(await apply(made.length > 0 ? withMeshPorts(cut, next) : cut, `線を切る (${own})`))) return;
         const cur = studioStore.get().scene?.scene;
         if (cur && mesh.length > 0) await editScene(disconnectMeshes(cur, mesh, slotsOf), `メッシュの線を切る (${mesh.length})`);
       })();
     },
-    [graph, apply, meshView, editScene, slotsOf, typeOf],
+    [graph, apply, view, meshes, meshPorts, editScene, slotsOf, typeOf],
   );
   cutEdgesRef.current = cutEdges;
   const onDelete = useCallback(({ edges: de }: { nodes: Node[]; edges: Edge[] }) => cutEdges(de.map((e) => e.id)), [cutEdges]);
@@ -771,7 +831,8 @@ function NodeEditor() {
 
   // ---- グループ ----
   const home = useRef<{ x: number; y: number; zoom: number } | null>(null); // 中に入る前の画面の位置
-  const [naming, setNaming] = useState<{ x: number; y: number; name: string } | null>(null);
+  const [naming, setNaming] = useState<{ x: number; y: number; name: string; port?: string } | null>(null);
+  const [portMenu, setPortMenu] = useState<{ x: number; y: number; port: string } | null>(null);
   const clearSelection = () => {
     setSelectedEdges(new Set());
     setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)));
@@ -818,6 +879,34 @@ function NodeEditor() {
     const root = canvasRect();
     const el = wrapper.current?.querySelector(`.react-flow__node[data-id="${groupId(name)}"]`)?.getBoundingClientRect();
     setNaming({ x: (el?.left ?? root?.left ?? 0) - (root?.left ?? 0), y: (el?.top ?? root?.top ?? 0) - (root?.top ?? 0) + (el ? 24 : 40), name });
+  };
+  // 入口のメッシュの〇: 足す、名前を変える、消す
+  const at = (e: React.MouseEvent) => {
+    const root = canvasRect();
+    return { x: e.clientX - (root?.left ?? 0), y: e.clientY - (root?.top ?? 0) };
+  };
+  nodeActions.addMeshPort = () => {
+    const list = meshPorts[inside] ?? [];
+    const name = uniquePortName(list);
+    setPorts([...list, { id: newPortId(), name, to: [] }], `入口に ${name} の〇を足す`);
+  };
+  nodeActions.renameMeshPort = (e, id) => {
+    setPortMenu(null);
+    setNaming({ ...at(e), name: portOf(id)?.name ?? '', port: id });
+  };
+  nodeActions.meshPortMenu = (e, id) => {
+    setNodeMenu(null);
+    setPortMenu({ ...at(e), port: id });
+  };
+  const doRenamePort = (id: string, to: string) => {
+    setNaming(null);
+    const list = meshPorts[inside] ?? [];
+    const name = to.trim();
+    const from = portOf(id)?.name ?? '';
+    if (name === from) return;
+    if (!name) return setStatus({ kind: 'error', text: '名前が空です' });
+    if (list.some((p) => p.name === name)) return setStatus({ kind: 'error', text: `入口の〇 '${name}' はすでにあります` });
+    setPorts(list.map((p) => (p.id === id ? { ...p, name } : p)), `入口の〇の名前: ${from} → ${name}`);
   };
   const doRename = (from: string, to: string) => {
     setNaming(null);
@@ -1094,6 +1183,7 @@ function NodeEditor() {
         if (sourceMenu) setSourceMenu(null);
         if (edgeMenu) setEdgeMenu(null);
         if (naming) setNaming(null);
+        if (portMenu) setPortMenu(null);
       }}
     >
       <header className="panel-header">
@@ -1180,12 +1270,29 @@ function NodeEditor() {
               className="rf-group-name"
               onSubmit={(e) => {
                 e.preventDefault();
-                doRename(naming.name, String(new FormData(e.currentTarget).get('name') ?? ''));
+                const to = String(new FormData(e.currentTarget).get('name') ?? '');
+                if (naming.port) doRenamePort(naming.port, to);
+                else doRename(naming.name, to);
               }}
             >
-              <input name="name" defaultValue={naming.name} autoFocus autoComplete="off" onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => e.key === 'Escape' && setNaming(null)} aria-label="グループの名前" />
+              <input name="name" defaultValue={naming.name} autoFocus autoComplete="off" onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => e.key === 'Escape' && setNaming(null)} aria-label={naming.port ? '入口の〇の名前' : 'グループの名前'} />
               <button type="submit">決定</button>
             </form>
+          </FloatingMenu>
+        )}
+        {portMenu && (
+          <FloatingMenu className="rf-menu" x={portMenu.x} y={portMenu.y}>
+            <div className="rf-menu-title">入口の {portOf(portMenu.port)?.name}</div>
+            <button onClick={(e) => nodeActions.renameMeshPort(e, portMenu.port)}>名前を変える…</button>
+            <button
+              title="入っていたメッシュは、今と同じノードで描き続ける"
+              onClick={() => {
+                setPortMenu(null);
+                setPorts((meshPorts[inside] ?? []).filter((p) => p.id !== portMenu.port), `入口の ${portOf(portMenu.port)?.name} を消す`);
+              }}
+            >
+              〇を消す
+            </button>
           </FloatingMenu>
         )}
         {status.text && <div className={`inspector-status node-editor-status ${status.kind}`} title={status.text}>{status.text.split('\n').slice(0, 3).join(' / ')}</div>}
@@ -1221,6 +1328,7 @@ function NodeEditor() {
           }}
           zoomOnDoubleClick={false}
           onPaneClick={() => {
+            setPortMenu(null);
             setMenu(null);
             setNodeMenu(null);
             setSourceMenu(null);

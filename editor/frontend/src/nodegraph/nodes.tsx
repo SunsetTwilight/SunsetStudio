@@ -23,6 +23,7 @@ import { ADDRESSES, FILTERS, SOURCE_HELP, sourceLabel, type BuiltinNodeData, typ
 import { ImageSelect, Thumbnail } from './ImageField';
 import type { ResourceImage } from './images';
 import type { GateNodeData, GroupNodeData, GroupPort } from './groups';
+import { parsePortNode } from './meshPorts';
 import { VarField } from '../inspector/NodeResourceEditor';
 import type { JsonValue } from '../bridge/protocol';
 
@@ -33,6 +34,9 @@ export const nodeActions = {
   depthMode: (_pass: string, _mode: 'read' | 'write') => {},
   selectResource: (_resource: string) => {},
   toggleBundle: (_id: string) => {},
+  addMeshPort: () => {},
+  meshPortMenu: (_e: React.MouseEvent, _port: string) => {},
+  renameMeshPort: (_e: React.MouseEvent, _port: string) => {},
   pickMember: (_e: React.MouseEvent, _bundle: string, _object: string, _shown: string[]) => {},
   memberMenu: (_e: React.MouseEvent, _bundle: string, _object: string) => {},
   setConst: (_node: string, _variable: string, _value: JsonValue, _label: string) => {},
@@ -374,6 +378,32 @@ export function GroupNode({ id, data, selected }: NodeProps & { data: GroupView 
     </div>
   );
 }
+// 入口のメッシュの〇。作った〇は、ダブルクリックで名前を変え、右クリックのメニューで消せる
+function MeshPortRow({ p }: { p: GroupPort }) {
+  const id = parsePortNode(p.handle.slice(0, p.handle.lastIndexOf('|')));
+  const dot = <Handle type="source" position={Position.Right} id={p.handle} className={`rf-handle ${p.add ? 'new' : 'mesh'}${p.open ? ' open' : ''}`} />;
+  if (p.add)
+    return (
+      <span className="rf-out">
+        <button className="rf-mesh-add nodrag" onClick={() => nodeActions.addMeshPort()} title={'メッシュの〇を足す。右の〇から描画ノードの「メッシュ」へ線を引くと、足すのと同時につなぐ'}>{p.label}</button>
+        {dot}
+      </span>
+    );
+  const how = p.count ? `メッシュ ${p.count}` : '「全体」に戻って、グループのこの〇へメッシュをつなぎます';
+  return (
+    <span
+      className={`rf-out${p.open ? ' rf-open' : ''}`}
+      title={`${p.label} → ${p.owner}\n${how}${id ? '\nダブルクリックで名前を変える。右クリックでメニュー' : ''}`}
+      onDoubleClick={id ? (e) => { e.stopPropagation(); nodeActions.renameMeshPort(e, id); } : undefined}
+      onContextMenu={id ? (e) => { e.preventDefault(); e.stopPropagation(); nodeActions.meshPortMenu(e, id); } : undefined}
+    >
+      <span className="rf-as rf-owner">{p.owner}</span>
+      <span className="rf-ref">{p.label}</span>
+      {!!p.count && <span className="rf-count">{p.count}</span>}
+      {dot}
+    </span>
+  );
+}
 export function GateNode({ id, data, selected }: NodeProps & { data: GateNodeData }) {
   const measure = useUpdateNodeInternals();
   const ports = data.ports.map((p) => p.handle).join(' ');
@@ -385,7 +415,7 @@ export function GateNode({ id, data, selected }: NodeProps & { data: GateNodeDat
       {data.ports.map((p) => (
         <div key={p.handle} className="rf-row">
           {/* 入口は右の〇から中へ、出口は左の〇で中から受け取る */}
-          <PortSide p={p} side={data.side === 'in' ? 'out' : 'in'} />
+          {p.kind === 'mesh' && data.side === 'in' ? <MeshPortRow p={p} /> : <PortSide p={p} side={data.side === 'in' ? 'out' : 'in'} />}
         </div>
       ))}
     </div>
