@@ -370,7 +370,8 @@ function NodeEditor() {
         labelBgPadding: [4, 2] as [number, number],
         labelBgBorderRadius: 3,
         // 入力の〇には線が 1 本だけなので、そこから線の端をつまめる (何もない所で離すと切れる)
-        reconnectable: e.id.startsWith('w:') ? false : ('target' as const),
+        reconnectable: e.id.startsWith('w:') || e.kind === 'open' ? false : ('target' as const),
+        ...(e.kind === 'open' ? { selectable: false, deletable: false, focusable: false } : {}),
       })),
     [view, selectedRes],
   );

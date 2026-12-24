@@ -4,7 +4,8 @@
 //    保存    グラフの editor.groups = { "<名前>": ["pass:肌", "const:Tint", …] }。まとめるのは見た目だけで、描く処理は変わらない。
 //            ノードは 1 つのグループにだけ入る。グループの中にグループは作れない
 //    外から  group:<名前> のノード 1 つ。左右に、中でつながっていない〇と、外とつながっている〇を出す
-//    中から  中のノードだけを出す。外とつながる相手は、入口 / 出口 (gate:in / gate:out) の〇で表す
+//    中から  中のノードと、入口 / 出口 (gate:in / gate:out) を出す。出入り口はいつも両方出し、外とつながる相手と、
+//            まだつながっていない中の〇 (open。点線で結ぶだけで、つながりではない) を並べる
 //  グループと出入り口の〇の名前は "<本当のノード>|<本当の〇>"。線をつなぐときは realEnd で本当の〇に戻すので、
 //  つなぐ / 切る処理はグループを知らなくてよい (線の id もそのまま)
 // ============================================================
@@ -21,6 +22,7 @@ export interface GroupPort {
   label: string; // 〇の名前
   owner: string; // 〇を持つノードの名前
   kind: PortKind;
+  open?: boolean; // 中から見た出入り口で、外とまだつながっていない〇
 }
 export interface GroupNodeData extends Record<string, unknown> {
   kind: 'group';
@@ -216,6 +218,19 @@ export function groupView<M extends EdgeEnds>(model: { nodes: ModelNode[]; edges
   const add = (list: GroupPort[], p: GroupPort) => {
     if (!list.some((x) => x.handle === p.handle)) list.push(p);
   };
+  // ふだんから外に出す〇 (定数とサンプラーは、つながっているときだけ出す)
+  const portsOf = (n: ModelNode): { inputs: GroupPort[]; outputs: GroupPort[] } => {
+    const d = n.data;
+    if (d.kind !== 'pass') return { inputs: [], outputs: [] };
+    return {
+      inputs: [
+        ...(d.layer && isSelectableLayer(d.layer) ? [port(n.id, MESH_HANDLE, false)] : []),
+        ...d.inputs.map((r, i) => port(n.id, `in:${i}`, r.as === 'DSVRead')),
+        ...d.outputs.flatMap((r, i) => (r.through ? [port(n.id, `thru:${i}`, true)] : [])),
+      ],
+      outputs: [...d.outputs.map((_, i) => port(n.id, `out:${i}`, true)), ...d.inputs.flatMap((r, i) => (r.as === 'DSVRead' ? [port(n.id, `hold:${i}`, true)] : []))],
+    };
+  };
 
   if (current && groups[current]) {
     const inside = new Set(groups[current]);
@@ -235,13 +250,27 @@ export function groupView<M extends EdgeEnds>(model: { nodes: ModelNode[]; edges
         edges.push({ ...e, target: gout, targetHandle: p.handle });
       }
     }
+    // まだつながっていない〇も出入り口に並べ、点線で結ぶ
+    const used = new Set([...model.edges.flatMap((e) => [`${e.source}|${e.sourceHandle}`, `${e.target}|${e.targetHandle}`]), ...meshEdges.map((e) => `${e.target}|${MESH_HANDLE}`)]);
+    const hint = (side: 'in' | 'out', node: string, p: GroupPort) => {
+      if (used.has(p.handle)) return;
+      add(ports[side], { ...p, open: true });
+      const inner = p.handle.slice(node.length + 1);
+      const ends = side === 'in' ? { source: gin, sourceHandle: p.handle, target: node, targetHandle: inner } : { source: node, sourceHandle: inner, target: gout, targetHandle: p.handle };
+      edges.push({ id: `open:${side}:${p.handle}`, ...ends, label: '', write: false, kind: 'open' });
+    };
+    for (const n of model.nodes) {
+      if (!inside.has(n.id)) continue;
+      const p = portsOf(n);
+      p.inputs.forEach((x) => hint('in', n.id, x));
+      p.outputs.forEach((x) => hint('out', n.id, x));
+    }
     const lines = meshEdges.filter((e) => inside.has(e.target));
     const linked = new Set(meshEdges.map((e) => e.source));
     const shown = new Set(lines.map((e) => e.source));
-    const gate = (side: 'in' | 'out'): GroupViewNode[] =>
-      ports[side].length === 0 ? [] : [{ id: gateId(side, current), data: { kind: 'gate', side, ports: ports[side] }, width: GATE_WIDTH, height: 34 + ports[side].length * 22 }];
+    const gate = (side: 'in' | 'out'): GroupViewNode => ({ id: gateId(side, current), data: { kind: 'gate', side, ports: ports[side] }, width: GATE_WIDTH, height: 34 + Math.max(1, ports[side].length) * 22 });
     return {
-      nodes: [...gate('in'), ...model.nodes.filter((n) => inside.has(n.id)), ...gate('out')],
+      nodes: [gate('in'), ...model.nodes.filter((n) => inside.has(n.id)), gate('out')],
       edges,
       meshEdges: lines,
       meshHandle: () => MESH_HANDLE,
@@ -260,19 +289,14 @@ export function groupView<M extends EdgeEnds>(model: { nodes: ModelNode[]; edges
     const into = model.edges.filter((e) => owner.get(e.target) === name);
     const from = model.edges.filter((e) => owner.get(e.source) === name);
     for (const n of own) {
-      const d = n.data;
-      const fed = (h: string) => into.some((e) => e.target === n.id && e.targetHandle === h && owner.get(e.source) === name);
+      const fed = (h: string) => into.some((e) => e.target === n.id && `${n.id}|${e.targetHandle}` === h && owner.get(e.source) === name);
       const taken = (h: string) => {
-        const users = from.filter((e) => e.source === n.id && e.sourceHandle === h);
+        const users = from.filter((e) => e.source === n.id && `${n.id}|${e.sourceHandle}` === h);
         return users.length > 0 && users.every((e) => owner.get(e.target) === name);
       };
-      if (d.kind === 'pass') {
-        if (d.layer && isSelectableLayer(d.layer)) add(inputs, port(n.id, MESH_HANDLE, false));
-        d.inputs.forEach((r, i) => !fed(`in:${i}`) && add(inputs, port(n.id, `in:${i}`, r.as === 'DSVRead')));
-        d.outputs.forEach((r, i) => r.through && !fed(`thru:${i}`) && add(inputs, port(n.id, `thru:${i}`, true)));
-        d.outputs.forEach((_, i) => !taken(`out:${i}`) && add(outputs, port(n.id, `out:${i}`, true)));
-        d.inputs.forEach((r, i) => r.as === 'DSVRead' && !taken(`hold:${i}`) && add(outputs, port(n.id, `hold:${i}`, true)));
-      }
+      const own = portsOf(n);
+      own.inputs.forEach((p) => !fed(p.handle) && add(inputs, p));
+      own.outputs.forEach((p) => !taken(p.handle) && add(outputs, p));
       // ふだんは出さない〇 (定数やリソース) も、外とつながっていれば出す
       for (const e of into) if (e.target === n.id && owner.get(e.source) !== name) add(inputs, port(n.id, e.targetHandle, e.write));
       for (const e of from) if (e.source === n.id && owner.get(e.target) !== name) add(outputs, port(n.id, e.sourceHandle, e.write));

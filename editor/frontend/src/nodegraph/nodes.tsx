@@ -324,13 +324,13 @@ export const BundleNode = memo(function BundleNode({ id, data, selected }: NodeP
   );
 });
 
-const portTitle = (p: GroupPort) => `${p.owner}${p.label ? ` の ${p.label}` : ''}`;
+const portTitle = (p: GroupPort) => `${p.owner}${p.label ? ` の ${p.label}` : ''}${p.open ? '\n外とはまだつながっていません。「全体」に戻って、グループの〇からつなぎます' : ''}`;
 function PortSide({ p, side }: { p?: GroupPort; side: 'in' | 'out' }) {
   if (!p) return <span className={`rf-${side}`} />;
-  const dot = <Handle type={side === 'in' ? 'target' : 'source'} position={side === 'in' ? Position.Left : Position.Right} id={p.handle} className={`rf-handle ${p.kind}`} />;
+  const dot = <Handle type={side === 'in' ? 'target' : 'source'} position={side === 'in' ? Position.Left : Position.Right} id={p.handle} isConnectable={!p.open} className={`rf-handle ${p.kind}${p.open ? ' open' : ''}`} />;
   const owner = p.label ? <span className="rf-as rf-owner">{p.owner}</span> : null;
   return (
-    <span className={`rf-${side}`} title={portTitle(p)}>
+    <span className={`rf-${side}${p.open ? ' rf-open' : ''}`} title={portTitle(p)}>
       {side === 'in' && dot}
       {side === 'out' && owner}
       <span className="rf-ref">{p.label || p.owner}</span>
@@ -381,6 +381,7 @@ export function GateNode({ id, data, selected }: NodeProps & { data: GateNodeDat
   return (
     <div className={`rf-node rf-gate${selected ? ' selected' : ''}`} title={data.side === 'in' ? 'グループの外から受け取るもの' : 'グループの外へ渡すもの'}>
       <div className="rf-head">{data.side === 'in' ? '入口' : '出口'}</div>
+      {data.ports.length === 0 && <div className="rf-sub">{data.side === 'in' ? '受け取るものはありません' : '渡すものはありません'}</div>}
       {data.ports.map((p) => (
         <div key={p.handle} className="rf-row">
           {/* 入口は右の〇から中へ、出口は左の〇で中から受け取る */}

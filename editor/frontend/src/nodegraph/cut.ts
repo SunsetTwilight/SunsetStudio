@@ -20,7 +20,7 @@ export function polylinesCross(p: Point[], q: Point[]): boolean {
 // 画面に出ている線のうち、stroke (画面の座標) と交わるものの ID
 export function edgesCrossing(root: HTMLElement, stroke: Point[]): string[] {
   const out: string[] = [];
-  for (const g of root.querySelectorAll<SVGGElement>('.react-flow__edge')) {
+  for (const g of root.querySelectorAll<SVGGElement>('.react-flow__edge:not(.open)')) {
     const path = g.querySelector<SVGPathElement>('path.react-flow__edge-path');
     const m = path?.getScreenCTM();
     if (!path || !m || !g.dataset.id) continue;

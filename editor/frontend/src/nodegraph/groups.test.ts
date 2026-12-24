@@ -52,10 +52,26 @@ describe('ノードのグループ', () => {
     const { graph, name } = make();
     const v = groupView(buildModel(graph), mesh, readGroups(graph), name);
     expect(v.nodes.map((n) => n.id)).toEqual([gateId('in', name), 'pass:Skin', 'pass:Hair', 'pass:Eye', gateId('out', name)]);
-    expect(v.edges).toHaveLength(7);
+    expect(v.edges.filter((e) => e.kind !== 'open')).toHaveLength(7);
     expect([v.showMesh('mesh:a'), v.showMesh('mesh:b'), v.showMesh('mesh:unlinked')]).toEqual([true, false, true]);
     const p = groupPositions(v.nodes, savedPositions(graph), savedPositions(graph), new Map([['pass:Eye', { width: 300, height: 0 }]]));
     expect([p[gateId('in', name)][0] < 300, p[gateId('out', name)][0] > 1400]).toEqual([true, true]);
+  });
+
+  it('入口と出口はいつも両方出て、つながっていない〇も並ぶ', () => {
+    const rows = (g: JsonObject, ids: string[], side: number, lines = mesh) => {
+      const { graph, name } = make(g, ids);
+      const v = groupView(buildModel(graph), lines, readGroups(graph), name);
+      const d = v.nodes[side < 0 ? v.nodes.length - 1 : 0].data;
+      if (d.kind !== 'gate') throw new Error();
+      return d.ports.map((p) => `${p.open ? '-' : '+'}${p.handle}`);
+    };
+    const solo: JsonObject = { ...base, passes: [draw('Skin'), draw('Hair')] }; // 外とのつながりがない
+    expect(rows(solo, ['pass:Skin', 'pass:Hair'], 0, [])).toEqual(['-pass:Skin|mesh', '-pass:Skin|thru:0', '-pass:Skin|thru:1', '-pass:Hair|mesh']);
+    expect(rows(solo, ['pass:Skin', 'pass:Hair'], -1, [])).toEqual(['-pass:Hair|out:0', '-pass:Hair|out:1']);
+    expect(rows(placed, ['pass:Skin', 'pass:Hair', 'pass:Eye'], 0)).toEqual(['+pass:Back|out:0', '+pass:Back|out:1', '-pass:Hair|mesh', '-pass:Eye|mesh']);
+    const images: JsonObject = { ...base, resources: { a: {}, b: {} }, passes: [] };
+    expect([rows(images, ['res:a', 'res:b'], 0), rows(images, ['res:a', 'res:b'], -1)]).toEqual([[], []]);
   });
 
   it('グループの〇からのつなぎ方は、本当の〇に戻る', () => {

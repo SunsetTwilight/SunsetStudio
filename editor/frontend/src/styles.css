@@ -916,6 +916,10 @@ input.viewer-range {
 .rf-badge.type-group { background: #4a5a8a; }
 .rf-gate { width: 170px; background: #23262d; border-style: dashed; padding-bottom: 5px; }
 .rf-gate .rf-row > span { width: 100%; }
+.rf-open { opacity: 0.55; }
+.rf-handle.open { background: #1c1f24; border-style: dashed; }
+.react-flow__edge.rf-edge.open { pointer-events: none; }
+.rf-edge.open .react-flow__edge-path { stroke: #7d8590; stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.8; }
 .rf-group .rf-in, .rf-group .rf-out { overflow: visible; }
 .rf-owner { overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
 .rf-crumbs {
