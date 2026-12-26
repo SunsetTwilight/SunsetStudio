@@ -853,7 +853,12 @@ input.viewer-range {
   border: 1px solid #111;
 }
 .rf-handle.rf-v { width: 9px; height: 9px; opacity: 0.6; }
-.rf-node:hover > .rf-handle.rf-v { opacity: 1; }
+.rf-node:hover > .rf-handle.rf-v, .rf-handle.rf-v.on { opacity: 1; }
+.rf-handle.off { visibility: hidden; }
+/* 縦の線がある〇の名前。ノードの大きさを変えないように、ノードの外の、線の右に出す */
+.rf-v-name { position: absolute; left: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 10px; line-height: 12px; pointer-events: none; }
+.react-flow__handle-top .rf-v-name { bottom: 3px; }
+.react-flow__handle-bottom .rf-v-name { top: 3px; }
 /* 縦の線は間が狭く名前が重なるので、触れたときと選んだときだけ出す */
 .rf-edge.vertical .react-flow__edge-textwrapper { opacity: 0; }
 .rf-edge.vertical:hover .react-flow__edge-textwrapper, .rf-edge.vertical.flow-active .react-flow__edge-textwrapper, .react-flow__edge.rf-edge.vertical.selected .react-flow__edge-textwrapper { opacity: 1; }

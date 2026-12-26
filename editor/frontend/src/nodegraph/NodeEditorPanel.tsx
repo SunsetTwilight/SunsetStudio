@@ -76,12 +76,12 @@ import {
   type XY,
 } from './model';
 import { copyNodes, pasteNodes, type NodeClip } from './copy';
-import { verticalEdges, verticalHandle } from './vertical';
+import { verticalEdges, verticalHandle, verticalPorts } from './vertical';
 import { NEW_PORT, assignPorts, linkPort, newPortId, parsePortEdge, parsePortNode, readMeshPorts, uniquePortName, unlinkPort, withMeshPorts, type MeshPort } from './meshPorts';
 import { addToGroup, groupId, groupNodes, groupPositions, groupView, isGateId, parseGroupId, pruneGroups, readGroups, realEnd, renameGroup, takeOut, ungroup, type Groups } from './groups';
 import { edgesCrossing, type Point } from './cut';
 import { connectNewInput, parsePort, setDepthMode, type TypeOf } from './flow';
-import { nodeActions, nodeTypes, type NodeRuntime } from './nodes';
+import { nodeActions, nodeTypes, VerticalContext, type NodeRuntime } from './nodes';
 import { AddPortDialog, addPort, type AddPortRequest } from './AddPortDialog';
 import {
   addConstNode,
@@ -370,6 +370,7 @@ function NodeEditor() {
     () => (view ? verticalEdges(view.edges, nodes.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y, w: n.measured?.width ?? n.width ?? 0, h: n.measured?.height ?? n.initialHeight ?? 0 }))).join('\n') : ''),
     [view, nodes],
   );
+  const verticalSides = useMemo(() => verticalPorts(view?.edges ?? [], new Set(verticalKey.split('\n'))), [view, verticalKey]);
   const graphEdges: Edge[] = useMemo(() => {
     const vertical = new Set(verticalKey.split('\n'));
     return (view?.edges ?? []).map((e) => ({
@@ -1301,6 +1302,7 @@ function NodeEditor() {
           </FloatingMenu>
         )}
         {status.text && <div className={`inspector-status node-editor-status ${status.kind}`} title={status.text}>{status.text.split('\n').slice(0, 3).join(' / ')}</div>}
+        <VerticalContext.Provider value={verticalSides}>
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -1366,6 +1368,7 @@ function NodeEditor() {
           <Background gap={20} size={1} />
           <Controls showInteractive={false} />
         </ReactFlow>
+        </VerticalContext.Provider>
         {newShader && (
           <NewShaderDialog
             stage={newShader.stage}

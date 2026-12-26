@@ -3,6 +3,7 @@
 //
 //    色と深度の流れとリソースの〇は、左右のほかに、上 (受け取る) と下 (渡す) にも同じものを出す。id は左右の〇に ~v を付けたもの。
 //    どちらから引いてもつながりは同じで、保存もしない。つなぐ処理に渡す前に plainHandle で左右の〇の名前に戻す (groups.ts の realEnd)
+//    縦の線がある側では、上下の〇に名前を出し、左右の〇は横の線があるものだけを残す (verticalPorts)
 //    線がどちらを通るかは、ノードの並びで決める (verticalEdges): 渡す側のすぐ下に受け取る側があれば上下、ほかは左右
 // ============================================================
 export interface Box {
@@ -50,4 +51,29 @@ export function verticalEdges(edges: Line[], boxes: Box[]): string[] {
       return pairs.get(key);
     })
     .map((e) => e.id);
+}
+
+// ノードごとの、縦の線がある側 (in = 上で受け取る、out = 下で渡す) と、横の線があるので左右に残す〇
+export interface VerticalPorts {
+  in: boolean;
+  out: boolean;
+  beside: Set<string>; // "in|<〇>" / "out|<〇>"
+}
+export function verticalPorts(edges: (Line & { sourceHandle: string; targetHandle: string })[], vertical: ReadonlySet<string>): Map<string, VerticalPorts> {
+  const out = new Map<string, VerticalPorts>();
+  const at = (id: string) => {
+    let v = out.get(id);
+    if (!v) out.set(id, (v = { in: false, out: false, beside: new Set() }));
+    return v;
+  };
+  for (const e of edges) {
+    if (vertical.has(e.id)) {
+      at(e.source).out = true;
+      at(e.target).in = true;
+    } else {
+      at(e.source).beside.add(`out|${e.sourceHandle}`);
+      at(e.target).beside.add(`in|${e.targetHandle}`);
+    }
+  }
+  return out;
 }

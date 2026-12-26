@@ -3,7 +3,7 @@
 // ============================================================
 import { describe, expect, it } from 'vitest';
 import { realEnd } from './groups';
-import { plainHandle, verticalEdges, verticalHandle, type Box } from './vertical';
+import { plainHandle, verticalEdges, verticalHandle, verticalPorts, type Box } from './vertical';
 
 const box = (id: string, x: number, y: number, w = 200, h = 100): Box => ({ id, x, y, w, h });
 const line = (source: string, target: string, kind?: string) => ({ id: `${source}>${target}`, source, target, kind });
@@ -23,6 +23,14 @@ describe('ノードの上下の〇', () => {
     expect(at(box('B', 150, 130))).toBe(0); // 少ししか重ならない
     expect(at(box('B', 20, 60))).toBe(0); // 縦に重なっている
     expect(at(box('B', 20, -130))).toBe(0); // 上にある
+  });
+
+  it('縦の線がある側だけ左右の〇を隠し、横の線がある〇は残す', () => {
+    const e = (id: string, source: string, sourceHandle: string, target: string, targetHandle: string) => ({ id, source, sourceHandle, target, targetHandle });
+    const v = verticalPorts([e('1', 'A', 'out:0', 'B', 'thru:0'), e('2', 'A', 'out:0', 'C', 'in:0'), e('3', 'A', 'out:1', 'B', 'thru:1')], new Set(['1', '3']));
+    expect(v.get('A')).toEqual({ in: false, out: true, beside: new Set(['out|out:0']) });
+    expect(v.get('B')).toEqual({ in: true, out: false, beside: new Set() });
+    expect(v.get('C')).toEqual({ in: false, out: false, beside: new Set(['in|in:0']) });
   });
 
   it('間にノードがあれば左右を通す。定数やメッシュの線は対象外', () => {
