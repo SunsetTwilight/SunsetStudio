@@ -76,11 +76,12 @@ import {
   type XY,
 } from './model';
 import { copyNodes, pasteNodes, type NodeClip } from './copy';
+import { cuttable, isViewId, viewPositions, withViews } from './views';
 import { pairKey, verticalEdges, verticalHandle, verticalPorts } from './vertical';
 import { NEW_PORT, assignPorts, linkPort, newPortId, parsePortEdge, parsePortNode, readMeshPorts, uniquePortName, unlinkPort, withMeshPorts, type MeshPort } from './meshPorts';
 import { addToGroup, groupId, groupNodes, groupPositions, groupView, isGateId, parseGroupId, pruneGroups, readGroups, realEnd, renameGroup, takeOut, ungroup, type Groups } from './groups';
 import { edgesCrossing, type Point } from './cut';
-import { connectNewInput, parsePort, setDepthMode, type TypeOf } from './flow';
+import { connectHead, connectNewInput, parsePort, setDepthMode, type TypeOf } from './flow';
 import { nodeActions, nodeTypes, VerticalContext, type NodeRuntime } from './nodes';
 import { AddPortDialog, addPort, type AddPortRequest } from './AddPortDialog';
 import {
@@ -214,7 +215,7 @@ function NodeEditor() {
     return m;
   }, [stats]);
 
-  const model = useMemo(() => (graph ? buildModel(graph.graph, portTypes, showSources) : null), [graph, portTypes, showSources]);
+  const model = useMemo(() => (graph ? withViews(buildModel(graph.graph, portTypes, showSources), graph.graph) : null), [graph, portTypes, showSources]);
   const slotsOf = useCallback((o: SceneObjectJson) => objectSlots(o, library), [library]);
   const groups = useMemo<Groups>(() => (graph ? readGroups(graph.graph) : {}), [graph]);
   // グループの入口の、メッシュの〇
@@ -250,9 +251,11 @@ function NodeEditor() {
   const positions = useMemo(() => {
     if (!graph || !model || !view) return {};
     const saved = savedPositions(graph.graph);
-    const missing = model.nodes.some((n) => !saved[n.id]);
-    const own = missing ? autoLayout(model, saved, true) : Object.fromEntries(model.nodes.map((n) => [n.id, saved[n.id]]));
-    const at = groupPositions(view.nodes, own, saved, new Map(model.nodes.map((n) => [n.id, n])));
+    const plain = { nodes: model.nodes.filter((n) => !isViewId(n.id)), edges: model.edges.filter((e) => !isViewId(e.source)) };
+    const missing = plain.nodes.some((n) => !saved[n.id]);
+    const own = missing ? autoLayout(plain, saved, true) : Object.fromEntries(plain.nodes.map((n) => [n.id, saved[n.id]]));
+    const at = groupPositions(view.nodes.filter((n) => !isViewId(n.id)), own, saved, new Map(model.nodes.map((n) => [n.id, n])));
+    Object.assign(at, viewPositions(view.nodes, view.edges, saved, at));
     const meshSaved: Record<string, XY> = {};
     for (const n of shownMeshes) if (saved[posKey(n.id)]) meshSaved[n.id] = saved[posKey(n.id)];
     return { ...own, ...at, ...meshPositions(shownMeshes, meshSaved, at) };
@@ -335,7 +338,7 @@ function NodeEditor() {
         selected: pasting ? pasted.has(n.id) : multi ? !!old.get(n.id)?.selected : n.id === selectedId,
         ...(n.data.kind === 'bundle' && n.data.open ? { zIndex: 5 } : {}), // 開いた一覧は、下のノードに重ねて出す
         // パス、グループ、出入り口は、〇の名前に合わせて広がるので、中身の幅に合わせる
-        ...(['pass', 'group', 'gate'].includes(n.data.kind) ? { initialWidth: n.width } : { width: n.width }),
+        ...(['pass', 'group', 'gate', 'view'].includes(n.data.kind) ? { initialWidth: n.width } : { width: n.width }),
         initialHeight: n.height,
         ...(old.get(n.id)?.measured ? { measured: old.get(n.id)!.measured } : {}),
       }));
@@ -502,7 +505,7 @@ function NodeEditor() {
         return;
       }
       if (!graph || (c.target === old.target && c.targetHandle === old.targetHandle)) return;
-      if (c.targetHandle === 'in:new') return onConnectRef.current(c); // 〇を足してつなぐ (元の線は残る)
+      if (c.targetHandle === 'in:new' || isViewId(c.source)) return onConnectRef.current(c); // 〇を足してつなぐ (元の線は残る)
       const rest = removeEdges(graph.graph, [old.id], typeOf);
       const r = connectSource(rest, c.source, c.target, c.targetHandle ?? '') ?? connect(rest, c.source, c.sourceHandle ?? '', c.target, c.targetHandle ?? '', typeOf);
       if ('error' in r) return setStatus({ kind: 'error', text: r.error });
@@ -514,7 +517,7 @@ function NodeEditor() {
   const onNodesChange = useCallback((changes: NodeChange[]) => setNodes((ns) => applyNodeChanges(changes, ns)), []);
 
   const pickNode = (id: string) => {
-    const local = !!parseSourceId(id) || isBundleId(id) || isGateId(id) || parseGroupId(id) !== null;
+    const local = !!parseSourceId(id) || isBundleId(id) || isGateId(id) || isViewId(id) || parseGroupId(id) !== null;
     if (local) studioStore.select(null);
     setLocalSel(local ? id : '');
     selectNode(id);
@@ -612,9 +615,12 @@ function NodeEditor() {
     (_: unknown, __: Node, dragged: Node[]) => {
       if (!graph) return;
       const next = { ...savedPositions(graph.graph) };
-      for (const [id, p] of Object.entries(positions)) next[posKey(id)] = p;
-      for (const n of [...nodes, ...dragged]) next[posKey(n.id)] = [n.position.x, n.position.y];
+      // View は、自分で動かすまでは位置を保存しない (先頭のノードについて動く)
+      const follows = (id: string) => isViewId(id) && !next[id] && !dragged.some((n) => n.id === id);
+      for (const [id, p] of Object.entries(positions)) if (!follows(id)) next[posKey(id)] = p;
+      for (const n of [...nodes, ...dragged]) if (!follows(n.id)) next[posKey(n.id)] = [n.position.x, n.position.y];
       // 消した物体と、なくなった束の位置は残さない (束に入ったメッシュの位置は、出たときのために残す)
+      if (!inside) for (const id of Object.keys(next)) if (isViewId(id) && !nodes.some((n) => n.id === id)) delete next[id]; // なくなった View
       if (showMeshes && meshes)
         for (const id of Object.keys(next)) if (isBundleId(id) ? !meshView?.nodes.some((n) => n.id === id) : parseMeshId(id) !== null && !meshes.nodes.some((n) => n.id === id)) delete next[id];
       void apply(withPositions(graph.graph, next), dragged.length > 1 ? `${dragged.length} 個のノードを移動` : `${nodeName(dragged[0]?.id ?? '')} を移動`).then((ok) => {
@@ -633,6 +639,7 @@ function NodeEditor() {
     // メッシュは「メッシュ」の〇へ。グループの中では、入口の〇 (port:<id> / pass:<名前> の mesh) から
     if (isMeshSource(c.source) || c.targetHandle === MESH_HANDLE || c.sourceHandle === MESH_HANDLE)
       return c.targetHandle === MESH_HANDLE && (isMeshSource(c.source) || (c.sourceHandle === MESH_HANDLE && isGateId(c0.source) && c.target.startsWith('pass:') && c.source !== c.target));
+    if (isViewId(c.source)) return c.target.startsWith('pass:') && handle.startsWith('thru:'); // 描く先なので、描くパスの受け取る〇だけ
     const s = parseNodeId(c.source);
     const t = parseNodeId(c.target);
     if (!s || !t || c.source === c.target) return false;
@@ -669,7 +676,8 @@ function NodeEditor() {
       // 受け取る〇を真ん中からつまんで、何もない所で離したら、その線を切る (押しただけでは切らない)
       const taken = /^(in|thru):(\d+)$/.exec(fromHandle);
       if (n?.kind === 'pass' && taken) {
-        const id = `${taken[1] === 'in' ? 'r' : 't'}:${n.name}:${taken[2]}`;
+        const own = `${taken[1] === 'in' ? 'r' : 't'}:${n.name}:${taken[2]}`;
+        const id = model?.edges.some((x) => x.id === own) ? own : `v:${n.name}:${taken[2]}`;
         const a = state.from ? flow.flowToScreenPosition(state.from) : null;
         if (a && Math.hypot(point.clientX - a.x, point.clientY - a.y) > 15 && model?.edges.some((x) => x.id === id)) cutEdgesRef.current([id]);
         return;
@@ -704,6 +712,14 @@ function NodeEditor() {
       const c = realLink(c0);
       if (isMeshSource(c.source)) return meshView ? linkMeshTo(meshSource(meshView, c.source, c.sourceHandle ?? 'out', picked), c.target) : undefined;
       if (c.sourceHandle === MESH_HANDLE) return void linkInsideRef.current(c.source, c.target);
+      if (isViewId(c.source)) {
+        const d = model?.nodes.find((n) => n.id === c.source)?.data;
+        const row = d?.kind === 'view' ? d.rows[Number((c.sourceHandle ?? '').slice(4))] : undefined;
+        if (!row) return;
+        const r = connectHead(graph.graph, row.pass, row.index, c.target.slice(5), c.targetHandle ?? '', typeOf);
+        if ('error' in r) return setStatus({ kind: 'error', text: r.error });
+        return void apply(r.graph, `先頭を変える: ${r.label}`);
+      }
       const toNew = c.targetHandle === 'in:new';
       const src = parseSourceId(c.source);
       if (src && toNew) {
@@ -757,7 +773,9 @@ function NodeEditor() {
   // ノードを消すのは右クリックのメニューの「ノードを削除」
   const onBeforeDelete = useCallback(async ({ edges: de }: { nodes: Node[]; edges: Edge[] }) => ({ nodes: [], edges: de }), []);
   const cutEdges = useCallback(
-    (list: string[]) => {
+    (list0: string[]) => {
+      const list = cuttable(list0);
+      if (list0.length > 0 && list.length === 0) return setStatus({ kind: 'error', text: 'View からの線は切れません。ほかのノードの受け取る〇へつなぐと、そのノードが先頭になります' });
       if (!graph || list.length === 0) return;
       const ids = new Set(list);
       const lines = (view?.meshEdges ?? []).filter((e) => ids.has(e.id));
@@ -938,7 +956,7 @@ function NodeEditor() {
     if (!graph || !model || !view) return;
     // 見えているノードだけを並べ直す。グループの中 (外) の位置と、メッシュ以外の位置は保つ
     const kept = Object.fromEntries(Object.entries(savedPositions(graph.graph)).filter(([id]) => (inside ? !id.startsWith(`${groupId(inside)}|`) : !isMeshSource(id))));
-    const own = Object.fromEntries(model.nodes.map((n) => [n.id, positions[n.id]]));
+    const own = Object.fromEntries(model.nodes.flatMap((n) => (positions[n.id] ? [[n.id, positions[n.id]]] : [])));
     void apply(withPositions(graph.graph, { ...own, ...kept, ...autoLayout(view) }), '自動配置').then(() => requestAnimationFrame(() => flow.fitView({ padding: 0.15 })));
   }, [graph, model, view, positions, inside, apply, flow]);
 
@@ -1002,8 +1020,8 @@ function NodeEditor() {
   // (位置を保存していないグラフに 1 つだけ位置を足すと、ほかのノードが自動配置で並び直して動いてしまう)
   const withShownPositions = (g: JsonObject): JsonObject => {
     const shown: Record<string, XY> = {};
-    for (const [id, p] of Object.entries(positions)) shown[posKey(id)] = p; // 畳んで見えていないノードも
-    for (const n of nodes) shown[posKey(n.id)] = [n.position.x, n.position.y];
+    for (const [id, p] of Object.entries(positions)) if (!isViewId(id)) shown[posKey(id)] = p; // 畳んで見えていないノードも
+    for (const n of nodes) if (!isViewId(n.id)) shown[posKey(n.id)] = [n.position.x, n.position.y];
     return withPositions(g, { ...shown, ...savedPositions(g) });
   };
 
@@ -1530,7 +1548,7 @@ function NodeEditor() {
             })()}
           </FloatingMenu>
         )}
-        {nodeMenu && !isMeshSource(nodeMenu.nodeId) && !isGateId(nodeMenu.nodeId) && parseGroupId(nodeMenu.nodeId) === null && (
+        {nodeMenu && !isMeshSource(nodeMenu.nodeId) && !isGateId(nodeMenu.nodeId) && !isViewId(nodeMenu.nodeId) && parseGroupId(nodeMenu.nodeId) === null && (
           <FloatingMenu className="rf-menu rf-node-menu" x={nodeMenu.x} y={nodeMenu.y}>
             <div className="rf-menu-title">{nodeMenu.nodeId.replace(/^\w+:/, '')}{parseSourceId(nodeMenu.nodeId) ? '' : ' の結果を表示'}</div>
             {(() => {

@@ -65,7 +65,7 @@ export function parseGroupId(id: string): string | null {
   return id.startsWith('group:') && !id.includes('|') ? decodeURIComponent(id.slice(6)) : null;
 }
 const canGroup = (id: string) => /^(pass|const|samp):/.test(id) || (id.startsWith('res:') && !id.startsWith('res:$'));
-const nameOf = (id: string) => (id.startsWith('mesh:') || id.startsWith('bundle:') ? 'メッシュ' : id.replace(/^\w+:/, ''));
+const nameOf = (id: string) => (id.startsWith('mesh:') || id.startsWith('bundle:') ? 'メッシュ' : id.startsWith('view:') ? 'View' : id.replace(/^\w+:/, ''));
 
 // ---- 読み書き ----
 function exists(g: JsonObject): (id: string) => boolean {
@@ -210,6 +210,7 @@ const kindOf = (node: string, handle: string, write: boolean): PortKind =>
 function portLabel(n: ModelNode | undefined, handle: string): string {
   if (handle === MESH_HANDLE) return 'メッシュ';
   const m = /^(in|hold|out|thru|const|samp):(.+)$/.exec(handle);
+  if (m && n?.data.kind === 'view') return n.data.rows[Number(m[2])]?.name ?? '';
   if (!m || n?.data.kind !== 'pass') return '';
   const d = n.data;
   if (m[1] === 'const') return d.constants.find((c) => String(c.index) === m[2])?.name ?? '';

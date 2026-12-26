@@ -323,6 +323,48 @@ export function connectFlow(graph: JsonObject, source: string, sourceHandle: str
   return { graph: g, label: `${source} → ${target} (${String(ref.name ?? '') || as})` };
 }
 
+// 流れの先頭 (root のパスの出力 index) の前に、target の受け取る〇 (thru:<番号>) を入れて、そこから描き始める。
+// 同じ流れの中にあれば、そこから抜いて先頭へ移す。別の流れなら、そこから後ろを連れてくる
+export function connectHead(graph: JsonObject, rootPass: string, index: number, target: string, targetHandle: string, typeOf: TypeOf = noType): FlowResult {
+  const links = new Map(deriveFlow(graph).links);
+  const root = portKey('out', index, rootPass);
+  const m = /^thru:(\d+)$/.exec(targetHandle);
+  const to = m ? portKey('out', Number(m[1]), target) : '';
+  const ref = to ? refAt(graph, to) : undefined;
+  const head = refAt(graph, root);
+  if (!ref || !head) return { error: 'つなぐ先の〇がありません' };
+  if (to === root) return { error: `${target} はもう先頭です` };
+  const as = String(ref.as ?? '');
+  if (isDepth(as) !== isDepth(String(head.as ?? ''))) return { error: '色の〇と深度の〇はつなげません' };
+  const names = new Map<PortKey, string | null>();
+  const move = (first: PortKey, next: PortKey) => {
+    if (rootOf(links, next) === first) {
+      detach(links, next);
+      links.set(first, next);
+    } else {
+      links.delete(next);
+      links.set(first, tailOf(links, next));
+    }
+    names.set(next, resOf(refAt(graph, first)!) || null);
+  };
+  move(root, to);
+  let g = realize(graph, links, names, typeOf);
+  if (typeof g === 'string' && !isDepth(as)) g = reorderDepth(graph, links, names, typeOf) ?? g;
+  if (typeof g === 'string') {
+    // albedo と normal のように、同じノードを何本も並んで通る流れは、1 本だけでは順を変えられない。同じ View からの流れをそろえて移す
+    for (const key of allPorts(graph, 'out')) {
+      const first = rootOf(links, key);
+      if (parsePort(key).pass === target && key !== to && first !== key && parsePort(first).pass === rootPass) move(first, key);
+    }
+    g = realize(graph, links, names, typeOf);
+  }
+  if (typeof g === 'string') return { error: g };
+  const before = readAndWritten(graph);
+  const bad = readAndWritten(g).find((x) => !before.includes(x));
+  if (bad) return { error: `${bad} は、同じ結果を読みながら重ねて書くことはできません` };
+  return { graph: g, label: `View → ${target} (${String(ref.name ?? '') || as})` };
+}
+
 // パスの〇 → パスの「＋ 入力」。つないだときのリソースと並びを先に決める (〇は、宣言を足したあとに res へつなぐ)。
 // keep: シェーダーの宣言がいらないパス (Copy) は、その使い方で入力も足す
 export function connectNewInput(graph: JsonObject, source: string, sourceHandle: string, target: string, typeOf: TypeOf = noType, keep?: string): { graph: JsonObject; res: string; label: string } | { error: string } {

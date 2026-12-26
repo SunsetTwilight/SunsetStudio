@@ -25,6 +25,7 @@ import { dropImages, imageOf, isWritten, renameImage, type ResourceImage } from 
 import { builtinId, constId, linkedSampler, removeSources, samplerId, savedNodes, sourceLabel, type SourceNodeData } from './sources';
 import { asArray, asObject, passesOf } from '../state/graph';
 import { renameMember } from './groups';
+import type { ViewNodeData } from './views';
 import { canPassThrough, connectFlow, connectToResource, cutFlow, deriveFlow, dropUnused, parsePort, portKey, type TypeOf } from './flow';
 
 export type XY = [number, number];
@@ -119,7 +120,7 @@ function refsOf(pass: JsonObject, key: 'inputs' | 'outputs'): RefInfo[] {
   });
 }
 
-function sizeText(r: JsonObject): string {
+export function sizeText(r: JsonObject): string {
   const s = asObject(r.size);
   if (s.relative !== undefined) return `×${String(s.relative)}`;
   if (s.width !== undefined) return `${String(s.width)}×${String(s.height)}`;
@@ -190,7 +191,7 @@ export function previewTargets(graph: JsonObject, nodeId: string): PreviewTarget
 // ---- グラフ → ノードと線 (位置はまだ付けない) ----
 export interface ModelNode {
   id: string;
-  data: PassNodeData | ResourceNodeData | SourceNodeData;
+  data: PassNodeData | ResourceNodeData | SourceNodeData | ViewNodeData;
   width: number;
   height: number;
 }
