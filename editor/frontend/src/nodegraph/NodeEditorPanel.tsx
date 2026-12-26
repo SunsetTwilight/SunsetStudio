@@ -334,7 +334,8 @@ function NodeEditor() {
         data: n.data.kind === 'mesh' || n.data.kind === 'bundle' || n.data.kind === 'gate' ? n.data : n.data.kind === 'group' ? { ...n.data, ...groupData.get(n.id)! } : { ...n.data, runtime: rt.get(n.id) ?? { errors: [], warnings: [] } },
         selected: pasting ? pasted.has(n.id) : multi ? !!old.get(n.id)?.selected : n.id === selectedId,
         ...(n.data.kind === 'bundle' && n.data.open ? { zIndex: 5 } : {}), // 開いた一覧は、下のノードに重ねて出す
-        width: n.width,
+        // パス、グループ、出入り口は、〇の名前に合わせて広がるので、中身の幅に合わせる
+        ...(['pass', 'group', 'gate'].includes(n.data.kind) ? { initialWidth: n.width } : { width: n.width }),
         initialHeight: n.height,
         ...(old.get(n.id)?.measured ? { measured: old.get(n.id)!.measured } : {}),
       }));
@@ -370,7 +371,8 @@ function NodeEditor() {
   const verticalPairs = useRef<ReadonlySet<string>>(new Set());
   const verticalKey = useMemo(() => {
     if (!view) return '';
-    const boxes = nodes.flatMap((n) => (n.measured?.width && n.measured.height ? [{ id: n.id, x: n.position.x, y: n.position.y, w: n.measured.width, h: n.measured.height }] : []));
+    const base = new Map(view.nodes.map((n) => [n.id, n.width]));
+    const boxes = nodes.flatMap((n) => (n.measured?.width && n.measured.height ? [{ id: n.id, x: n.position.x, y: n.position.y, w: base.get(n.id) ?? n.measured.width, h: n.measured.height }] : []));
     const ids = new Set(verticalEdges(view.edges, boxes, verticalPairs.current));
     verticalPairs.current = new Set(view.edges.filter((e) => ids.has(e.id)).map(pairKey));
     return [...ids].join('\n');

@@ -6,6 +6,7 @@
 //    縦の線がある側では、上下の〇に名前を出し、左右の〇は横の線があるものだけを残す (verticalPorts)
 //    線がどちらを通るかは、ノードの並びで決める (verticalEdges): 渡す側のすぐ下に受け取る側があれば上下、ほかは左右
 // ============================================================
+// w は名前で広がる前の幅 (広がった幅で決めると、向きが行き来しうる)
 export interface Box {
   id: string;
   x: number;
@@ -23,6 +24,9 @@ interface Line {
 const SUFFIX = '~v';
 export const verticalHandle = (handle: string) => handle + SUFFIX;
 export const plainHandle = (handle: string) => (handle.endsWith(SUFFIX) ? handle.slice(0, -SUFFIX.length) : handle);
+
+// 〇の名前の幅の見積もり (11px の文字)。長すぎる名前は途中で切る
+export const labelWidth = (label: string) => Math.min(150, [...label].reduce((w, c) => w + (c.charCodeAt(0) > 0xff ? 11.5 : /[mwMW@%]/.test(c) ? 10 : /[A-Z0-9_]/.test(c) ? 7.5 : 6.3), 0));
 
 const GAP = 4; // これより下に離れていれば「下にある」
 const OVERLAP = 0.35; // 横に重なる割合 (狭い方の幅に対して)

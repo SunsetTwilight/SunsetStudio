@@ -855,13 +855,12 @@ input.viewer-range {
 .rf-handle.rf-v { width: 9px; height: 9px; opacity: 0.6; }
 .rf-node:hover > .rf-handle.rf-v, .rf-handle.rf-v.on { opacity: 1; }
 .rf-handle.off { visibility: hidden; }
-/* 縦の線がある〇の名前。ノードの中に、〇のすぐ内側から縦書きで出す */
+/* 縦の線がある〇の名前。ノードの中に、〇のすぐ内側に出す */
 .rf-v-names { display: flex; justify-content: center; }
-.rf-v-names > span { display: flex; justify-content: center; }
-.rf-v-names.top { padding-top: 8px; align-items: flex-start; }
-.rf-v-names.bottom { padding: 2px 0 8px; align-items: flex-end; }
-.rf-gate .rf-v-names.bottom { padding-bottom: 3px; }
-.rf-v-name { writing-mode: vertical-rl; max-height: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 14px; }
+.rf-v-names.top { padding-top: 7px; }
+.rf-v-names.bottom { padding: 2px 0 7px; }
+.rf-gate .rf-v-names.bottom { padding-bottom: 2px; }
+.rf-v-name { flex: none; box-sizing: border-box; padding: 0 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-size: 11px; line-height: 14px; }
 /* 縦の線は間が狭く名前が重なるので、触れたときと選んだときだけ出す */
 .rf-edge.vertical .react-flow__edge-textwrapper { opacity: 0; }
 .rf-edge.vertical:hover .react-flow__edge-textwrapper, .rf-edge.vertical.flow-active .react-flow__edge-textwrapper, .react-flow__edge.rf-edge.vertical.selected .react-flow__edge-textwrapper { opacity: 1; }
