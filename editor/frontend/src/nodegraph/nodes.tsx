@@ -18,11 +18,13 @@ import type { PortTypeInfo } from '../bridge/protocol';
 import { shortFormat, shortType } from '../state/portTypes';
 import { isSelectableLayer } from '../state/layers';
 import { MESH_HANDLE, type BundleNodeData, type MeshNodeData } from './meshes';
+import { PASS_WIDTH, RES_WIDTH } from './model';
 import type { ConstRow, PassNodeData, RefInfo, ResourceNodeData, SamplerRow } from './model';
 import { ADDRESSES, FILTERS, SOURCE_HELP, sourceLabel, type BuiltinNodeData, type ConstNodeData, type SamplerNodeData } from './sources';
 import { ImageSelect, Thumbnail } from './ImageField';
 import type { ResourceImage } from './images';
-import type { GateNodeData, GroupNodeData, GroupPort } from './groups';
+import { verticalHandle } from './vertical';
+import { GATE_WIDTH, GROUP_WIDTH, type GateNodeData, type GroupNodeData, type GroupPort } from './groups';
 import { parsePortNode } from './meshPorts';
 import { VarField } from '../inspector/NodeResourceEditor';
 import type { JsonValue } from '../bridge/protocol';
@@ -96,6 +98,50 @@ function diagTitle(rt: NodeRuntime) {
   return [...rt.errors.map((e) => `エラー: ${e}`), ...rt.warnings.map((w) => `警告: ${w}`)].join('\n');
 }
 
+// 上 (受け取る) と下 (渡す) の〇。左右の〇と同じもので、ノードを縦に並べたときの線はこちらを通る
+interface EdgeDot {
+  handle: string;
+  kind: string;
+  title: string;
+}
+function EdgeDots({ side, dots, width }: { side: 'top' | 'bottom'; dots: EdgeDot[]; width: number }) {
+  const step = Math.min(26, (width - 24) / Math.max(1, dots.length));
+  return (
+    <>
+      {dots.map((d, i) => (
+        <Handle
+          key={d.handle}
+          type={side === 'top' ? 'target' : 'source'}
+          position={side === 'top' ? Position.Top : Position.Bottom}
+          id={verticalHandle(d.handle)}
+          className={`rf-handle rf-v ${d.kind}`}
+          style={{ left: `calc(50% + ${(i - (dots.length - 1) / 2) * step}px)` }}
+          title={d.title}
+        />
+      ))}
+    </>
+  );
+}
+// 受け取る〇と渡す〇を同じ順に並べて、縦に並べたノードの線が交差しないようにする (書く流れが先、読むだけの入力はあと)
+function passDots(d: PassNodeData): { top: EdgeDot[]; bottom: EdgeDot[] } {
+  const name = (r: RefInfo) => r.name || r.res;
+  const hold = d.inputs.flatMap((r, i) => (r.as === 'DSVRead' ? [{ r, i }] : []));
+  return {
+    top: [
+      ...d.outputs.flatMap((r, i) => (r.through ? [{ handle: `thru:${i}`, kind: 'write', title: `${name(r)} を受け取る` }] : [])),
+      ...hold.map(({ r, i }) => ({ handle: `in:${i}`, kind: 'write', title: `${name(r)} を受け取る (比べるだけ)` })),
+      ...d.inputs.flatMap((r, i) => (r.as === 'DSVRead' ? [] : [{ handle: `in:${i}`, kind: 'read', title: `${name(r)} を読む` }])),
+    ],
+    bottom: [
+      ...d.outputs.map((r, i) => ({ handle: `out:${i}`, kind: 'write', title: `${name(r)} を渡す` })),
+      ...hold.map(({ r, i }) => ({ handle: `hold:${i}`, kind: 'write', title: `${name(r)} を渡す` })),
+    ],
+  };
+}
+// グループと出入り口: 流れの〇だけ (メッシュ、定数、サンプラーと、点線の〇は左右だけ)
+const flowDots = (ports: GroupPort[]): EdgeDot[] =>
+  (['write', 'read'] as const).flatMap((kind) => ports.filter((p) => p.kind === kind && !p.open).map((p) => ({ handle: p.handle, kind, title: portTitle(p) })));
+
 export function PassNode({ id, data, selected }: NodeProps & { data: PassFlowData }) {
   const rt = data.runtime;
   // 〇が増減したら測り直してもらう (ノードの大きさが変わらないと React Flow は測り直さず、新しい〇の線が描かれない)
@@ -105,6 +151,7 @@ export function PassNode({ id, data, selected }: NodeProps & { data: PassFlowDat
   const cls = ['rf-node', 'rf-pass', selected ? 'selected' : '', rt.skipped ? 'skipped' : '', rt.errors.length ? 'has-error' : rt.warnings.length ? 'has-warning' : '']
     .filter(Boolean)
     .join(' ');
+  const dots = passDots(data);
   // 入力の行。深度を比べるだけの入力 (hold) は、R/W に切り替えても行が動かないように、出力のあとに出す
   const inputRow = (input: RefInfo, i: number) => {
           const hold = input.as === 'DSVRead'; // 深度を比べるだけ: 書かずに次へ渡す
@@ -127,6 +174,8 @@ export function PassNode({ id, data, selected }: NodeProps & { data: PassFlowDat
   };
   return (
     <div className={cls} title={diagTitle(rt) || undefined}>
+      <EdgeDots side="top" dots={dots.top} width={PASS_WIDTH} />
+      <EdgeDots side="bottom" dots={dots.bottom} width={PASS_WIDTH} />
       <div className="rf-head">
         <span className={`rf-badge type-${data.type}`}>{TYPE_BADGE[data.type] ?? data.type}</span>
         <span className="rf-name">{data.name}</span>
@@ -231,6 +280,8 @@ export function ResourceNode({ data, selected }: NodeProps & { data: ResourceFlo
   return (
     <div className={cls} title={diagTitle(rt) || undefined}>
       {!data.image && <Handle type="target" position={Position.Left} id="in" className="rf-handle write" />}
+      {!data.image && <EdgeDots side="top" dots={[{ handle: 'in', kind: 'write', title: `${data.name} に書く` }]} width={RES_WIDTH} />}
+      <EdgeDots side="bottom" dots={[{ handle: 'out', kind: 'read', title: `${data.name} を渡す` }]} width={RES_WIDTH} />
       <div className="rf-head">
         <span className="rf-name">{data.name}</span>
       </div>
@@ -356,6 +407,8 @@ export function GroupNode({ id, data, selected }: NodeProps & { data: GroupView 
   const cls = ['rf-node', 'rf-group', selected ? 'selected' : '', data.holds ? 'holds' : '', rt.errors.length ? 'has-error' : rt.warnings.length ? 'has-warning' : ''].filter(Boolean).join(' ');
   return (
     <div className={cls} title={diagTitle(rt) || 'ダブルクリックで中に入る'}>
+      <EdgeDots side="top" dots={flowDots(data.inputs)} width={GROUP_WIDTH} />
+      <EdgeDots side="bottom" dots={flowDots(data.outputs)} width={GROUP_WIDTH} />
       <div className="rf-head">
         <span className="rf-badge type-group">G</span>
         <span className="rf-name">{data.name}</span>
@@ -410,6 +463,7 @@ export function GateNode({ id, data, selected }: NodeProps & { data: GateNodeDat
   useEffect(() => measure(id), [measure, id, ports]);
   return (
     <div className={`rf-node rf-gate${selected ? ' selected' : ''}`} title={data.side === 'in' ? 'グループの外から受け取るもの' : 'グループの外へ渡すもの'}>
+      <EdgeDots side={data.side === 'in' ? 'bottom' : 'top'} dots={flowDots(data.ports)} width={GATE_WIDTH} />
       <div className="rf-head">{data.side === 'in' ? '入口' : '出口'}</div>
       {data.ports.length === 0 && <div className="rf-sub">{data.side === 'in' ? '受け取るものはありません' : '渡すものはありません'}</div>}
       {data.ports.map((p) => (

@@ -15,6 +15,7 @@ import { asArray, asObject, passesOf } from '../state/graph';
 import { isSelectableLayer } from '../state/layers';
 import { MESH_HANDLE } from './meshes';
 import { NEW_PORT, newPortId, portEdgeId, portNode, readMeshPorts, withMeshPorts, type MeshPort, type MeshPorts } from './meshPorts';
+import { plainHandle } from './vertical';
 import { savedPositions, withPositions, type ModelEdge, type ModelNode, type XY } from './model';
 
 export type Groups = Record<string, string[]>;
@@ -187,8 +188,9 @@ export function clonePorts(list: MeshPort[], toId: (id: string) => string): Mesh
 }
 
 // ---- 見え方 ----
-// グループ / 出入り口の〇 → 本当のノードと〇
-export function realEnd(node: string, handle: string): { node: string; handle: string } {
+// グループ / 出入り口の〇 → 本当のノードと〇 (上下の〇は、同じ意味の左右の〇に戻す)
+export function realEnd(node: string, shown: string): { node: string; handle: string } {
+  const handle = plainHandle(shown);
   if (!node.startsWith('group:') && !isGateId(node)) return { node, handle };
   const i = handle.lastIndexOf('|');
   return i < 0 ? { node, handle } : { node: handle.slice(0, i), handle: handle.slice(i + 1) };

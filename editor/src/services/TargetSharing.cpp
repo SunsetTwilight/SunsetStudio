@@ -106,7 +106,10 @@ void shareDepth(const GraphDesc& before, GraphDesc& g, TargetSharing& out)
 			continue;
 		const auto* oldC   = old ? colorOf(*old) : nullptr;
 		const bool  linked = !oldC || oldC->res != color->res;
-		if (d && (!linked || d->as != Access::DSV))
+		// 色と深度の線を一緒に切ると、手前のパスは色の出力先も変わる。この編集で外れた深度は、つなぎ直しと見なさない
+		const auto* oldD = old ? depthOf(*old) : nullptr;
+		const bool  cut  = oldD && !oldD->res.empty();
+		if (d && (!linked || cut || d->as != Access::DSV))
 			continue;   // 手で切った深度
 		const std::string res = depthFor(g, p, color->res);
 		auto* port = findIf(p.outputs, [](const auto& r) { return r.as == Access::DSV; });

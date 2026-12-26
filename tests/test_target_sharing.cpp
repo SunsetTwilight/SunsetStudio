@@ -67,6 +67,21 @@ TEST_CASE("重ね方: $backbuffer に描く 2 つの描画ノードは、深度�
 	CHECK(re.passes[2].outputs[1].res == "depth");
 }
 
+TEST_CASE("重ね方: 色と深度を一緒に切ったら、手前のパスに深度を付け直さない")
+{
+	const std::string res = R"("c": { "format": "R8G8B8A8_Unorm", "size": { "relative": 1 } }, "c2": { "format": "R8G8B8A8_Unorm", "size": { "relative": 1 } },
+	  "depth": { "format": "D32_Float", "size": { "relative": 1 } })";
+	auto outs = [](const std::string& color, const std::string& depth) {
+		return R"({ "name": "color", "res": ")" + color + R"(", "as": "RTV0", "load": "auto" }, { "name": "depth", )" + depth + R"("as": "DSV", "load": "auto" })";
+	};
+	const std::string shared = R"("res": "depth", )";
+	const GraphDesc   before = load(graph(res, draw("A", outs("c", shared)) + "," + draw("B", outs("c", shared))));
+	GraphDesc         cut    = load(graph(res, draw("A", outs("c2", "")) + "," + draw("B", outs("c", shared))));
+	shareTargets(before, cut);
+	CHECK(cut.passes[0].outputs[1].res.empty());
+	CHECK(cut.passes[1].outputs[1].res == "depth");
+}
+
 TEST_CASE("重ね方: 深度は、同じ色に描く相手のもの → 大きさの合う depth → 新しく作る、の順に選ぶ")
 {
 	const std::string res = R"("c": { "format": "R8G8B8A8_Unorm", "size": { "width": 64, "height": 64 } },

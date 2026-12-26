@@ -852,6 +852,11 @@ input.viewer-range {
   height: 10px;
   border: 1px solid #111;
 }
+.rf-handle.rf-v { width: 9px; height: 9px; opacity: 0.6; }
+.rf-node:hover > .rf-handle.rf-v { opacity: 1; }
+/* 縦の線は間が狭く名前が重なるので、触れたときと選んだときだけ出す */
+.rf-edge.vertical .react-flow__edge-textwrapper { opacity: 0; }
+.rf-edge.vertical:hover .react-flow__edge-textwrapper, .rf-edge.vertical.flow-active .react-flow__edge-textwrapper, .react-flow__edge.rf-edge.vertical.selected .react-flow__edge-textwrapper { opacity: 1; }
 .rf-handle.write { background: var(--accent); }
 .rf-handle.read { background: #9aa3ad; }
 .rf-handle.new { background: #555b63; }

@@ -76,6 +76,7 @@ import {
   type XY,
 } from './model';
 import { copyNodes, pasteNodes, type NodeClip } from './copy';
+import { verticalEdges, verticalHandle } from './vertical';
 import { NEW_PORT, assignPorts, linkPort, newPortId, parsePortEdge, parsePortNode, readMeshPorts, uniquePortName, unlinkPort, withMeshPorts, type MeshPort } from './meshPorts';
 import { addToGroup, groupId, groupNodes, groupPositions, groupView, isGateId, parseGroupId, pruneGroups, readGroups, realEnd, renameGroup, takeOut, ungroup, type Groups } from './groups';
 import { edgesCrossing, type Point } from './cut';
@@ -364,25 +365,29 @@ function NodeEditor() {
     }));
   }, [view, showMeshes, objectId, localSel]);
   const selectedRes = selection?.kind === 'resource' ? selection.name : '';
-  const graphEdges: Edge[] = useMemo(
-    () =>
-      (view?.edges ?? []).map((e) => ({
+  // ノードが縦に並んでいる所の線は、上下の〇を通す。ドラッグ中も追うので、変わったときだけ線を作り直す
+  const verticalKey = useMemo(
+    () => (view ? verticalEdges(view.edges, nodes.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y, w: n.measured?.width ?? n.width ?? 0, h: n.measured?.height ?? n.initialHeight ?? 0 }))).join('\n') : ''),
+    [view, nodes],
+  );
+  const graphEdges: Edge[] = useMemo(() => {
+    const vertical = new Set(verticalKey.split('\n'));
+    return (view?.edges ?? []).map((e) => ({
         id: e.id,
         source: e.source,
-        sourceHandle: e.sourceHandle,
+        sourceHandle: vertical.has(e.id) ? verticalHandle(e.sourceHandle) : e.sourceHandle,
         target: e.target,
-        targetHandle: e.targetHandle,
+        targetHandle: vertical.has(e.id) ? verticalHandle(e.targetHandle) : e.targetHandle,
         label: e.label,
-        className: e.kind ? `rf-edge ${e.kind}` : `rf-edge ${e.write ? 'write' : 'read'}${e.res && e.res === selectedRes ? ' flow-active' : ''}`,
+        className: e.kind ? `rf-edge ${e.kind}` : `rf-edge ${e.write ? 'write' : 'read'}${e.res && e.res === selectedRes ? ' flow-active' : ''}${vertical.has(e.id) ? ' vertical' : ''}`,
         data: { res: e.res },
         labelBgPadding: [4, 2] as [number, number],
         labelBgBorderRadius: 3,
         // 入力の〇には線が 1 本だけなので、そこから線の端をつまめる (何もない所で離すと切れる)
         reconnectable: e.id.startsWith('w:') || e.kind === 'open' || e.kind === 'mesh' ? false : ('target' as const),
         ...(e.kind === 'open' ? { selectable: false, deletable: false, focusable: false } : {}),
-      })),
-    [view, selectedRes],
-  );
+      }));
+  }, [view, selectedRes, verticalKey]);
   // 選んだ線は、作り直しても選んだまま (Delete で消せるように) にする
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set());
   const edges = useMemo(() => [...meshEdges, ...graphEdges].map((e) => (selectedEdges.has(e.id) ? { ...e, selected: true } : e)), [meshEdges, graphEdges, selectedEdges]);
