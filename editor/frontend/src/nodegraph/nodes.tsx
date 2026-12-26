@@ -110,12 +110,28 @@ export const VerticalContext = createContext<Map<string, VerticalPorts>>(new Map
 function useVertical(id: string) {
   const v = useContext(VerticalContext).get(id);
   const measure = useUpdateNodeInternals();
-  const key = `${!!v?.in}${!!v?.out}`;
+  const key = v && (v.in || v.out) ? `${v.in}${v.out}${[...v.beside].join(' ')}` : '';
   useEffect(() => measure(id), [measure, id, key]);
   return { in: !!v?.in, out: !!v?.out, off: (dir: 'in' | 'out', handle: string) => !!v?.[dir] && !v.beside.has(`${dir}|${handle}`) };
 }
+// 〇の間。名前を出すときは広げる
+const dotStep = (dots: EdgeDot[], width: number, on: boolean) => Math.min(on ? 52 : 26, (width - 24) / Math.max(1, dots.length));
+// 縦の線がある側の〇の名前。ノードの中に、〇に合わせて縦書きで並べる
+function EdgeNames({ side, dots, width, on }: { side: 'top' | 'bottom'; dots: EdgeDot[]; width: number; on: boolean }) {
+  if (!on || !dots.some((d) => d.label)) return null;
+  const step = dotStep(dots, width, on);
+  return (
+    <div className={`rf-v-names ${side}`}>
+      {dots.map((d) => (
+        <span key={d.handle} style={{ width: step }} title={d.title}>
+          <span className="rf-v-name">{d.label}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
 function EdgeDots({ side, dots, width, on }: { side: 'top' | 'bottom'; dots: EdgeDot[]; width: number; on: boolean }) {
-  const step = Math.min(on ? 72 : 26, (width - 24) / Math.max(1, dots.length)); // 名前を出すときは間を広げる
+  const step = dotStep(dots, width, on);
   return (
     <>
       {dots.map((d, i) => (
@@ -127,9 +143,7 @@ function EdgeDots({ side, dots, width, on }: { side: 'top' | 'bottom'; dots: Edg
           className={`rf-handle rf-v ${d.kind}${on ? ' on' : ''}`}
           style={{ left: `calc(50% + ${(i - (dots.length - 1) / 2) * step}px)` }}
           title={d.title}
-        >
-          {on && d.label && <span className="rf-v-name" style={{ maxWidth: step - 12 }}>{d.label}</span>}
-        </Handle>
+        />
       ))}
     </>
   );
@@ -192,6 +206,7 @@ export function PassNode({ id, data, selected }: NodeProps & { data: PassFlowDat
     <div className={cls} title={diagTitle(rt) || undefined}>
       <EdgeDots side="top" dots={dots.top} width={PASS_WIDTH} on={v.in} />
       <EdgeDots side="bottom" dots={dots.bottom} width={PASS_WIDTH} on={v.out} />
+      <EdgeNames side="top" dots={dots.top} width={PASS_WIDTH} on={v.in} />
       <div className="rf-head">
         <span className={`rf-badge type-${data.type}`}>{TYPE_BADGE[data.type] ?? data.type}</span>
         <span className="rf-name">{data.name}</span>
@@ -284,6 +299,7 @@ export function PassNode({ id, data, selected }: NodeProps & { data: PassFlowDat
           </span>
         </div>
       </div>
+      <EdgeNames side="bottom" dots={dots.bottom} width={PASS_WIDTH} on={v.out} />
     </div>
   );
 }
@@ -397,9 +413,9 @@ export const BundleNode = memo(function BundleNode({ id, data, selected }: NodeP
 });
 
 const portTitle = (p: GroupPort) => `${p.owner}${p.label ? ` の ${p.label}` : ''}${p.open ? '\n外とはまだつながっていません。「全体」に戻って、グループの〇からつなぎます' : ''}`;
-function PortSide({ p, side, off = false }: { p?: GroupPort; side: 'in' | 'out'; off?: boolean }) {
+function PortSide({ p, side }: { p?: GroupPort; side: 'in' | 'out' }) {
   if (!p) return <span className={`rf-${side}`} />;
-  const dot = <Handle type={side === 'in' ? 'target' : 'source'} position={side === 'in' ? Position.Left : Position.Right} id={p.handle} isConnectable={!p.open && !off} className={`rf-handle ${p.kind}${p.open ? ' open' : ''}${off ? ' off' : ''}`} />;
+  const dot = <Handle type={side === 'in' ? 'target' : 'source'} position={side === 'in' ? Position.Left : Position.Right} id={p.handle} isConnectable={!p.open} className={`rf-handle ${p.kind}${p.open ? ' open' : ''}`} />;
   const owner = p.label ? <span className="rf-as rf-owner">{p.owner}</span> : null;
   return (
     <span className={`rf-${side}${p.open ? ' rf-open' : ''}`} title={portTitle(p)}>
@@ -419,7 +435,9 @@ export interface GroupView extends GroupNodeData {
 export function GroupNode({ id, data, selected }: NodeProps & { data: GroupView }) {
   const rt = data.runtime;
   const v = useVertical(id);
-  const off = (dir: 'in' | 'out', p?: GroupPort) => !!p && isFlow(p) && v.off(dir, p.handle);
+  // 縦につながった〇の名前は上下に出るので、左右の行は出さない
+  const inputs = data.inputs.filter((p) => !isFlow(p) || !v.off('in', p.handle));
+  const outputs = data.outputs.filter((p) => !isFlow(p) || !v.off('out', p.handle));
   const measure = useUpdateNodeInternals();
   const ports = [...data.inputs, ...data.outputs].map((p) => p.handle).join(' ') + data.inputs.length;
   useEffect(() => measure(id), [measure, id, ports]);
@@ -428,6 +446,7 @@ export function GroupNode({ id, data, selected }: NodeProps & { data: GroupView 
     <div className={cls} title={diagTitle(rt) || 'ダブルクリックで中に入る'}>
       <EdgeDots side="top" dots={flowDots(data.inputs)} width={GROUP_WIDTH} on={v.in} />
       <EdgeDots side="bottom" dots={flowDots(data.outputs)} width={GROUP_WIDTH} on={v.out} />
+      <EdgeNames side="top" dots={flowDots(data.inputs)} width={GROUP_WIDTH} on={v.in} />
       <div className="rf-head">
         <span className="rf-badge type-group">G</span>
         <span className="rf-name">{data.name}</span>
@@ -440,13 +459,14 @@ export function GroupNode({ id, data, selected }: NodeProps & { data: GroupView 
         {rt.shaderErrors && rt.shaderErrors.length > 0 && <span className="rf-shader-error" title={rt.shaderErrors.join(', ')}>エラー {rt.shaderErrors.length}</span>}
       </div>
       <div className="rf-rows">
-        {Array.from({ length: Math.max(data.inputs.length, data.outputs.length) }, (_, i) => (
+        {Array.from({ length: Math.max(inputs.length, outputs.length) }, (_, i) => (
           <div key={i} className="rf-row">
-            <PortSide p={data.inputs[i]} side="in" off={off('in', data.inputs[i])} />
-            <PortSide p={data.outputs[i]} side="out" off={off('out', data.outputs[i])} />
+            <PortSide p={inputs[i]} side="in" />
+            <PortSide p={outputs[i]} side="out" />
           </div>
         ))}
       </div>
+      <EdgeNames side="bottom" dots={flowDots(data.outputs)} width={GROUP_WIDTH} on={v.out} />
     </div>
   );
 }
@@ -485,14 +505,16 @@ export function GateNode({ id, data, selected }: NodeProps & { data: GateNodeDat
   return (
     <div className={`rf-node rf-gate${selected ? ' selected' : ''}`} title={data.side === 'in' ? 'グループの外から受け取るもの' : 'グループの外へ渡すもの'}>
       <EdgeDots side={data.side === 'in' ? 'bottom' : 'top'} dots={flowDots(data.ports)} width={GATE_WIDTH} on={v[dir]} />
+      {dir === 'in' && <EdgeNames side="top" dots={flowDots(data.ports)} width={GATE_WIDTH} on={v.in} />}
       <div className="rf-head">{data.side === 'in' ? '入口' : '出口'}</div>
       {data.ports.length === 0 && <div className="rf-sub">{data.side === 'in' ? '受け取るものはありません' : '渡すものはありません'}</div>}
-      {data.ports.map((p) => (
+      {data.ports.filter((p) => !isFlow(p) || !v.off(dir, p.handle)).map((p) => (
         <div key={p.handle} className="rf-row">
           {/* 入口は右の〇から中へ、出口は左の〇で中から受け取る */}
-          {p.kind === 'mesh' && data.side === 'in' ? <MeshPortRow p={p} /> : <PortSide p={p} side={dir} off={isFlow(p) && v.off(dir, p.handle)} />}
+          {p.kind === 'mesh' && data.side === 'in' ? <MeshPortRow p={p} /> : <PortSide p={p} side={dir} />}
         </div>
       ))}
+      {dir === 'out' && <EdgeNames side="bottom" dots={flowDots(data.ports)} width={GATE_WIDTH} on={v.out} />}
     </div>
   );
 }

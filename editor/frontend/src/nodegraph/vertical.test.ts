@@ -25,6 +25,16 @@ describe('ノードの上下の〇', () => {
     expect(at(box('B', 20, -130))).toBe(0); // 上にある
   });
 
+  it('名前が入って高さが変わっても、向きが行き来しない', () => {
+    const held = new Set(['A\nB']);
+    const at = (y: number, h: number, on: boolean) => verticalEdges([line('A', 'B')], [box('A', 0, 0, 200, h), box('B', 0, y)], on ? held : undefined).length;
+    expect(at(110, 100, false)).toBe(1);
+    expect(at(110, 200, true)).toBe(1); // 伸びて重なっても上下のまま
+    expect(at(110, 200, false)).toBe(0);
+    expect(at(90, 200, true)).toBe(0); // 半分より上に入ったら左右
+    expect(verticalEdges([line('A', 'B')], [box('A', 0, 0), box('B', 300, 130)], held)).toEqual([]);
+  });
+
   it('縦の線がある側だけ左右の〇を隠し、横の線がある〇は残す', () => {
     const e = (id: string, source: string, sourceHandle: string, target: string, targetHandle: string) => ({ id, source, sourceHandle, target, targetHandle });
     const v = verticalPorts([e('1', 'A', 'out:0', 'B', 'thru:0'), e('2', 'A', 'out:0', 'C', 'in:0'), e('3', 'A', 'out:1', 'B', 'thru:1')], new Set(['1', '3']));

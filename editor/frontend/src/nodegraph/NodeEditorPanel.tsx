@@ -76,7 +76,7 @@ import {
   type XY,
 } from './model';
 import { copyNodes, pasteNodes, type NodeClip } from './copy';
-import { verticalEdges, verticalHandle, verticalPorts } from './vertical';
+import { pairKey, verticalEdges, verticalHandle, verticalPorts } from './vertical';
 import { NEW_PORT, assignPorts, linkPort, newPortId, parsePortEdge, parsePortNode, readMeshPorts, uniquePortName, unlinkPort, withMeshPorts, type MeshPort } from './meshPorts';
 import { addToGroup, groupId, groupNodes, groupPositions, groupView, isGateId, parseGroupId, pruneGroups, readGroups, realEnd, renameGroup, takeOut, ungroup, type Groups } from './groups';
 import { edgesCrossing, type Point } from './cut';
@@ -366,10 +366,15 @@ function NodeEditor() {
   }, [view, showMeshes, objectId, localSel]);
   const selectedRes = selection?.kind === 'resource' ? selection.name : '';
   // ノードが縦に並んでいる所の線は、上下の〇を通す。ドラッグ中も追うので、変わったときだけ線を作り直す
-  const verticalKey = useMemo(
-    () => (view ? verticalEdges(view.edges, nodes.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y, w: n.measured?.width ?? n.width ?? 0, h: n.measured?.height ?? n.initialHeight ?? 0 }))).join('\n') : ''),
-    [view, nodes],
-  );
+  // まだ測っていないノードは数えない (仮の高さで決めると、そのまま向きが残る)
+  const verticalPairs = useRef<ReadonlySet<string>>(new Set());
+  const verticalKey = useMemo(() => {
+    if (!view) return '';
+    const boxes = nodes.flatMap((n) => (n.measured?.width && n.measured.height ? [{ id: n.id, x: n.position.x, y: n.position.y, w: n.measured.width, h: n.measured.height }] : []));
+    const ids = new Set(verticalEdges(view.edges, boxes, verticalPairs.current));
+    verticalPairs.current = new Set(view.edges.filter((e) => ids.has(e.id)).map(pairKey));
+    return [...ids].join('\n');
+  }, [view, nodes]);
   const verticalSides = useMemo(() => verticalPorts(view?.edges ?? [], new Set(verticalKey.split('\n'))), [view, verticalKey]);
   const graphEdges: Edge[] = useMemo(() => {
     const vertical = new Set(verticalKey.split('\n'));

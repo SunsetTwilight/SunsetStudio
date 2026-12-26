@@ -27,27 +27,32 @@ export const plainHandle = (handle: string) => (handle.endsWith(SUFFIX) ? handle
 const GAP = 4; // これより下に離れていれば「下にある」
 const OVERLAP = 0.35; // 横に重なる割合 (狭い方の幅に対して)
 
-function isBelow(s: Box, t: Box): boolean {
+export const pairKey = (e: { source: string; target: string }) => `${e.source}\n${e.target}`;
+
+// held: もう上下でつながっている。名前を中に出すとノードの高さが変わるので、渡す側の半分の高さに入るまでは上下のままにする
+//       (そうしないと、伸びる → 重なる → 左右に戻る → 縮む、をくり返す)
+function isBelow(s: Box, t: Box, held: boolean): boolean {
   const overlap = Math.min(s.x + s.w, t.x + t.w) - Math.max(s.x, t.x);
-  return t.y >= s.y + s.h + GAP && overlap >= OVERLAP * Math.min(s.w, t.w);
+  return t.y >= (held ? s.y + s.h / 2 : s.y + s.h + GAP) && overlap >= OVERLAP * Math.min(s.w, t.w);
 }
 
 // 上下の〇を通す線の id。間にほかのノードがあれば、線がその下に隠れるので左右を通す
-export function verticalEdges(edges: Line[], boxes: Box[]): string[] {
+export function verticalEdges(edges: Line[], boxes: Box[], held: ReadonlySet<string> = new Set()): string[] {
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const pairs = new Map<string, boolean>();
-  const check = (source: string, target: string) => {
+  const check = ({ source, target }: Line) => {
+    const on = held.has(pairKey({ source, target }));
     const [s, t] = [byId.get(source), byId.get(target)];
-    if (!s || !t || !isBelow(s, t)) return false;
+    if (!s || !t || !isBelow(s, t, on)) return false;
     const [a, b] = [s.x + s.w / 2, t.x + t.w / 2];
     const [left, right] = [Math.min(a, b), Math.max(a, b)];
-    return !boxes.some((o) => o !== s && o !== t && o.x < right && o.x + o.w > left && o.y + o.h > s.y + s.h && o.y < t.y);
+    return !boxes.some((o) => o !== s && o !== t && o.x < right && o.x + o.w > left && (on ? o.y > s.y + s.h / 2 : o.y + o.h > s.y + s.h) && o.y < t.y);
   };
   return edges
     .filter((e) => !e.kind)
     .filter((e) => {
-      const key = `${e.source}\n${e.target}`;
-      if (!pairs.has(key)) pairs.set(key, check(e.source, e.target));
+      const key = pairKey(e);
+      if (!pairs.has(key)) pairs.set(key, check(e));
       return pairs.get(key);
     })
     .map((e) => e.id);
