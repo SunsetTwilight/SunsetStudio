@@ -7,7 +7,9 @@
 //    scene.save     ファイルに書く
 //    scene.select   選んでいる物体 (ビューポートの辺の印)
 //    scene.pickAt   ビューポートのピクセルの下の物体 (テスト用。クリックの選択と同じ判定)
-//  イベント: scene.changed (版と保存の状態が変わった) / scene.picked (ビューポートのクリックで選んだ物体)
+//    gizmo.get / gizmo.set   ギズモの種類 (move / rotate / scale) と軸 (world / local)
+//  イベント: gizmo.changed (種類と軸) / scene.gizmo (ギズモで動かしている物体の値) / viewport.key (元に戻すなど)
+//            scene.changed (版と保存の状態が変わった) / scene.picked (ビューポートのクリックで選んだ物体)
 //  ファイルがなければ、既定のシーン (M4 までの固定の立方体と同じ並び) を書く。
 // ============================================================
 #include "EditorApp.h"
@@ -101,6 +103,7 @@ void EditorApp::loadProjectScene()
 		}
 	}
 	pushSceneToRenderer();
+	setGizmo(m_gizmo);
 	emitSceneChanged();
 }
 
@@ -116,9 +119,94 @@ void EditorApp::applySceneFromUndo(const SceneDesc& scene)
 	emitSceneChanged();
 }
 
+// ---- ギズモ ----
+namespace
+{
+Json gizmoJson(const GizmoSettings& s) { return { { "mode", toString(s.mode) }, { "space", toString(s.space) } }; }
+} // namespace
+
+void EditorApp::setGizmo(const GizmoSettings& s)
+{
+	m_gizmo = s;
+	m_render.postScene([s](GraphicsEngine&, ViewportRenderer* scene) { if (scene) scene->setGizmo(s); });
+	m_host.emit("gizmo.changed", gizmoJson(s));
+}
+
+// 描画スレッドではもう動いている。途中 (done = false) は表示だけ、離したらシーンに入れて履歴に 1 つ積む
+void EditorApp::onGizmo(const SceneObject& object, bool done)
+{
+	m_host.emit("scene.gizmo", { { "id", object.id }, { "position", object.position }, { "rotation", object.rotation },
+	                             { "scale", object.scale }, { "done", done } });
+	if (!done || !m_project)
+		return;
+	for (SceneObject& o : m_sceneData.objects)
+	{
+		if (o.id != object.id)
+			continue;
+		const bool moved = o.position != object.position, turned = o.rotation != object.rotation, scaled = o.scale != object.scale;
+		if (!moved && !turned && !scaled)
+			return;
+		Json before = sceneToJson(m_sceneData);
+		o.position = object.position;
+		o.rotation = object.rotation;
+		o.scale    = object.scale;
+		m_sceneDirty = true;
+		++m_sceneRevision;
+		pushSceneToRenderer();
+		recordEdit({ (o.name.empty() ? o.id : o.name) + (moved ? ": 移動" : turned ? ": 回転" : ": 拡大"), "scene", m_sceneFile,
+		             std::move(before), sceneToJson(m_sceneData) });
+		emitSceneChanged();
+		return;
+	}
+}
+
+// ビューポートで押したキー (WebView には届かない)
+bool EditorApp::onViewportKey(unsigned key, bool ctrl, bool shift)
+{
+	if (ctrl)
+	{
+		const char* name = key == 'Z' ? (shift ? "redo" : "undo") : key == 'Y' ? "redo" : key == 'S' && !shift ? "save" : nullptr;
+		if (!name)
+			return false;
+		m_host.emit("viewport.key", { { "key", name } });
+		return true;
+	}
+	GizmoSettings s = m_gizmo;
+	switch (key)
+	{
+	case 'W': s.mode = GizmoMode::Move;   break;
+	case 'E': s.mode = GizmoMode::Rotate; break;
+	case 'R': s.mode = GizmoMode::Scale;  break;
+	case 'X': s.space = s.space == GizmoSpace::World ? GizmoSpace::Local : GizmoSpace::World; break;
+	default:  return false;
+	}
+	setGizmo(s);
+	return true;
+}
+
 void EditorApp::registerSceneMethods()
 {
 	Bridge& b = m_host.bridge();
+
+	// handles は掴めるところのビューポートのピクセル (テスト用)
+	b.registerMethod("gizmo.get", [this](const Json&, Bridge::Reply r) {
+		const Json j = gizmoJson(m_gizmo);
+		const uint32_t w = m_viewport.width(), h = m_viewport.height();
+		const float dpi = m_viewport.dpiScale();
+		m_render.postScene([this, r, j, w, h, dpi](GraphicsEngine&, ViewportRenderer* scene) {
+			Json out = j;
+			out["handles"] = scene && w && h ? scene->gizmoHandles(GizmoView::from(m_render.camera(), w, h, dpi)) : Json::object();
+			r.ok(out);
+		});
+	});
+	b.registerMethod("gizmo.set", [this](const Json& p, Bridge::Reply r) {
+		const auto mode  = gizmoModeFrom(p.value("mode", std::string(toString(m_gizmo.mode))));
+		const auto space = gizmoSpaceFrom(p.value("space", std::string(toString(m_gizmo.space))));
+		if (!mode || !space)
+			return r.error(BridgeError::InvalidParams, "mode は move / rotate / scale、space は world / local です");
+		setGizmo({ *mode, *space });
+		r.ok(gizmoJson(m_gizmo));
+	});
 
 	b.registerMethod("scene.get", [this](const Json&, Bridge::Reply r) {
 		if (!m_project)

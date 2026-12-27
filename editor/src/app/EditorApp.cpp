@@ -439,6 +439,7 @@ int EditorApp::run()
 	// タイトルバーは UI が描く (メニューバーを兼ねる)。--native-titlebar なら OS のまま
 	if (!m_options.nativeTitleBar)
 		m_host.enableCustomFrame([this](bool maximized) { m_host.emit("window.state", { { "maximized", maximized } }); });
+	m_viewport.onKey = [this](unsigned key, bool ctrl, bool shift) { return onViewportKey(key, ctrl, shift); };
 	if (!m_viewport.create(m_host.nativeWindow()))
 	{
 		std::cerr << "[SunsetEditor] ビューポートのウィンドウを作れませんでした\n";
@@ -500,6 +501,9 @@ int EditorApp::run()
 			m_render.postScene([id](GraphicsEngine&, ViewportRenderer* scene) { if (scene) scene->setSelection(id); });
 			m_host.emit("scene.picked", { { "id", id } });
 		});
+	};
+	callbacks.gizmo = [this](const SceneObject& o, bool done) {
+		m_host.post([this, o, done] { onGizmo(o, done); });
 	};
 	callbacks.texturesNeeded = [this](const std::vector<std::string>& ids) {
 		m_host.post([this, ids] {

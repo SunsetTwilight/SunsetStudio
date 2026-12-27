@@ -9,6 +9,7 @@
 #include <windowsx.h>
 
 #include <cstdlib>
+#include <utility>
 
 namespace studio
 {
@@ -134,6 +135,28 @@ CameraInput ViewportWindow::takeInput()
 	return out;
 }
 
+std::vector<PointerEvent> ViewportWindow::takePointer()
+{
+	std::lock_guard lock(m_inputMutex);
+	return std::exchange(m_pointer, {});
+}
+
+// 続いた移動は最後の 1 つにまとめる
+void ViewportWindow::pushPointer(PointerEvent e)
+{
+	std::lock_guard lock(m_inputMutex);
+	if (e.type == PointerEvent::Type::Move && !m_pointer.empty() && m_pointer.back().type == e.type)
+		m_pointer.back() = e;
+	else
+		m_pointer.push_back(e);
+}
+
+float ViewportWindow::dpiScale() const
+{
+	const UINT dpi = m_hwnd ? GetDpiForWindow(hwndOf(m_hwnd)) : 0;
+	return dpi ? static_cast<float>(dpi) / 96.0f : 1.0f;
+}
+
 void ViewportWindow::beginDrag(Drag mode, intptr_t lp)
 {
 	m_drag  = mode;
@@ -161,6 +184,7 @@ intptr_t ViewportWindow::handleMessage(unsigned msg, uintptr_t wp, intptr_t lp, 
 		return MA_ACTIVATE;
 	case WM_LBUTTONDOWN:
 		beginDrag(Drag::Orbit, lp);
+		pushPointer({ PointerEvent::Type::Down, GET_X_LPARAM(lp), GET_Y_LPARAM(lp), (wp & MK_CONTROL) != 0, false });
 		m_downX = GET_X_LPARAM(lp);
 		m_downY = GET_Y_LPARAM(lp);
 		m_moved = 0;
@@ -171,12 +195,8 @@ intptr_t ViewportWindow::handleMessage(unsigned msg, uintptr_t wp, intptr_t lp, 
 		return 0;
 	case WM_LBUTTONUP:
 		// ほとんど動かさずに離したらクリック (物体を選ぶ)
-		if (m_drag == Drag::Orbit && m_moved <= 4)
-		{
-			const int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
-			if (x >= 0 && y >= 0)
-				m_click = (static_cast<int64_t>(x) << 32) | static_cast<int64_t>(y);
-		}
+		if (m_drag == Drag::Orbit)
+			pushPointer({ PointerEvent::Type::Up, GET_X_LPARAM(lp), GET_Y_LPARAM(lp), (wp & MK_CONTROL) != 0, m_moved <= 4 });
 		[[fallthrough]];
 	case WM_MBUTTONUP:
 	case WM_RBUTTONUP:
@@ -187,6 +207,9 @@ intptr_t ViewportWindow::handleMessage(unsigned msg, uintptr_t wp, intptr_t lp, 
 		}
 		return 0;
 	case WM_CAPTURECHANGED:
+		// ほかのウィンドウに取られた (Alt+Tab など): その位置で離したことにする
+		if (m_drag == Drag::Orbit)
+			pushPointer({ PointerEvent::Type::Up, m_lastX, m_lastY, false, false });
 		m_drag = Drag::None;
 		return 0;
 	case WM_MOUSELEAVE:
@@ -211,9 +234,14 @@ intptr_t ViewportWindow::handleMessage(unsigned msg, uintptr_t wp, intptr_t lp, 
 		m_moved += std::abs(x - m_lastX) + std::abs(y - m_lastY);
 		m_lastX = x;
 		m_lastY = y;
+		if (m_drag == Drag::Orbit)
+		{
+			pushPointer({ PointerEvent::Type::Move, x, y, (wp & MK_CONTROL) != 0, false });
+			return 0;
+		}
 		std::lock_guard lock(m_inputMutex);
-		if (m_drag == Drag::Orbit) { m_input.orbitX += dx; m_input.orbitY += dy; }
-		else                       { m_input.panX   += dx; m_input.panY   += dy; }
+		m_input.panX += dx;
+		m_input.panY += dy;
 		return 0;
 	}
 	case WM_MOUSEWHEEL:
@@ -223,13 +251,25 @@ intptr_t ViewportWindow::handleMessage(unsigned msg, uintptr_t wp, intptr_t lp, 
 		return 0;
 	}
 	case WM_KEYDOWN:
-		if (wp == 'F')
+	{
+		const bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
+		if (wp == VK_ESCAPE && m_drag == Drag::Orbit)
+		{
+			pushPointer({ PointerEvent::Type::Cancel, m_lastX, m_lastY, false, false });
+			m_drag = Drag::None;
+			ReleaseCapture();
+			return 0;
+		}
+		if (!(lp & (1 << 30)) && m_drag == Drag::None && onKey && onKey(static_cast<unsigned>(wp), ctrl, shift))
+			return 0;
+		if (wp == 'F' && !ctrl)
 		{
 			std::lock_guard lock(m_inputMutex);
 			m_input.reset = true;
 			return 0;
 		}
 		break;
+	}
 	default:
 		break;
 	}

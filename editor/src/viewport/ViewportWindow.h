@@ -9,13 +9,16 @@
 //  スレッド: create / destroy / setRect は UI スレッド (ウィンドウを作ったスレッド) から呼ぶ。
 //            takeInput / size / visible はどのスレッドからでもよい (描画スレッドが毎フレーム読む)。
 //
-//  マウス: 左ドラッグ = 回転、中 / 右ドラッグ = 平行移動、ホイール = ズーム、F キー = 視点を戻す、
+//  マウス: 左ドラッグ = 回転 (ギズモの上から始めたら物体を動かす)、中 / 右ドラッグ = 平行移動、ホイール = ズーム、
 //          左クリック (ほとんど動かさずに離す) = 物体を選ぶ
+//          左ボタンは takePointer で順番どおりに渡し、回転かギズモかは描画スレッドが決める (カメラと物体を持つため)
+//  キー: F = 視点を戻す、ドラッグ中の Esc = 取り消す。ほかは onKey に渡す
 // ============================================================
 
 #include <atomic>
 #include <vector>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 
 namespace studio
@@ -23,12 +26,22 @@ namespace studio
 // 前回の takeInput から積もったカメラの入力 (ピクセル / ホイールの段数)
 struct CameraInput
 {
-	float orbitX = 0, orbitY = 0;   // 左ドラッグ
+	float orbitX = 0, orbitY = 0;   // 左ドラッグ (描画スレッドが takePointer から入れる)
 	float panX   = 0, panY   = 0;   // 中 / 右ドラッグ
 	float zoom   = 0;               // ホイール (奥へ回すと正)
 	bool  reset  = false;           // F キー
 
 	bool empty() const { return orbitX == 0 && orbitY == 0 && panX == 0 && panY == 0 && zoom == 0 && !reset; }
+};
+
+// 左ボタンの操作 (起きた順)
+struct PointerEvent
+{
+	enum class Type { Down, Move, Up, Cancel };
+	Type type  = Type::Move;
+	int  x = 0, y = 0;
+	bool ctrl  = false;   // 決まった幅で動かす
+	bool click = false;   // Up: ほとんど動かさずに離した
 };
 
 class ViewportWindow
@@ -62,15 +75,13 @@ public:
 
 	// 積もった入力を取り出して空にする (どのスレッドからでもよい)
 	CameraInput takeInput();
-	// 最後の左クリックの位置を取り出す (どのスレッドからでもよい)。なければ false
-	bool takeClick(int& x, int& y)
-	{
-		const int64_t v = m_click.exchange(-1);
-		if (v < 0) return false;
-		x = static_cast<int>(v >> 32);
-		y = static_cast<int>(v & 0xFFFFFFFF);
-		return true;
-	}
+	// 積もった左ボタンの操作を取り出す (どのスレッドからでもよい)
+	std::vector<PointerEvent> takePointer();
+
+	// 押したキー (UI スレッドで呼ばれる)。処理したら true
+	std::function<bool(unsigned key, bool ctrl, bool shift)> onKey;
+	// 画面の拡大率 (96 DPI = 1)。どのスレッドからでもよい
+	float dpiScale() const;
 
 	// マウスのカーソルの位置 (クライアント座標のピクセル)。ウィンドウの外なら false (どのスレッドからでもよい)
 	bool cursor(int& x, int& y) const
@@ -89,6 +100,7 @@ private:
 	enum class Drag { None, Orbit, Pan };
 
 	void beginDrag(Drag mode, intptr_t lp);
+	void pushPointer(PointerEvent e);
 
 	void*                 m_hwnd   = nullptr;
 	std::atomic<void*>    m_parent { nullptr };
@@ -103,7 +115,7 @@ private:
 	bool                 m_tracking = false; // WM_MOUSELEAVE を頼んだ
 	int                  m_downX = 0, m_downY = 0;   // 左ボタンを押した位置 (クリックの判定)
 	int                  m_moved = 0;                // 押してから動いた距離 (ピクセル、マンハッタン)
-	std::atomic<int64_t> m_click { -1 };             // (x << 32) | y、なければ -1
+	std::vector<PointerEvent> m_pointer;             // m_inputMutex で守る
 
 	std::mutex  m_inputMutex;
 	CameraInput m_input;

@@ -152,6 +152,7 @@ input {
 }
 
 .viewport {
+  position: relative;
   height: 100%;
   display: flex;
   background: #121315;
@@ -1083,6 +1084,24 @@ input.viewer-range {
   border: none;
   background: transparent;
 }
+.gizmo-bar {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 1;
+  display: flex;
+  background: var(--panel);
+}
+.gizmo-bar button {
+  padding: 2px 8px;
+  border-radius: 0;
+  font-size: 11px;
+}
+.gizmo-bar button.active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
 .viewport-floating {
   display: flex;
   flex-direction: column;

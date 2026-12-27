@@ -79,6 +79,8 @@ public:
 		std::function<void(const ResourceViewer::Probe& probe, const std::string& status)> viewer;
 		// ビューポートのクリックで選んだ物体 (空なら何もないところ)
 		std::function<void(const std::string& id)> picked;
+		// ギズモで物体を動かしている (done = false。約 30 回 / 秒)、離した (done = true)、取り消した (値は始める前)
+		std::function<void(const SceneObject& object, bool done)> gizmo;
 		// シェーダーのホットリロードの結果 (path はエンジンが使ったパス)
 		std::function<void(const std::string& path, bool ok)> shaderReloaded;
 		// 描画ノードのリソースが使うテクスチャで、まだ届いていないもの (アセットの ID)
@@ -145,6 +147,8 @@ private:
 	// 後片付けの処理を積む。スレッドが止まっていれば、代わりに fallback をその場で呼ぶ
 	void postAlways(Task task, std::function<void()> fallback);
 	void renderFrame(GraphicsEngine& engine);
+	// 左ボタン: ギズモの上から始めたら物体を動かし、それ以外はカメラの回転 (input に足す) とクリックの選択
+	void handlePointer(GraphicsEngine& engine, CameraInput& input, uint32_t w, uint32_t h);
 	void releaseViewport(GraphicsEngine& engine);
 	void pollAssets();
 	void closeScene(GraphicsEngine& engine);
@@ -169,6 +173,9 @@ private:
 	RenderWindow*   m_window   = nullptr;
 	uint32_t        m_windowW  = 0, m_windowH = 0;
 	OrbitCamera     m_camera;
+	int             m_pointerX = 0, m_pointerY = 0;   // 左ドラッグの最後の位置
+	bool            m_orbiting = false;               // 左ドラッグで回している
+	std::chrono::steady_clock::time_point m_gizmoReport {};
 	IRenderTarget*  m_offscreen = nullptr;   // ビューポートが見えないときの $backbuffer
 	uint32_t        m_offscreenW = 0, m_offscreenH = 0;
 

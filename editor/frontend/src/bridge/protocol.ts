@@ -51,6 +51,19 @@ export interface FrameStats {
 }
 
 // ビューポートの矩形。WebView のクライアント座標の CSS px と devicePixelRatio
+// ビューポートのギズモ (選んだ物体を動かす)
+export interface GizmoState {
+  mode: 'move' | 'rotate' | 'scale';
+  space: 'world' | 'local';
+}
+// ギズモで動かしている途中の物体の値
+export interface GizmoLive {
+  id: string;
+  position: [number, number, number];
+  rotation: [number, number, number];
+  scale: [number, number, number];
+}
+
 export interface ViewportRect {
   x: number;
   y: number;
@@ -505,6 +518,8 @@ export interface Methods {
   'scene.set': { params: { scene: SceneJson; label?: string }; result: { revision: number; dirty: boolean; warnings: string[] } };
   'scene.save': { params: Record<string, never>; result: { revision: number; dirty: boolean } };
   'scene.select': { params: { id: string }; result: { id: string } };
+  'gizmo.get': { params: Record<string, never>; result: GizmoState & { handles: Record<string, [number, number]> } };
+  'gizmo.set': { params: Partial<GizmoState>; result: GizmoState };
   'scene.pickAt': { params: { x: number; y: number }; result: { id: string } };
   'scene.nodeResources': { params: { id: string }; result: { id: string; nodes: NodeResourceInfo[] } };
   'library.list': { params: Record<string, never>; result: LibraryInfo };
@@ -573,6 +588,9 @@ export interface Events {
   'shader.reloaded': { path: string };
   'scene.changed': { revision: number; dirty: boolean };
   'scene.picked': { id: string };
+  'gizmo.changed': GizmoState;
+  'scene.gizmo': GizmoLive & { done: boolean };
+  'viewport.key': { key: 'undo' | 'redo' | 'save' };
   'library.changed': Record<string, never>;
   'window.state': { maximized: boolean };
 }

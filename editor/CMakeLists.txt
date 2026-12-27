@@ -47,6 +47,8 @@ add_library(studio_services STATIC
     src/services/TargetSharing.cpp
     src/services/StateNodes.h         # 深度の設定と重ね方のノードを、パイプラインに反映する
     src/services/StateNodes.cpp
+    src/services/Gizmo.h              # ビューポートのギズモ (形、掴む判定、ドラッグの計算)
+    src/services/Gizmo.cpp
     src/services/TextLines.h
     src/services/ShaderIo.h           # 入出力の宣言ファイル (.io.hlsli)
     src/services/ShaderIo.cpp
@@ -89,6 +91,8 @@ add_executable(SunsetEditor
     src/render/NodeResources.cpp
     src/render/SelectionOutline.h
     src/render/SelectionOutline.cpp
+    src/render/GizmoOverlay.h
+    src/render/GizmoOverlay.cpp
     src/render/UnassignedOverlay.h
     src/render/UnassignedOverlay.cpp
     src/render/ModelCache.h

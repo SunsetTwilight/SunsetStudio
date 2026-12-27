@@ -16,6 +16,7 @@
 //  描画スレッドだけが使う。
 // ============================================================
 
+#include "GizmoOverlay.h"
 #include "LightSystem.h"
 #include "ModelCache.h"
 #include "NodeResources.h"
@@ -86,6 +87,22 @@ public:
 	// ビューポートのピクセル (x, y) の下の物体の id (なければ空)
 	std::string pick(int x, int y, uint32_t width, uint32_t height, const OrbitCamera& camera) const;
 
+	// ---- ギズモ (選んでいる物体を動かす。形と計算は services/Gizmo) ----
+	void          setGizmo(const GizmoSettings& s);
+	GizmoSettings gizmo() const { return m_gizmo; }
+	bool          gizmoDragging() const { return m_drag.active(); }
+	// カーソルの下を明るくする (毎フレーム。x < 0 なら外)
+	void          gizmoHover(const GizmoView& v, float x, float y);
+	// 掴めるところなら始めて true
+	bool          gizmoBegin(const GizmoView& v, float x, float y);
+	// 動かして、描く物体に反映する。変わったら true
+	bool          gizmoMove(GraphicsEngine& engine, const GizmoView& v, float x, float y, bool snap);
+	// 終わる。cancel なら始める前に戻す。動かした物体 (いなければ nullptr) を返す
+	const SceneObject* gizmoEnd(GraphicsEngine& engine, bool cancel);
+	const SceneObject* gizmoObject() const;
+	// 掴めるところの画面の位置 (テスト用): { "x": [px, py], … }
+	Json          gizmoHandles(const GizmoView& v) const;
+
 	ResourceViewer& viewer() { return m_viewer; }
 	bool            viewerOk() const { return m_viewerOk; }
 
@@ -152,6 +169,13 @@ private:
 	bool                m_viewerOk = false;
 	SelectionOutline    m_outline;
 	bool                m_outlineOk = false;
+	GizmoOverlay        m_gizmoOverlay;
+	bool                m_gizmoOk = false;
+	GizmoSettings       m_gizmo;
+	GizmoDrag           m_drag;
+	GizmoPart           m_gizmoHot = GizmoPart::None;
+	float               m_gizmoPixel = 1;                    // 画面の拡大率 (gizmoHover で覚える)
+	std::vector<GizmoShape> gizmoShapes(const GizmoView& v, GizmoPart hot) const;   // 出さないときは空
 	UnassignedOverlay   m_unassigned;
 	bool                m_unassignedOk = false;
 	SceneDesc           m_sceneDesc;     // 選択の判定に使う

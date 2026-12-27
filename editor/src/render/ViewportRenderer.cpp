@@ -115,6 +115,10 @@ bool ViewportRenderer::init(GraphicsEngine& engine, ShaderLibrary& shaders, cons
 		m_outlineOk = m_outline.init(engine, outlineError);
 		if (!m_outlineOk)
 			m_viewerError += (m_viewerError.empty() ? "" : "\n") + outlineError;
+		std::string gizmoError;
+		m_gizmoOk = m_gizmoOverlay.init(engine, gizmoError);
+		if (!m_gizmoOk)
+			m_viewerError += (m_viewerError.empty() ? "" : "\n") + gizmoError;
 		std::string overlayError;
 		m_unassignedOk = m_unassigned.init(engine, overlayError);
 		if (!m_unassignedOk)
@@ -144,6 +148,10 @@ void ViewportRenderer::shutdown(GraphicsEngine& engine)
 	m_viewerOk = false;
 	m_outline.shutdown(engine);
 	m_outlineOk = false;
+	m_gizmoOverlay.shutdown(engine);
+	m_gizmoOk = false;
+	m_drag.end();
+	m_gizmoHot = GizmoPart::None;
 	m_unassigned.shutdown(engine);
 	m_unassignedOk = false;
 	m_sceneDesc = {};
@@ -293,6 +301,12 @@ void ViewportRenderer::render(GraphicsEngine& engine, IRenderTarget* rt, uint32_
 			for (const Object& o : m_objects)
 				if (o.id == m_selection && o.visible)
 					m_outline.record(cb, rt, width, height, fc.viewProj, o.box);
+	}
+	// 選んでいるライトの範囲と、ギズモ
+	if (m_gizmoOk && !m_selection.empty())
+	{
+		const GizmoView v = GizmoView::from(camera, width, height, m_gizmoPixel);
+		m_gizmoOverlay.record(engine, cb, rt, width, height, gizmoShapes(v, m_drag.active() ? m_drag.part() : m_gizmoHot));
 	}
 	if (m_viewerOk)
 		m_viewer.record(engine, cb, *m_executor, rt, width, height, cursorX, cursorY, camera.zNear(), camera.zFar());
@@ -487,6 +501,146 @@ void ViewportRenderer::updateObjects(GraphicsEngine& engine)
 		std::copy(m.begin(), m.end(), m_shadowViewProj.m);
 		m_lights.setShadow(m_shadowViewProj, shadowLight->shadow.bias, shadowLight->shadow.normalBias, shadowLight->shadow.softness);
 	}
+}
+
+// ---- ギズモ ----
+const SceneObject* ViewportRenderer::gizmoObject() const
+{
+	if (!m_gizmoOk || m_selection.empty() || (m_viewerOk && m_viewer.settings().enabled))
+		return nullptr;
+	for (const Object& o : m_objects)
+		if (o.id == m_selection)
+			return o.visible ? m_sceneDesc.find(m_selection) : nullptr;
+	return nullptr;
+}
+
+std::vector<GizmoShape> ViewportRenderer::gizmoShapes(const GizmoView& v, GizmoPart hot) const
+{
+	std::vector<GizmoShape> out;
+	const SceneObject* o = gizmoObject();
+	if (!o)
+		return out;
+	const Matrix     parent = parentMatrix(m_sceneDesc, *o);
+	const GizmoFrame f      = gizmoFrame(*o, parent, m_gizmo, v);
+	if (o->light)
+		if (const LightTypeDef* t = m_lights.type(o->light->type))
+		{
+			const std::vector<float> values = packLightParams(*t, o->light->params);
+			auto param = [&](const char* name) {
+				for (const LightParamDef& p : t->params)
+					if (p.name == name && p.offset < values.size())
+						return values[p.offset];
+				return 0.0f;
+			};
+			GizmoLight l;
+			l.shape    = t->shape.empty() ? t->id : t->shape;
+			l.position = f.origin;
+			for (const Object& w : m_objects)
+				if (w.id == o->id)
+				{
+					Matrix m;
+					std::copy(w.world.m, w.world.m + 16, m.begin());
+					const auto d = lightDirection(m);
+					l.direction = { d[0], d[1], d[2] };
+				}
+			l.range = param("range");
+			l.inner = param("innerAngle");
+			l.outer = param("outerAngle");
+			out.push_back(buildLightShape(l, v));
+		}
+	if (o->light && m_gizmo.mode == GizmoMode::Scale)
+		return out;   // ライトの大きさは意味がない
+	for (GizmoShape& s : buildGizmo(f, m_gizmo.mode, v, hot))
+		out.push_back(std::move(s));
+	return out;
+}
+
+void ViewportRenderer::setGizmo(const GizmoSettings& s)
+{
+	if (!m_drag.active())
+		m_gizmo = s;
+}
+
+void ViewportRenderer::gizmoHover(const GizmoView& v, float x, float y)
+{
+	m_gizmoPixel = v.pixel;
+	m_gizmoHot   = x < 0 || y < 0 ? GizmoPart::None : hitGizmo(gizmoShapes(v, GizmoPart::None), x, y, v.pixel);
+}
+
+bool ViewportRenderer::gizmoBegin(const GizmoView& v, float x, float y)
+{
+	const GizmoPart part = hitGizmo(gizmoShapes(v, GizmoPart::None), x, y, v.pixel);
+	const SceneObject* o = gizmoObject();
+	if (part == GizmoPart::None || !o)
+		return false;
+	const Matrix parent = parentMatrix(m_sceneDesc, *o);
+	m_drag.begin(part, m_gizmo, gizmoFrame(*o, parent, m_gizmo, v), v, x, y, *o, parent);
+	return m_drag.active();
+}
+
+bool ViewportRenderer::gizmoMove(GraphicsEngine& engine, const GizmoView& v, float x, float y, bool snap)
+{
+	if (!m_drag.active())
+		return false;
+	for (SceneObject& o : m_sceneDesc.objects)
+		if (o.id == m_drag.original().id)
+		{
+			const SceneObject before = o;
+			if (!m_drag.update(v, x, y, snap, o) ||
+			    (o.position == before.position && o.rotation == before.rotation && o.scale == before.scale))
+				return false;
+			updateObjects(engine);
+			return true;
+		}
+	m_drag.end();   // 物体がなくなった
+	return false;
+}
+
+const SceneObject* ViewportRenderer::gizmoEnd(GraphicsEngine& engine, bool cancel)
+{
+	if (!m_drag.active())
+		return nullptr;
+	const SceneObject start = m_drag.original();
+	m_drag.end();
+	for (SceneObject& o : m_sceneDesc.objects)
+		if (o.id == start.id)
+		{
+			if (cancel)
+			{
+				o.position = start.position;
+				o.rotation = start.rotation;
+				o.scale    = start.scale;
+				updateObjects(engine);
+			}
+			return &o;
+		}
+	return nullptr;
+}
+
+Json ViewportRenderer::gizmoHandles(const GizmoView& v) const
+{
+	Json j = Json::object();
+	const SceneObject* o = gizmoObject();
+	if (!o || (o->light && m_gizmo.mode == GizmoMode::Scale))
+		return j;
+	const auto shapes = buildGizmo(gizmoFrame(*o, parentMatrix(m_sceneDesc, *o), m_gizmo, v), m_gizmo.mode, v);
+	for (const GizmoShape& s : shapes)
+	{
+		if (s.part == GizmoPart::None)
+			continue;
+		// その部分として掴める点を 1 つ選ぶ (先のほうから)
+		for (auto p = s.prims.rbegin(); p != s.prims.rend(); ++p)
+		{
+			const bool  tri = p->half < 0;
+			const float x = tri ? (p->ax + p->bx + p->cx) / 3 : (p->ax + p->bx) / 2, y = tri ? (p->ay + p->by + p->cy) / 3 : (p->ay + p->by) / 2;
+			if (hitGizmo(shapes, x, y, v.pixel) == s.part)
+			{
+				j[toString(s.part)] = { x, y };
+				break;
+			}
+		}
+	}
+	return j;
 }
 
 std::string ViewportRenderer::pick(int x, int y, uint32_t width, uint32_t height, const OrbitCamera& camera) const

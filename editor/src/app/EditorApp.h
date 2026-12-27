@@ -238,6 +238,10 @@ private:
 	SceneDesc   m_sceneData;
 	std::string m_sceneFile;
 	std::string m_sceneError;      // 読めなかった理由 (空でなければ編集 / 保存を断る)
+	void setGizmo(const GizmoSettings& s);   // UI スレッド。描画スレッドと UI に伝える
+	void onGizmo(const SceneObject& object, bool done);
+	bool onViewportKey(unsigned key, bool ctrl, bool shift);
+	GizmoSettings m_gizmo;
 	std::string m_sceneSelection;
 	uint64_t    m_sceneRevision = 0;
 	bool        m_sceneDirty    = false;

@@ -277,6 +277,55 @@ void RenderThread::notifyGraph()
 	}
 }
 
+void RenderThread::handlePointer(GraphicsEngine& engine, CameraInput& input, uint32_t w, uint32_t h)
+{
+	using Type = PointerEvent::Type;
+	const std::vector<PointerEvent> events = m_viewport->takePointer();
+	if (events.empty())
+		return;
+	const GizmoView view = GizmoView::from(m_camera, w, h, m_viewport->dpiScale());
+	for (const PointerEvent& e : events)
+	{
+		const float x = static_cast<float>(e.x), y = static_cast<float>(e.y);
+		switch (e.type)
+		{
+		case Type::Down:
+			m_orbiting = !m_scene.gizmoBegin(view, x, y);
+			break;
+		case Type::Move:
+			if (m_scene.gizmoDragging())
+			{
+				const auto now = std::chrono::steady_clock::now();
+				if (m_scene.gizmoMove(engine, view, x, y, e.ctrl) && m_callbacks.gizmo && now - m_gizmoReport >= std::chrono::milliseconds(33))
+				{
+					m_gizmoReport = now;
+					if (const SceneObject* o = m_scene.gizmoObject())
+						m_callbacks.gizmo(*o, false);
+				}
+			}
+			else if (m_orbiting)
+			{
+				input.orbitX += x - static_cast<float>(m_pointerX);
+				input.orbitY += y - static_cast<float>(m_pointerY);
+			}
+			break;
+		case Type::Up:
+		case Type::Cancel:
+			if (m_scene.gizmoDragging())
+			{
+				if (const SceneObject* o = m_scene.gizmoEnd(engine, e.type == Type::Cancel); o && m_callbacks.gizmo)
+					m_callbacks.gizmo(*o, true);
+			}
+			else if (m_orbiting && e.click && e.x >= 0 && e.y >= 0 && m_callbacks.picked)
+				m_callbacks.picked(m_scene.pick(e.x, e.y, w, h, m_camera));   // クリックで物体を選ぶ (CPU で光線と箱を判定する)
+			m_orbiting = false;
+			break;
+		}
+		m_pointerX = e.x;
+		m_pointerY = e.y;
+	}
+}
+
 void RenderThread::renderFrame(GraphicsEngine& engine)
 {
 	const bool     toViewport = viewportDrawable();
@@ -360,16 +409,16 @@ void RenderThread::renderFrame(GraphicsEngine& engine)
 	int cx = -1, cy = -1;
 	if (toViewport)
 	{
-		m_camera.apply(m_viewport->takeInput(), static_cast<float>(h));
+		CameraInput input = m_viewport->takeInput();
+		handlePointer(engine, input, w, h);
+		m_camera.apply(input, static_cast<float>(h));
 		if (!m_window->acquireNextBuffer())
 			return;
 		target = m_window->getRenderTarget();
 		if (!m_viewport->cursor(cx, cy))
 			cx = cy = -1;
-		// クリックで物体を選ぶ (CPU で光線と箱を判定する)
-		int px = 0, py = 0;
-		if (m_viewport->takeClick(px, py) && m_callbacks.picked)
-			m_callbacks.picked(m_scene.pick(px, py, w, h, m_camera));
+		// ギズモのカーソルの下を明るくする (カメラを回しているあいだは消す)
+		m_scene.gizmoHover(GizmoView::from(m_camera, w, h, m_viewport->dpiScale()), m_orbiting ? -1.0f : static_cast<float>(cx), static_cast<float>(cy));
 	}
 	m_scene.render(engine, target, w, h, m_camera, cx, cy);
 

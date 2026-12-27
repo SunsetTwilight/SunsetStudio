@@ -26,6 +26,7 @@ export function ObjectEditor({ scene, id }: { scene: SceneJson; id: string }) {
   useEffect(() => {
     if (!library) void loadLibrary();
   }, [library]);
+  const live = useStudio((s) => s.gizmoLive);
   const obj = scene.objects.find((o) => o.id === id);
   if (!obj) return <div className="placeholder">物体 '{id}' はありません</div>;
 
@@ -39,6 +40,8 @@ export function ObjectEditor({ scene, id }: { scene: SceneJson; id: string }) {
     const err = await applyScene(updateObject(scene, id, patch), `${obj.name}: ${label}`);
     setStatus(err ? { kind: 'error', text: err } : { kind: 'ok', text: label });
   };
+  // ビューポートのギズモで動かしているあいだは、途中の値を出す
+  const shown = live?.id === id ? live : obj;
   const vec = (key: 'position' | 'rotation' | 'scale', label: string, step: number) => (
     <div className="form-row">
       <span className="form-label">{label}</span>
@@ -47,7 +50,7 @@ export function ObjectEditor({ scene, id }: { scene: SceneJson; id: string }) {
           <label key={axis} className={`vec3-${axis.toLowerCase()}`}>
             {axis}
             <NumberBox
-              value={round(obj[key][i])}
+              value={round(shown[key][i])}
               step={step}
               onCommit={(v) => {
                 const next = [...obj[key]] as Vec3;

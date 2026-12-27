@@ -91,8 +91,23 @@ export function App() {
         showPanel('inspector');
       } else if (studioStore.get().selection?.kind === 'object') studioStore.select(null);
     });
+    // ギズモ: 種類、動かしている途中の値 (離したあとはシーンを読み直すまで出しておく)
+    const offGizmo = on('gizmo.changed', studioStore.setGizmo);
+    const offLive = on('scene.gizmo', (e) => {
+      studioStore.setGizmoLive(e);
+      if (e.done) void loadScene().finally(() => studioStore.setGizmoLive(null));
+    });
+    // ビューポートで押したキー (ネイティブのウィンドウなので、ここの keydown には来ない)
+    const offKey = on('viewport.key', (e) => {
+      if (e.key === 'save') return void saveAll();
+      const state = studioStore.get().edit;
+      if (e.key === 'undo' ? state?.canUndo : state?.canRedo) void undoRedo(e.key === 'undo');
+    });
     installEventSink();
     const off = () => {
+      offGizmo();
+      offLive();
+      offKey();
       offLog();
       offEngine();
       offStats();
@@ -138,6 +153,7 @@ export function App() {
     if (!isConnected() || !project?.open) return;
     call('viewer.get').then(studioStore.setViewer).catch(() => {});
     call('preview.list').then((r) => studioStore.setPreviews(r.previews)).catch(() => {});
+    call('gizmo.get').then((r) => studioStore.setGizmo({ mode: r.mode, space: r.space })).catch(() => {});
     call('viewport.state').then((r) => studioStore.setViewportFloating(r.floating)).catch(() => {});
     call('project.unsaved').then(studioStore.setUnsaved).catch(() => {});
     void loadShaderErrors();
