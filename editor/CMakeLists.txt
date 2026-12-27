@@ -45,6 +45,8 @@ add_library(studio_services STATIC
     src/services/PassLinkage.cpp
     src/services/TargetSharing.h      # 同じ相手に書くパスの重ね方 (load、深度の共有)
     src/services/TargetSharing.cpp
+    src/services/StateNodes.h         # 深度の設定と重ね方のノードを、パイプラインに反映する
+    src/services/StateNodes.cpp
     src/services/TextLines.h
     src/services/ShaderIo.h           # 入出力の宣言ファイル (.io.hlsli)
     src/services/ShaderIo.cpp

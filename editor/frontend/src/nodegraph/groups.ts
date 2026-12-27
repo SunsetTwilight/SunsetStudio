@@ -19,7 +19,7 @@ import { plainHandle } from './vertical';
 import { savedPositions, withPositions, type ModelEdge, type ModelNode, type XY } from './model';
 
 export type Groups = Record<string, string[]>;
-export type PortKind = 'read' | 'write' | 'mesh' | 'const' | 'sampler';
+export type PortKind = 'read' | 'write' | 'mesh' | 'const' | 'sampler' | 'state';
 export interface GroupPort {
   handle: string; // "<本当のノード>|<本当の〇>"
   label: string; // 〇の名前
@@ -64,7 +64,7 @@ export const isGateId = (id: string) => id.startsWith('gate:');
 export function parseGroupId(id: string): string | null {
   return id.startsWith('group:') && !id.includes('|') ? decodeURIComponent(id.slice(6)) : null;
 }
-const canGroup = (id: string) => /^(pass|const|samp):/.test(id) || (id.startsWith('res:') && !id.startsWith('res:$'));
+const canGroup = (id: string) => /^(pass|const|samp|depth|blend):/.test(id) || (id.startsWith('res:') && !id.startsWith('res:$'));
 const nameOf = (id: string) => (id.startsWith('mesh:') || id.startsWith('bundle:') ? 'メッシュ' : id.startsWith('view:') ? 'View' : id.replace(/^\w+:/, ''));
 
 // ---- 読み書き ----
@@ -76,7 +76,9 @@ function exists(g: JsonObject): (id: string) => boolean {
     passes.has(id) ||
     (id.startsWith('res:') && has(asObject(g.resources), id.slice(4))) ||
     (id.startsWith('const:') && has(asObject(editor.constants), id.slice(6))) ||
-    (id.startsWith('samp:') && has(asObject(editor.samplers), id.slice(5)));
+    (id.startsWith('samp:') && has(asObject(editor.samplers), id.slice(5))) ||
+    (id.startsWith('depth:') && has(asObject(editor.depths), id.slice(6))) ||
+    (id.startsWith('blend:') && has(asObject(editor.blends), id.slice(6)));
 }
 
 // 今あるノードだけを残し、空のグループと二重の所属を除く
@@ -121,7 +123,7 @@ export function groupNodes(g: JsonObject, ids: string[]): { graph: JsonObject; n
   const picked = ids.map(parseGroupId).filter((n): n is string => n !== null && !!groups[n]);
   const owned = new Set(Object.values(groups).flat());
   const nodes = ids.filter((id) => canGroup(id) && !owned.has(id));
-  if (nodes.length + picked.length === 0) return { error: 'まとめられるのは、パス、リソース、自作の定数、サンプラーです' };
+  if (nodes.length + picked.length === 0) return { error: 'まとめられるのは、パス、リソース、自作の定数、サンプラー、深度の設定、重ね方です' };
   if (nodes.length + picked.length < 2) return { error: '2 つ以上のノードを選んでください (Shift + ドラッグで囲む、Ctrl + クリックで足す)' };
   const name = picked[0] ?? uniqueGroupName(groups);
   const members = [...picked.flatMap((n) => groups[n]), ...nodes];
@@ -203,17 +205,20 @@ const kindOf = (node: string, handle: string, write: boolean): PortKind =>
       ? 'const'
       : handle.startsWith('samp:') || node.startsWith('samp:')
         ? 'sampler'
+        : handle.startsWith('state:') || /^(depth|blend):/.test(node)
+          ? 'state'
         : write
           ? 'write'
           : 'read';
 
 function portLabel(n: ModelNode | undefined, handle: string): string {
   if (handle === MESH_HANDLE) return 'メッシュ';
-  const m = /^(in|hold|out|thru|const|samp):(.+)$/.exec(handle);
+  const m = /^(in|hold|out|thru|const|samp|state):(.+)$/.exec(handle);
   if (m && n?.data.kind === 'view') return n.data.rows[Number(m[2])]?.name ?? '';
   if (!m || n?.data.kind !== 'pass') return '';
   const d = n.data;
   if (m[1] === 'const') return d.constants.find((c) => String(c.index) === m[2])?.name ?? '';
+  if (m[1] === 'state') return d.states.find((s) => s.port === m[2])?.name ?? '';
   if (m[1] === 'samp') return d.samplers.find((s) => s.register === m[2])?.name ?? '';
   const ref = (m[1] === 'in' || m[1] === 'hold' ? d.inputs : d.outputs)[Number(m[2])];
   return ref?.name || ref?.res || handle;

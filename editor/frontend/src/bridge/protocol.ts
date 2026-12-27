@@ -361,6 +361,7 @@ export interface PassPorts {
   outputs: PortTypeInfo[];
   constants: ConstantPort[];
   samplers: SamplerPort[];
+  state?: { depth: JsonObject; blend: (JsonObject & { target: number })[] }; // パイプラインの深度と、出力ごとのブレンドの今の設定
   shader?: string; // PS (Compute なら CS)
   io: string; // 入出力の宣言ファイル (.io.hlsli)。分けていなければ空
   shared: string[]; // 同じシェーダーを使うほかのパス

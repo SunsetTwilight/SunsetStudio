@@ -56,6 +56,7 @@ add_executable(studio_tests_unit
     test_node_params.cpp
     test_pass_linkage.cpp
     test_target_sharing.cpp
+    test_state_nodes.cpp
     test_shader_io.cpp
     test_lights.cpp
 )

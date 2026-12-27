@@ -23,6 +23,7 @@ import dagre from '@dagrejs/dagre';
 import type { JsonObject, JsonValue, NodeResourceVar, PortTypes } from '../bridge/protocol';
 import { dropImages, imageOf, isWritten, renameImage, type ResourceImage } from './images';
 import { builtinId, constId, linkedSampler, removeSources, samplerId, savedNodes, sourceLabel, type SourceNodeData } from './sources';
+import { moveStateLinks, stateId, stateKindOf, stateRows, type StateRow } from './states';
 import { asArray, asObject, passesOf } from '../state/graph';
 import { renameMember } from './groups';
 import { renameViewRes, type ViewNodeData } from './views';
@@ -52,6 +53,7 @@ export interface PassNodeData extends Record<string, unknown> {
   outputs: RefInfo[];
   constants: ConstRow[];
   samplers: SamplerRow[];
+  states: StateRow[]; // 深度の設定と重ね方
 }
 
 // 定数 (cbuffer) の〇。source はつないだ相手 (frame / lights / object / const:<名前> / zero = 未接続)
@@ -84,8 +86,8 @@ export const PASS_WIDTH = 300;
 export const RES_WIDTH = 190;
 export const ROW_HEIGHT = 22;
 
-export function passNodeHeight(d: { inputs: unknown[]; outputs: unknown[]; layer?: string; constants?: unknown[]; samplers?: unknown[] }) {
-  return 52 + ROW_HEIGHT * (d.inputs.length + d.outputs.length + (d.constants?.length ?? 0) + (d.samplers?.length ?? 0) + (d.layer ? 2 : 1));
+export function passNodeHeight(d: { inputs: unknown[]; outputs: unknown[]; layer?: string; constants?: unknown[]; samplers?: unknown[]; states?: unknown[] }) {
+  return 52 + ROW_HEIGHT * (d.inputs.length + d.outputs.length + (d.constants?.length ?? 0) + (d.samplers?.length ?? 0) + (d.states?.length ?? 0) + (d.layer ? 2 : 1));
 }
 export const RES_HEIGHT = 58;
 export const PICK_HEIGHT = 28; // 画像を選ぶ行
@@ -203,7 +205,7 @@ export interface ModelEdge {
   targetHandle: string;
   label: string;
   write: boolean;
-  kind?: 'const' | 'sampler' | 'mesh' | 'open'; // open = グループの出入り口と未接続の〇を結ぶ点線 (つながりではない。groups.ts)
+  kind?: 'const' | 'sampler' | 'state' | 'mesh' | 'open'; // open = グループの出入り口と未接続の〇を結ぶ点線 (つながりではない。groups.ts)
   res?: string; // 線を流れるリソース
 }
 
@@ -271,6 +273,7 @@ export function buildModel(graph: JsonObject, ports: PortTypes | null = null, bu
         link: linkedSampler(graph, name, s.register),
         text: [(s.filter ?? '').replace(/^Comparison/, '').replace('MinMagMip', ''), s.address ?? ''].filter(Boolean).join(' / '),
       })),
+      states: stateRows(graph, p, ports?.passes[name]?.state),
     };
     for (const c of data.constants) {
       const custom = /^const:(.*?)(@b\d+)?$/.exec(c.source)?.[1];
@@ -282,6 +285,8 @@ export function buildModel(graph: JsonObject, ports: PortTypes | null = null, bu
     }
     for (const s of data.samplers)
       if (s.link) edges.push({ id: `s:${name}:${s.register}`, source: samplerId(s.link), sourceHandle: 'out', target: passId(name), targetHandle: `samp:${s.register}`, label: '', write: false, kind: 'sampler' });
+    for (const s of data.states)
+      if (s.link) edges.push({ id: `d:${name}:${s.port}`, source: stateId(stateKindOf(s.port), s.link), sourceHandle: 'out', target: passId(name), targetHandle: `state:${s.port}`, label: '', write: false, kind: 'state' });
     nodes.push({ id: passId(name), data, width: PASS_WIDTH, height: passNodeHeight(data) });
     // 受け取る線: 渡すパスの〇から。だれも書いていないリソース (画像など) はそのノードから
     const receive = (id: string, r: RefInfo, side: 'in' | 'out', targetHandle: string) => {
@@ -689,7 +694,7 @@ export function renamePass(graph: JsonObject, from: string, to: string): JsonObj
     delete links[from];
   }
   const next = editor.samplerLinks ? { ...graph, editor: { ...editor, samplerLinks: links } } : graph;
-  return renameMember(withPositions(setPasses(next, passes), positions), passId(from), passId(to));
+  return renameMember(withPositions(setPasses(moveStateLinks(next, from, to), passes), positions), passId(from), passId(to));
 }
 
 export function renameResource(graph: JsonObject, from: string, to: string): JsonObject | string {

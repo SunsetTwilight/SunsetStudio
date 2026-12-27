@@ -27,12 +27,14 @@ import { labelWidth, verticalHandle, type VerticalPorts } from './vertical';
 import { GATE_WIDTH, GROUP_WIDTH, type GateNodeData, type GroupNodeData, type GroupPort } from './groups';
 import { parsePortNode } from './meshPorts';
 import { VIEW_WIDTH, VIEWS_WIDTH, type ViewNodeData, type ViewRow } from './views';
+import { BLEND_ALPHA_FACTORS, BLEND_FACTORS, BLEND_OPS, blendNodeMode, DEPTH_FUNCS, type StateKind, type StateNodeData, type StateRow } from './states';
+import { BLEND_LABEL, blendValues, type BlendMode } from '../state/blend';
 import { VarField } from '../inspector/NodeResourceEditor';
-import type { JsonValue } from '../bridge/protocol';
+import type { JsonObject, JsonValue } from '../bridge/protocol';
 
 // ノードの中の操作 (パネルが中身を入れる)
 export const nodeActions = {
-  pick: (_e: React.MouseEvent, _pass: string, _row: { constant: ConstRow } | { sampler: SamplerRow }) => {},
+  pick: (_e: React.MouseEvent, _pass: string, _row: { constant: ConstRow } | { sampler: SamplerRow } | { state: StateRow }) => {},
   add: (_pass: string, _side: 'input' | 'output') => {},
   depthMode: (_pass: string, _mode: 'read' | 'write') => {},
   selectResource: (_resource: string) => {},
@@ -44,6 +46,7 @@ export const nodeActions = {
   memberMenu: (_e: React.MouseEvent, _bundle: string, _object: string) => {},
   setConst: (_node: string, _variable: string, _value: JsonValue, _label: string) => {},
   setImage: (_resource: string, _image: ResourceImage | null, _label: string) => {},
+  setState: (_kind: StateKind, _node: string, _patch: JsonObject, _label: string) => {},
   setSampler: (_node: string, _patch: { filter?: string; address?: string }) => {},
 };
 
@@ -182,7 +185,7 @@ export function PassNode({ id, data, selected }: NodeProps & { data: PassFlowDat
   const rt = data.runtime;
   // 〇が増減したら測り直してもらう (ノードの大きさが変わらないと React Flow は測り直さず、新しい〇の線が描かれない)
   const measure = useUpdateNodeInternals();
-  const ports = [data.layer, data.inputs.map((r) => r.as === 'DSVRead'), data.outputs.map((r) => !!r.through), data.constants.map((c) => c.index), data.samplers.map((x) => x.register)].join('|');
+  const ports = [data.layer, data.inputs.map((r) => r.as === 'DSVRead'), data.outputs.map((r) => !!r.through), data.constants.map((c) => c.index), data.samplers.map((x) => x.register), data.states.map((x) => x.port)].join('|');
   useEffect(() => measure(id), [measure, id, ports]);
   const cls = ['rf-node', 'rf-pass', selected ? 'selected' : '', rt.skipped ? 'skipped' : '', rt.errors.length ? 'has-error' : rt.warnings.length ? 'has-warning' : '']
     .filter(Boolean)
@@ -291,6 +294,17 @@ export function PassNode({ id, data, selected }: NodeProps & { data: PassFlowDat
               <span className={s.link ? 'rf-ref' : 'rf-ref unconnected'}>{s.name}</span>
             </span>
             <button className="rf-chip nodrag" title="つなぐ相手を選ぶ" onClick={(e) => nodeActions.pick(e, data.name, { sampler: s })}>
+              {s.link || s.text}
+            </button>
+          </div>
+        ))}
+        {data.states.map((s) => (
+          <div key={s.port} className="rf-row rf-source-row">
+            <span className="rf-in" title={[s.name, s.missing ?? ''].filter(Boolean).join('\n')}>
+              <Handle type="target" position={Position.Left} id={`state:${s.port}`} className="rf-handle state" />
+              <span className={s.link ? 'rf-ref' : 'rf-ref unconnected'}>{s.missing ? '⚠ ' : ''}{s.name}</span>
+            </span>
+            <button className="rf-chip nodrag" title={`つなぐ相手を選ぶ (今の設定: ${s.text})`} onClick={(e) => nodeActions.pick(e, data.name, { state: s })}>
               {s.link || s.text}
             </button>
           </div>
@@ -610,6 +624,63 @@ export function SamplerNode({ data, selected }: NodeProps & { data: SamplerNodeD
   );
 }
 
+// 深度の設定 / 重ね方
+export function StateNode({ data, selected }: NodeProps & { data: StateNodeData }) {
+  const v = data.values;
+  const set = (patch: JsonObject, label: string) => nodeActions.setState(data.state, data.name, patch, label);
+  const pick = (field: string, options: string[], title: string) => (
+    <select title={title} value={String(v[field] ?? '')} onChange={(e) => set({ [field]: e.target.value }, `${field} = ${e.target.value}`)}>
+      {options.map((o) => (
+        <option key={o}>{o}</option>
+      ))}
+    </select>
+  );
+  const mode = data.state === 'blend' ? blendNodeMode(v) : null;
+  return (
+    <div className={`rf-node rf-sampler rf-state${selected ? ' selected' : ''}`}>
+      <div className="rf-head">
+        <span className="rf-badge type-state">{data.state === 'depth' ? '深度' : '重ね方'}</span>
+        <span className="rf-name">{data.name}</span>
+        <Handle type="source" position={Position.Right} id="out" className="rf-handle state" />
+      </div>
+      {data.state === 'depth' ? (
+        <div className="rf-sampler-row nodrag">
+          <select title="前に描いたものと比べて、どんなときに描くか" value={String(v.depthFunc ?? 'Less')} onChange={(e) => set({ depthFunc: e.target.value }, e.target.value)}>
+            {DEPTH_FUNCS.map(([f, label]) => (
+              <option key={f} value={f}>{label}</option>
+            ))}
+          </select>
+          <label title="描いた所の深度を書く。R (比べるだけ) のノードにつないだときは、書かない">
+            <input type="checkbox" checked={v.depthWriteMask !== 'Zero'} onChange={(e) => set({ depthWriteMask: e.target.checked ? 'All' : 'Zero' }, e.target.checked ? '書く' : '書かない')} />
+            書く
+          </label>
+        </div>
+      ) : (
+        <>
+          <div className="rf-sampler-row nodrag">
+            <select
+              title="前の結果に、どう重ねるか"
+              value={mode!}
+              onChange={(e) => (e.target.value === 'custom' ? set({ custom: true, blendEnable: true }, 'カスタム') : set({ custom: false, ...blendValues(e.target.value as BlendMode) }, BLEND_LABEL[e.target.value as BlendMode]))}
+            >
+              {(Object.keys(BLEND_LABEL) as BlendMode[]).map((m) => (
+                <option key={m} value={m}>{BLEND_LABEL[m]}</option>
+              ))}
+              <option value="custom">カスタム</option>
+            </select>
+          </div>
+          {mode === 'custom' && (
+            <>
+              <div className="rf-sampler-row nodrag"><span title="色">色</span>{pick('srcBlend', BLEND_FACTORS, '描く色に掛ける (srcBlend)')}{pick('blendOp', BLEND_OPS, '計算 (blendOp)')}{pick('destBlend', BLEND_FACTORS, '前の色に掛ける (destBlend)')}</div>
+              <div className="rf-sampler-row nodrag"><span title="アルファ">A</span>{pick('srcBlendAlpha', BLEND_ALPHA_FACTORS, '描く a に掛ける (srcBlendAlpha)')}{pick('blendOpAlpha', BLEND_OPS, '計算 (blendOpAlpha)')}{pick('destBlendAlpha', BLEND_ALPHA_FACTORS, '前の a に掛ける (destBlendAlpha)')}</div>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function BuiltinNode({ data, selected }: NodeProps & { data: BuiltinNodeData }) {
   return (
     <div className={`rf-node rf-const rf-builtin${selected ? ' selected' : ''}`} title={SOURCE_HELP[data.name]}>
@@ -621,4 +692,4 @@ export function BuiltinNode({ data, selected }: NodeProps & { data: BuiltinNodeD
   );
 }
 
-export const nodeTypes = { pass: PassNode, view: ViewNode, resource: ResourceNode, mesh: MeshNode, bundle: BundleNode, nodeGroup: GroupNode /* group は React Flow の組み込みの種類で、枠が付く */, gate: GateNode, const: ConstNode, sampler: SamplerNode, builtin: BuiltinNode };
+export const nodeTypes = { pass: PassNode, view: ViewNode, resource: ResourceNode, mesh: MeshNode, bundle: BundleNode, nodeGroup: GroupNode /* group は React Flow の組み込みの種類で、枠が付く */, gate: GateNode, const: ConstNode, sampler: SamplerNode, state: StateNode, builtin: BuiltinNode };

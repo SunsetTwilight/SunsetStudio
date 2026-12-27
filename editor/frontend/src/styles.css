@@ -870,8 +870,10 @@ input.viewer-range {
 .rf-handle.mesh { background: #5fb58a; }
 .rf-handle.const { background: #d9b84a; }
 .rf-handle.sampler { background: #a884d8; }
+.rf-handle.state { background: #58b4c9; }
 .rf-edge.const .react-flow__edge-path { stroke: #d9b84a; stroke-width: 1.3; opacity: 0.7; }
 .rf-edge.sampler .react-flow__edge-path { stroke: #a884d8; stroke-width: 1.3; opacity: 0.8; }
+.rf-edge.state .react-flow__edge-path { stroke: #58b4c9; stroke-width: 1.3; opacity: 0.8; }
 .rf-source-row { padding-right: 8px; }
 .rf-chip {
   max-width: 48%;
@@ -891,6 +893,11 @@ input.viewer-range {
 .rf-const .rf-head, .rf-sampler .rf-head { position: relative; padding-bottom: 5px; }
 .rf-badge.type-const { background: #6b5a22; }
 .rf-badge.type-sampler { background: #594377; }
+.rf-badge.type-state { background: #28616f; }
+.rf-state { width: 230px; background: #20323a; }
+.rf-state .rf-sampler-row { align-items: center; font-size: 10px; }
+.rf-state .rf-sampler-row > span { flex: none; width: 12px; }
+.rf-state .rf-sampler-row label { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
 .rf-const-row { display: flex; flex-direction: column; gap: 2px; padding: 1px 8px 5px; font-size: 10px; }
 .rf-const-row > .rf-ref { white-space: nowrap; }
 .rf-const-row .node-resource-numbers { flex-wrap: wrap; }

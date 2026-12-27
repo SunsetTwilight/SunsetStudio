@@ -24,6 +24,7 @@
 #include "services/Project.h"
 #include "services/SchemaJson.h"
 #include "services/ShaderIo.h"
+#include "services/StateNodes.h"
 #include "services/TargetSharing.h"
 
 #include "gfx/rendergraph/GraphAsset.h"
@@ -675,17 +676,17 @@ std::string linkOf(const Json& links, const std::string& pass, const std::string
 	return it != p.end() && it->is_string() ? it->get<std::string>() : std::string();
 }
 
-// editor.samplerLinks (パス → { "s0": ノード名 }) を、パイプラインの静的サンプラーに反映する。
-// 同じパイプラインを使うほかのパスとつなぎ先が違えば、このパスのためにパイプラインを分ける
-void applySamplers(ViewportRenderer& scene, gfx::rg::GraphDesc& graph, PipelineEdits& edits)
+// editor.samplerLinks (パス → { "s0": ノード名 }) をパイプラインの静的サンプラーに、editor.stateLinks を深度とブレンドのステートに反映する。
+// 同じパイプラインを使うほかのパスと設定が違えば、このパスのためにパイプラインを分ける
+void applySettingNodes(ViewportRenderer& scene, gfx::rg::GraphDesc& graph, PipelineEdits& edits)
 {
 	const Json now = editorOf(graph), old = editorOf(scene.graph().desc());
 	const Json links = member(now, "samplerLinks"), oldLinks = member(old, "samplerLinks"), nodes = member(now, "samplers");
-	if (links.empty() && oldLinks.empty())
-		return;
+	const Json states = member(now, "stateLinks"), oldStates = member(old, "stateLinks");
 	for (auto& pass : graph.passes)
 	{
-		if (pass.pipeline.empty() || (!links.contains(pass.name) && !oldLinks.contains(pass.name)))
+		const bool stated = states.contains(pass.name) || oldStates.contains(pass.name);
+		if (pass.pipeline.empty() || (!stated && !links.contains(pass.name) && !oldLinks.contains(pass.name)))
 			continue;
 		const PassInfo info = collectFor(scene, pass, false);
 		if (!info.asset)
@@ -716,6 +717,17 @@ void applySamplers(ViewportRenderer& scene, gfx::rg::GraphDesc& graph, PipelineE
 					if (&other != &pass && other.pipeline == pass.pipeline && linkOf(links, other.name, reg) != link)
 						split = true;
 			}
+		}
+		if (stated && !next.compute && applyStateNodes(graph, pass, now, old, next.state.blendState, next.state.depthStencilState))
+		{
+			changed = true;
+			for (const auto& other : graph.passes)   // 同じ設定になるパスとは、パイプラインを共有したまま
+				if (&other != &pass && other.pipeline == pass.pipeline)
+				{
+					GfxGraphicsPipelineDesc theirs = info.asset->state;
+					applyStateNodes(graph, other, now, old, theirs.blendState, theirs.depthStencilState);
+					split |= structToJson(gfxStructInfo<GfxGraphicsPipelineDesc>(), &theirs) != structToJson(gfxStructInfo<GfxGraphicsPipelineDesc>(), &next.state);
+				}
 		}
 		if (!changed)
 			continue;
@@ -836,8 +848,8 @@ void prepareGraph(ViewportRenderer& scene, gfx::rg::GraphDesc& graph, PipelineEd
 				c.source = c.source.substr(0, c.source.rfind("@b")) + "@b" + std::to_string(slot ? slot->reg : rp.shaderRegister);
 			}
 	}
-	// 4. サンプラー
-	applySamplers(scene, graph, edits);
+	// 4. サンプラー、深度の設定、重ね方
+	applySettingNodes(scene, graph, edits);
 }
 
 namespace
@@ -847,6 +859,19 @@ void addIoJson(ViewportRenderer& scene, const PassInfo& info, Json& out)
 {
 	const gfx::rg::PassDesc& pass = *info.pass;
 	Json constants = Json::array(), samplers = Json::array(), shared = Json::array();
+	if (info.asset && !info.asset->compute)   // 深度と重ね方の〇に出す、パイプラインの今の設定
+	{
+		const auto& st    = info.asset->state;
+		Json        blend = Json::array();
+		for (const auto& o : pass.outputs)
+			if (o.as == gfx::rg::Access::RTV && o.rtvIndex < GFX_MAX_RENDER_TARGETS)
+			{
+				Json b      = structToJson(gfxStructInfo<GfxRenderTargetBlendDesc>(), &st.blendState.renderTarget[st.blendState.independentBlendEnable ? o.rtvIndex : 0]);
+				b["target"] = o.rtvIndex;
+				blend.push_back(std::move(b));
+			}
+		out["state"] = { { "depth", structToJson(gfxStructInfo<GfxDepthStencilStateDesc>(), &st.depthStencilState) }, { "blend", std::move(blend) } };
+	}
 	if (info.asset)
 	{
 		const GfxBindingLayoutDesc& l = info.asset->layout;

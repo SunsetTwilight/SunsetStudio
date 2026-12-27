@@ -6,10 +6,11 @@
 //    src:<source>  エディターが渡す定数 (frame / lights / object)。ふだんは〇の名札だけで、「定数の線」を押すとノードと線で出す
 //  つながり
 //    定数       パスの constants[番号].source ("const:<名前>"。未接続は "zero" = すべて 0)
-//    サンプラー editor.samplerLinks.<パス>.<s0>。C++ (EditorLinkage の applySamplers) がパイプラインの静的サンプラーに反映する
+//    サンプラー editor.samplerLinks.<パス>.<s0>。C++ (EditorLinkage の applySettingNodes) がパイプラインの静的サンプラーに反映する
 // ============================================================
 import type { JsonObject, JsonValue, NodeResourceVar } from '../bridge/protocol';
 import { asArray, asObject, passesOf } from '../state/graph';
+import { linkState, moveStateLinks, removeStateNode, savedStateNodes, stateKindOf, type StateNodeData } from './states';
 
 export interface ConstNodeData extends Record<string, unknown> {
   kind: 'const';
@@ -28,15 +29,17 @@ export interface BuiltinNodeData extends Record<string, unknown> {
   name: string;
   label: string;
 }
-export type SourceNodeData = ConstNodeData | SamplerNodeData | BuiltinNodeData;
+export type SourceNodeData = ConstNodeData | SamplerNodeData | BuiltinNodeData | StateNodeData;
 
 export const constId = (name: string) => `const:${name}`;
 export const samplerId = (name: string) => `samp:${name}`;
 export const builtinId = (source: string) => `src:${source}`;
 
-export function parseSourceId(id: string): { kind: 'const' | 'sampler' | 'builtin'; name: string } | null {
+export function parseSourceId(id: string): { kind: 'const' | 'sampler' | 'builtin' | 'depth' | 'blend'; name: string } | null {
   if (id.startsWith('const:')) return { kind: 'const', name: id.slice(6) };
   if (id.startsWith('samp:')) return { kind: 'sampler', name: id.slice(5) };
+  if (id.startsWith('depth:')) return { kind: 'depth', name: id.slice(6) };
+  if (id.startsWith('blend:')) return { kind: 'blend', name: id.slice(6) };
   if (id.startsWith('src:')) return { kind: 'builtin', name: id.slice(4) };
   return null;
 }
@@ -88,6 +91,7 @@ export function savedNodes(g: JsonObject, vars: Record<string, NodeResourceVar[]
         height: 60,
       };
     }),
+    ...savedStateNodes(g),
   ];
 }
 
@@ -137,16 +141,22 @@ export function linkSampler(g: JsonObject, pass: string, register: string, name:
   return withEditor(g, 'samplerLinks', links);
 }
 
-// 定数 / サンプラーのノード → パスの〇。種類が違えば null
+// 定数 / サンプラー / 深度の設定 / 重ね方のノードを、その〇につなげるか
+export function acceptsSource(kind: NonNullable<ReturnType<typeof parseSourceId>>['kind'], handle: string): boolean {
+  if (kind === 'sampler') return handle.startsWith('samp:');
+  if (kind === 'depth' || kind === 'blend') return handle.startsWith('state:') && stateKindOf(handle.slice(6)) === kind;
+  return handle.startsWith('const:');
+}
+
+// 定数 / サンプラー / 深度の設定 / 重ね方のノード → パスの〇。種類が違えば null
 export function connectSource(g: JsonObject, source: string, target: string, targetHandle: string): { graph: JsonObject; label: string } | null {
   const s = parseSourceId(source);
-  if (!s || !target.startsWith('pass:')) return null;
+  if (!s || !target.startsWith('pass:') || !acceptsSource(s.kind, targetHandle)) return null;
   const pass = target.slice(5);
-  if (s.kind === 'sampler' && targetHandle.startsWith('samp:'))
+  if (s.kind === 'depth' || s.kind === 'blend') return { graph: linkState(g, pass, targetHandle.slice(6), s.name), label: `つなぐ: ${s.name} → ${pass}` };
+  if (s.kind === 'sampler')
     return { graph: linkSampler(g, pass, targetHandle.slice(5), s.name), label: `つなぐ: ${s.name} → ${pass}` };
-  if (s.kind !== 'sampler' && targetHandle.startsWith('const:'))
-    return { graph: linkConstant(g, pass, Number(targetHandle.slice(6)), s.kind === 'const' ? `const:${s.name}` : s.name), label: `つなぐ: ${s.name} → ${pass}` };
-  return null;
+  return { graph: linkConstant(g, pass, Number(targetHandle.slice(6)), s.kind === 'const' ? `const:${s.name}` : s.name), label: `つなぐ: ${s.name} → ${pass}` };
 }
 
 // 線 (c: / s:) とノード (const: / samp:) を消す。つないでいた〇は未接続にする。パスを消したときは、そのサンプラーのつながりも消す
@@ -155,6 +165,8 @@ export function removeSources(g: JsonObject, edgeIds: string[], nodeIds: string[
   for (const id of edgeIds) {
     const c = /^c:(.*):(\d+)$/.exec(id);
     const s = /^s:(.*):(s\d+)$/.exec(id);
+    const d = /^d:(.*):(depth|blend\d*)$/.exec(id);
+    if (d) next = linkState(next, d[1], d[2], '');
     if (c) next = linkConstant(next, c[1], Number(c[2]), 'zero');
     if (s) next = linkSampler(next, s[1], s[2], '');
   }
@@ -164,8 +176,13 @@ export function removeSources(g: JsonObject, edgeIds: string[], nodeIds: string[
       delete links[id.slice(5)];
       next = withEditor(next, 'samplerLinks', links);
     }
+    if (id.startsWith('pass:')) next = moveStateLinks(next, id.slice(5), null);
     const n = parseSourceId(id);
     if (!n || n.kind === 'builtin') continue;
+    if (n.kind === 'depth' || n.kind === 'blend') {
+      next = removeStateNode(next, n.kind, n.name);
+      continue;
+    }
     const key = n.kind === 'const' ? 'constants' : 'samplers';
     const all = { ...asObject(editorOf(next)[key]) };
     delete all[n.name];

@@ -1,7 +1,7 @@
 // ============================================================
 //  ノードエディター: ノードのコピーと貼り付け (2026-12-23)
 //
-//    copyNodes()   パス / リソース / 自作の定数 / サンプラーを、グラフから抜き出す (メッシュと $ のリソースは対象外)
+//    copyNodes()   パス / リソース / 自作の定数 / サンプラー / 深度の設定 / 重ね方を、グラフから抜き出す (メッシュと $ のリソースは対象外)
 //    pasteNodes()  重ならない名前を付けて加える。つながりは次のとおり
 //      コピーした中どうし  コピー先どうしでつなぐ
 //      外からの入力        元と同じ相手につなぐ (貼り付け先になければ未接続)
@@ -14,6 +14,7 @@ import type { JsonObject, JsonValue } from '../bridge/protocol';
 import { asArray, asObject, passesOf } from '../state/graph';
 import { connected, disconnected, parseNodeId, passId, resId, savedPositions, withPositions, type XY } from './model';
 import { constId, parseSourceId, samplerId } from './sources';
+import { stateId, stateKindOf } from './states';
 import { deriveFlow, parsePort } from './flow';
 import { clonePorts, groupId, parseGroupId, readGroups, uniqueGroupName, withGroups, type Groups } from './groups';
 import { readMeshPorts, withMeshPorts, type MeshPorts } from './meshPorts';
@@ -25,6 +26,9 @@ export interface NodeClip {
   constants: JsonObject;
   samplers: JsonObject;
   samplerLinks: JsonObject;
+  depths: JsonObject;
+  blends: JsonObject;
+  stateLinks: JsonObject;
   positions: Record<string, XY>;
   groups: Groups;
   meshPorts: MeshPorts;
@@ -54,7 +58,7 @@ export function copyNodes(g: JsonObject, picked: string[], shown: Record<string,
   const ids = [...new Set([...picked, ...Object.values(groups).flat()])];
   const editor = asObject(g.editor);
   const names = (kind: 'pass' | 'resource') => ids.map(parseNodeId).filter((n) => n?.kind === kind).map((n) => n!.name);
-  const sources = (kind: 'const' | 'sampler') => ids.map(parseSourceId).filter((n) => n?.kind === kind).map((n) => n!.name);
+  const sources = (kind: 'const' | 'sampler' | 'depth' | 'blend') => ids.map(parseSourceId).filter((n) => n?.kind === kind).map((n) => n!.name);
   const passNames = new Set(names('pass'));
   // パスが書くリソースはノードに出ない。最初に書くパスと、それを受け取るパスを一緒にコピーしたら、間のリソースもコピーする
   const flow = deriveFlow(g);
@@ -75,12 +79,17 @@ export function copyNodes(g: JsonObject, picked: string[], shown: Record<string,
     constants: pick(asObject(editor.constants), sources('const')),
     samplers: pick(asObject(editor.samplers), sources('sampler')),
     samplerLinks: pick(asObject(editor.samplerLinks), [...passNames]),
+    depths: pick(asObject(editor.depths), sources('depth')),
+    blends: pick(asObject(editor.blends), sources('blend')),
+    stateLinks: pick(asObject(editor.stateLinks), [...passNames]),
   };
   const copied = [
     ...clip.passes.map((p) => passId(String(p.name))),
     ...Object.keys(resources).filter((n) => !between.has(n)).map(resId),
     ...Object.keys(clip.constants).map(constId),
     ...Object.keys(clip.samplers).map(samplerId),
+    ...Object.keys(clip.depths).map((n) => stateId('depth', n)),
+    ...Object.keys(clip.blends).map((n) => stateId('blend', n)),
   ];
   if (copied.length === 0) return null;
   const saved = savedPositions(g);
@@ -119,6 +128,7 @@ export function pasteNodes(g: JsonObject, clip: NodeClip, at: XY | { offset: num
   const resMap = renames(Object.keys(clip.resources), Object.keys(resNow));
   const constMap = renames(Object.keys(clip.constants), Object.keys(asObject(editor.constants)));
   const samplerMap = renames(Object.keys(clip.samplers), Object.keys(asObject(editor.samplers)));
+  const stateMap = { depth: renames(Object.keys(clip.depths), Object.keys(asObject(editor.depths))), blend: renames(Object.keys(clip.blends), Object.keys(asObject(editor.blends))) };
 
   // コピーしたリソースのうち、貼り付け先で中身があるもの (画像か、一緒にコピーしたパスが書くもの)。
   // ほかは誰も書いていないので読めない。読む側は元のリソースのままにする
@@ -194,6 +204,16 @@ export function pasteNodes(g: JsonObject, clip: NodeClip, at: XY | { offset: num
     }
     if (Object.keys(next).length > 0) links[passMap.get(pass)!] = next;
   }
+  const stateLinks: JsonObject = { ...asObject(editor.stateLinks) };
+  for (const [pass, ports] of Object.entries(clip.stateLinks)) {
+    const next: JsonObject = {};
+    for (const [port, name] of Object.entries(asObject(ports))) {
+      const kind = stateKindOf(port);
+      const to = stateMap[kind].get(String(name)) ?? (own(asObject(editor[`${kind}s`]), String(name)) ? String(name) : null);
+      if (to !== null) next[port] = to;
+    }
+    if (Object.keys(next).length > 0) stateLinks[passMap.get(pass)!] = next;
+  }
   const nextEditor: JsonObject = { ...editor };
   const merge = (key: string, add: JsonObject) => {
     if (Object.keys(add).length > 0) nextEditor[key] = { ...asObject(editor[key]), ...add };
@@ -202,6 +222,9 @@ export function pasteNodes(g: JsonObject, clip: NodeClip, at: XY | { offset: num
   merge('samplers', renamed(clip.samplers, samplerMap));
   merge('images', renamed(clip.images, resMap));
   merge('samplerLinks', links);
+  merge('depths', renamed(clip.depths, stateMap.depth));
+  merge('blends', renamed(clip.blends, stateMap.blend));
+  merge('stateLinks', stateLinks);
 
   const groupsNow = readGroups(g);
   const groupMap = new Map<string, string>();
@@ -213,6 +236,7 @@ export function pasteNodes(g: JsonObject, clip: NodeClip, at: XY | { offset: num
     const n = parseNodeId(id);
     if (n) return n.kind === 'pass' ? passId(passMap.get(n.name)!) : resId(resMap.get(n.name)!);
     const s = parseSourceId(id)!;
+    if (s.kind === 'depth' || s.kind === 'blend') return stateId(s.kind, stateMap[s.kind].get(s.name)!);
     return s.kind === 'const' ? constId(constMap.get(s.name)!) : samplerId(samplerMap.get(s.name)!);
   };
   const spots = Object.entries(clip.positions).filter(([id]) => keepGroups || parseGroupId(id) === null);

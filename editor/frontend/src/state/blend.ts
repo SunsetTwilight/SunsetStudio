@@ -24,16 +24,21 @@ const FACTORS: Record<Exclude<BlendMode, 'replace'>, JsonObject> = {
 export function blendModeOf(desc: JsonObject): BlendMode | 'custom' {
   const blend = asObject(desc.blendState);
   if (blend.independentBlendEnable === true) return 'custom';
-  const rt = asObject(asArray(blend.renderTarget)[0]);
+  return blendModeOfTarget(asObject(asArray(blend.renderTarget)[0]));
+}
+// rt: 出力 1 つの設定 (重ね方のノードの値も同じ形)
+export function blendModeOfTarget(rt: JsonObject): BlendMode | 'custom' {
   if (rt.blendEnable !== true) return 'replace';
   for (const [mode, f] of Object.entries(FACTORS)) if (Object.entries(f).every(([k, v]) => rt[k] === v)) return mode as BlendMode;
   return 'custom';
 }
 
+export const blendValues = (mode: BlendMode): JsonObject => (mode === 'replace' ? { blendEnable: false } : { blendEnable: true, ...FACTORS[mode] });
+
 // desc を mode にする pipeline.update の desc (変えるところだけ)
 export function withBlendMode(desc: JsonObject, mode: BlendMode, drawsMeshes: boolean): JsonObject {
   const targets = asArray(asObject(desc.blendState).renderTarget).map(asObject);
-  const first: JsonObject = { ...(targets[0] ?? {}), ...(mode === 'replace' ? { blendEnable: false } : { blendEnable: true, ...FACTORS[mode] }) };
+  const first: JsonObject = { ...(targets[0] ?? {}), ...blendValues(mode) };
   const renderTarget: JsonValue[] = [first, ...targets.slice(1)];
   const out: JsonObject = { blendState: { independentBlendEnable: false, renderTarget } };
   if (drawsMeshes && asObject(desc.depthStencilState).depthEnable === true) out.depthStencilState = { depthWriteMask: mode === 'replace' ? 'All' : 'Zero' };

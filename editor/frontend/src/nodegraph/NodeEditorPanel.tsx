@@ -92,12 +92,14 @@ import {
   linkConstant,
   linkSampler,
   parseSourceId,
+  acceptsSource,
   samplerNodeNames,
   setConstValue,
   setSampler,
   sourceLabel,
 } from './sources';
 import type { ConstRow, SamplerRow } from './model';
+import { addStateNode, initialState, linkState, setState, stateKindOf, stateNodes, type StateKind, type StateRow } from './states';
 import { isWritten, setResourceImage } from './images';
 
 const SKIP_LABEL: Record<string, string> = { disabled: '無効', condition: '条件が偽', culled: '結果に届かない', unconnected: '未接続の入力 / 出力がある' };
@@ -197,7 +199,7 @@ function NodeEditor() {
   }, [flowStore]);
   const [knife, setKnife] = useState<Point[] | null>(null); // Alt + ドラッグでなぞっている線 (画面の座標)
   const [portRequest, setPortRequest] = useState<(Omit<AddPortRequest, 'name'> & { name?: string }) | null>(null);
-  const [sourceMenu, setSourceMenu] = useState<{ x: number; y: number; pass: string; constant?: ConstRow; sampler?: SamplerRow } | null>(null);
+  const [sourceMenu, setSourceMenu] = useState<{ x: number; y: number; pass: string; constant?: ConstRow; sampler?: SamplerRow; state?: StateRow } | null>(null);
   const [localSel, setLocalSel] = useState(''); // 定数 / サンプラーのノードの選択 (インスペクターには出さない)
   const [showSources, setShowSources] = useState(() => localStorage.getItem(SHOW_SOURCES_KEY) === '1');
   const scene = useStudio((s) => s.scene?.scene ?? null);
@@ -537,6 +539,13 @@ function NodeEditor() {
     const r = kind === 'constant' ? addConstNode(shown, p, base) : addSamplerNode(shown, p, base);
     return { graph: r.graph, link: kind === 'constant' ? `const:${r.name}` : r.name };
   };
+  // 深度の設定 / 重ね方のノードを、パスの今の設定で作ってつなぐ
+  const withStateNode = (g: JsonObject, pass: string, port: string, at?: XY) => {
+    const n = nodes.find((x) => x.id === `pass:${pass}`);
+    const p: XY = at ?? [(n?.position.x ?? 0) - 290, (n?.position.y ?? 0) + (n?.measured?.height ?? 160) - 30];
+    const r = addStateNode(withShownPositions(g), stateKindOf(port), p, initialState(port, portTypes?.passes[pass]?.state));
+    return linkState(r.graph, pass, port, r.name);
+  };
   useEffect(() => {
     if (!graph) return;
     nodeActions.add = (pass, side) => {
@@ -602,6 +611,7 @@ function NodeEditor() {
     };
     nodeActions.setConst = (node, variable, value, label) => void apply(setConstValue(graph.graph, node, variable, value), `${node}.${variable}: ${label}`);
     nodeActions.setImage = (resource, image, label) => void apply(setResourceImage(graph.graph, resource, image), `${resource} の画像: ${label}`);
+    nodeActions.setState = (kind, node, patch, label) => void apply(setState(graph.graph, kind, node, patch), `${node}: ${label}`);
     nodeActions.setSampler = (node, patch) => void apply(setSampler(graph.graph, node, patch), `${node}: ${Object.values(patch).join(' ')}`);
   });
 
@@ -634,8 +644,8 @@ function NodeEditor() {
     const c = realLink(c0);
     const src = parseSourceId(c.source);
     const handle = c.targetHandle ?? '';
-    if (src) return c.target.startsWith('pass:') && (handle === 'in:new' || (src.kind === 'sampler' ? handle.startsWith('samp:') : handle.startsWith('const:')));
-    if (handle.startsWith('samp:') || handle.startsWith('const:')) return false;
+    if (src) return c.target.startsWith('pass:') && ((handle === 'in:new' && src.kind !== 'depth' && src.kind !== 'blend') || acceptsSource(src.kind, handle));
+    if (/^(samp|const|state):/.test(handle)) return false;
     // メッシュは「メッシュ」の〇へ。グループの中では、入口の〇 (port:<id> / pass:<名前> の mesh) から
     if (isMeshSource(c.source) || c.targetHandle === MESH_HANDLE || c.sourceHandle === MESH_HANDLE)
       return c.targetHandle === MESH_HANDLE && (isMeshSource(c.source) || (c.sourceHandle === MESH_HANDLE && isGateId(c0.source) && c.target.startsWith('pass:') && c.source !== c.target));
@@ -682,6 +692,8 @@ function NodeEditor() {
         if (a && Math.hypot(point.clientX - a.x, point.clientY - a.y) > 15 && model?.edges.some((x) => x.id === id)) cutEdgesRef.current([id]);
         return;
       }
+      if (n?.kind === 'pass' && fromHandle.startsWith('state:'))
+        return void apply(withStateNode(graph.graph, n.name, fromHandle.slice(6), [p.x - 230, p.y - 15]), `${n.name} の${stateKindOf(fromHandle.slice(6)) === 'depth' ? '深度の設定' : '重ね方'}のノードを作ってつなぐ`);
       // 定数 / サンプラーの〇を何もない所で離したら、そこにノードを作ってつなぐ
       const from = /^(const|samp):(.+)$/.exec(fromHandle);
       if (n?.kind === 'pass' && from) {
@@ -1098,6 +1110,10 @@ function NodeEditor() {
     const r = withSourceNode(graph.graph, kind, '', kind === 'constant' ? 'consts' : 'sampler', at);
     void apply(r.graph, `${kind === 'constant' ? '定数' : 'サンプラー'}のノードを追加`);
   };
+  const doAddState = (kind: StateKind, at: XY) => {
+    setMenu(null);
+    if (graph) void apply(addStateNode(withShownPositions(graph.graph), kind, at).graph, `${kind === 'depth' ? '深度の設定' : '重ね方'}のノードを追加`);
+  };
   const splitIo = (pass: string) => {
     setNodeMenu(null);
     const ports = portTypes?.passes[pass];
@@ -1127,7 +1143,7 @@ function NodeEditor() {
   const makeClip = (ids: string[]): NodeClip | null => {
     if (!graph || ids.length === 0) return null;
     const clip = copyNodes(graph.graph, ids, { ...positions, ...Object.fromEntries(nodes.map((n) => [n.id, [n.position.x, n.position.y] as XY])) });
-    if (!clip) setStatus({ kind: 'error', text: 'コピーできるのは、パス、リソース、自作の定数、サンプラーです (メッシュはシーンのパネルの「複製」で増やせます)' });
+    if (!clip) setStatus({ kind: 'error', text: 'コピーできるのは、パス、リソース、自作の定数、サンプラー、深度の設定、重ね方です (メッシュはシーンのパネルの「複製」で増やせます)' });
     return clip;
   };
   const doCopy = (ids: string[]) => {
@@ -1342,7 +1358,7 @@ function NodeEditor() {
             </button>
           </FloatingMenu>
         )}
-        {status.text && <div className={`inspector-status node-editor-status ${status.kind}`} title={status.text}>{status.text.split('\n').slice(0, 3).join(' / ')}</div>}
+        {status.text && <div className={`inspector-status node-editor-status ${status.kind}`} title={`${status.text}\n(押すと閉じる)`} onClick={() => setStatus({ kind: 'idle', text: '' })}>{status.text.split('\n').slice(0, 3).join(' / ')}</div>}
         <VerticalContext.Provider value={verticalSides}>
         <ReactFlow
           nodes={nodes}
@@ -1443,6 +1459,9 @@ function NodeEditor() {
             <div className="rf-menu-title">定数 / サンプラーを追加</div>
             <button onClick={() => doAddSource('constant', menu.at)}>自作の定数</button>
             <button onClick={() => doAddSource('sampler', menu.at)}>サンプラー</button>
+            <div className="rf-menu-title">描き方の設定を追加</div>
+            <button onClick={() => doAddState('depth', menu.at)}>深度の設定</button>
+            <button onClick={() => doAddState('blend', menu.at)}>重ね方 (ブレンド)</button>
           </FloatingMenu>
         )}
         {portRequest && (
@@ -1458,7 +1477,7 @@ function NodeEditor() {
         {sourceMenu && (
           <FloatingMenu className="rf-menu" x={sourceMenu.x} y={sourceMenu.y}>
             {(() => {
-              const { pass, constant, sampler } = sourceMenu;
+              const { pass, constant, sampler, state } = sourceMenu;
               const pick = (next: JsonObject, label: string) => {
                 setSourceMenu(null);
                 void apply(next, label);
@@ -1482,6 +1501,32 @@ function NodeEditor() {
                     >
                       ＋ 新しい定数のノード
                     </button>
+                  </>
+                );
+              }
+              if (state) {
+                const kind = stateKindOf(state.port);
+                const own = model?.nodes.find((n) => n.id === `pass:${pass}`)?.data;
+                const outs = own?.kind === 'pass' ? own.outputs.filter((o) => o.as.startsWith('RTV')) : [];
+                return (
+                  <>
+                    <div className="rf-menu-title">{state.name}</div>
+                    {Object.keys(stateNodes(graph.graph, kind)).map((n) => (
+                      <button key={n} onClick={() => pick(linkState(graph.graph, pass, state.port, n), `${pass} の${state.name} ← ${n}`)}>{state.link === n ? '✓ ' : '　 '}{n}</button>
+                    ))}
+                    {state.link && (
+                      <button onClick={() => pick(linkState(graph.graph, pass, state.port, ''), `${pass} の${state.name}を外す`)}>未接続 ({kind === 'depth' ? 'Less / 書く' : '上書き'})</button>
+                    )}
+                    <button onClick={() => pick(withStateNode(graph.graph, pass, state.port), `${pass} の${state.name}のノードを作ってつなぐ`)}>＋ 今の設定で新しいノード</button>
+                    {state.port === 'blend' && outs.length > 1 && (
+                      <>
+                        <div className="rf-menu-title">1 つの出力だけ変える</div>
+                        {outs.map((o) => {
+                          const port = `blend${Number(o.as.slice(3) || 0)}`;
+                          return <button key={port} onClick={() => pick(withStateNode(graph.graph, pass, port), `${pass}.${o.name || o.res} の重ね方のノードを作ってつなぐ`)}>{o.name || o.res || port}</button>;
+                        })}
+                      </>
+                    )}
                   </>
                 );
               }

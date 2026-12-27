@@ -29,6 +29,7 @@ import { ImageSelect, Thumbnail } from '../nodegraph/ImageField';
 import { imageOf, isWritten, setResourceImage } from '../nodegraph/images';
 import { showInViewer } from '../panels/ViewerPanel';
 import { renamePass, renameResource, addInputPort, addOutputPort, renamePort, generatedTexture } from '../nodegraph/model';
+import { linkedState } from '../nodegraph/states';
 import { openPreviewTab } from '../state/dock';
 
 // 名前の欄 (Enter かフォーカスを外したときに確定する)
@@ -160,7 +161,7 @@ function LinkLine({ link, output, onDeclare }: { link?: PassLinkRef; output: boo
 }
 
 // 重ね方: 同じ相手に書く前のパスの結果に、このパスの結果をどう重ねるか (パイプラインのブレンド)
-function BlendRow({ pipeline, drawsMeshes, shared }: { pipeline: string; drawsMeshes: boolean; shared: string[] }) {
+function BlendRow({ pipeline, drawsMeshes, shared, nodes }: { pipeline: string; drawsMeshes: boolean; shared: string[]; nodes: string[] }) {
   const [desc, setDesc] = useState<JsonObject | null>(null);
   const [error, setError] = useState('');
   const [tick, setTick] = useState(0);
@@ -174,6 +175,13 @@ function BlendRow({ pipeline, drawsMeshes, shared }: { pipeline: string; drawsMe
       alive = false;
     };
   }, [pipeline, tick]);
+  if (nodes.length > 0)
+    return (
+      <div className="form-row" title="ノードエディターの、重ね方のノードで変える">
+        <span className="form-label">重ね方</span>
+        <span className="form-control muted">ノード {nodes.join('、')} で決まります</span>
+      </div>
+    );
   if (!desc) return null;
   const mode = blendModeOf(desc);
   const set = (m: BlendMode) => {
@@ -397,6 +405,7 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
         <BlendRow
           pipeline={pipeline}
           drawsMeshes={!!content.drawList}
+          nodes={[...new Set(Object.keys(asObject(asObject(asObject(g.editor).stateLinks)[name])).filter((k) => k.startsWith('blend')).map((k) => linkedState(g, name, k)).filter(Boolean))]}
           shared={asArray(g.passes).map(asObject).filter((p) => p.name !== name && p.pipeline === pipeline).map((p) => String(p.name))}
         />
       )}
