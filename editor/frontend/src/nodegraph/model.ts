@@ -25,7 +25,7 @@ import { dropImages, imageOf, isWritten, renameImage, type ResourceImage } from 
 import { builtinId, constId, linkedSampler, removeSources, samplerId, savedNodes, sourceLabel, type SourceNodeData } from './sources';
 import { asArray, asObject, passesOf } from '../state/graph';
 import { renameMember } from './groups';
-import type { ViewNodeData } from './views';
+import { renameViewRes, type ViewNodeData } from './views';
 import { canPassThrough, connectFlow, connectToResource, cutFlow, deriveFlow, dropUnused, parsePort, portKey, type TypeOf } from './flow';
 
 export type XY = [number, number];
@@ -725,5 +725,5 @@ export function renameResource(graph: JsonObject, from: string, to: string): Jso
     positions[resId(to)] = positions[resId(from)];
     delete positions[resId(from)];
   }
-  return renameMember(withPositions(renameImage({ ...graph, resources: nextRes, passes }, from, to), positions), resId(from), resId(to));
+  return renameViewRes(renameMember(withPositions(renameImage({ ...graph, resources: nextRes, passes }, from, to), positions), resId(from), resId(to)), from, to);
 }

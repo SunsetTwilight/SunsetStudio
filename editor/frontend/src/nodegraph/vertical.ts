@@ -29,6 +29,9 @@ export const plainHandle = (handle: string) => (handle.endsWith(SUFFIX) ? handle
 export const labelWidth = (label: string) => Math.min(150, [...label].reduce((w, c) => w + (c.charCodeAt(0) > 0xff ? 11.5 : /[mwMW@%]/.test(c) ? 10 : /[A-Z0-9_]/.test(c) ? 7.5 : 6.3), 0));
 
 const GAP = 4; // これより下に離れていれば「下にある」
+const isView = (id: string) => id.startsWith('view:');
+const VIEW_REACH = 3; // 流れの先頭の View は横に並べて置くので、真上からずれていても、縦の間のこの倍までは上下でつなぐ
+const VIEW_GAP = 60; // そのときに要る縦の間
 const OVERLAP = 0.35; // 横に重なる割合 (狭い方の幅に対して)
 
 export const pairKey = (e: { source: string; target: string }) => `${e.source}\n${e.target}`;
@@ -37,7 +40,9 @@ export const pairKey = (e: { source: string; target: string }) => `${e.source}\n
 //       (そうしないと、伸びる → 重なる → 左右に戻る → 縮む、をくり返す)
 function isBelow(s: Box, t: Box, held: boolean): boolean {
   const overlap = Math.min(s.x + s.w, t.x + t.w) - Math.max(s.x, t.x);
-  return t.y >= (held ? s.y + s.h / 2 : s.y + s.h + GAP) && overlap >= OVERLAP * Math.min(s.w, t.w);
+  const drop = t.y - (s.y + (held ? s.h / 2 : s.h));
+  if (drop >= (held ? 0 : GAP) && overlap >= OVERLAP * Math.min(s.w, t.w)) return true;
+  return isView(s.id) && drop >= VIEW_GAP && overlap >= -VIEW_REACH * drop;
 }
 
 // 上下の〇を通す線の id。間にほかのノードがあれば、線がその下に隠れるので左右を通す
@@ -50,7 +55,7 @@ export function verticalEdges(edges: Line[], boxes: Box[], held: ReadonlySet<str
     if (!s || !t || !isBelow(s, t, on)) return false;
     const [a, b] = [s.x + s.w / 2, t.x + t.w / 2];
     const [left, right] = [Math.min(a, b), Math.max(a, b)];
-    return !boxes.some((o) => o !== s && o !== t && o.x < right && o.x + o.w > left && (on ? o.y > s.y + s.h / 2 : o.y + o.h > s.y + s.h) && o.y < t.y);
+    return !boxes.some((o) => o !== s && o !== t && !(isView(s.id) && isView(o.id)) && o.x < right && o.x + o.w > left && (on ? o.y > s.y + s.h / 2 : o.y + o.h > s.y + s.h) && o.y < t.y);
   };
   return edges
     .filter((e) => !e.kind)

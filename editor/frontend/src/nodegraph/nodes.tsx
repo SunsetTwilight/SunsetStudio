@@ -26,7 +26,7 @@ import type { ResourceImage } from './images';
 import { labelWidth, verticalHandle, type VerticalPorts } from './vertical';
 import { GATE_WIDTH, GROUP_WIDTH, type GateNodeData, type GroupNodeData, type GroupPort } from './groups';
 import { parsePortNode } from './meshPorts';
-import { VIEW_WIDTH, type ViewNodeData } from './views';
+import { VIEW_WIDTH, VIEWS_WIDTH, type ViewNodeData, type ViewRow } from './views';
 import { VarField } from '../inspector/NodeResourceEditor';
 import type { JsonValue } from '../bridge/protocol';
 
@@ -436,17 +436,22 @@ function PortSide({ p, side }: { p?: GroupPort; side: 'in' | 'out' }) {
 }
 // 流れの先頭 (views.ts)。最初に書くテクスチャを並べ、右 (下) の〇から最初のパスへ渡す
 export function ViewNode({ id, data, selected }: NodeProps & { data: ViewNodeData }) {
-  const dots = data.rows.map((r, i): EdgeDot => ({ handle: `out:${i}`, kind: 'write', label: r.name, title: `${r.res} に描き始める` }));
+  // 1 つだけなら、名前は見出しに出すので〇には出さない
+  const one = data.rows.length === 1 ? data.rows[0] : undefined;
+  const base = one ? VIEW_WIDTH : VIEWS_WIDTH;
+  const dots = data.rows.map((r, i): EdgeDot => ({ handle: `out:${i}`, kind: 'write', label: one ? '' : r.name, title: `${r.name}: ${r.res} に描き始める` }));
   const v = useVertical(id, labelsOf(dots));
   const measure = useUpdateNodeInternals();
   const ports = data.rows.length;
   useEffect(() => measure(id), [measure, id, ports]);
+  const kindText = (r: ViewRow) => [shortFormat(r.format), r.size].filter(Boolean).join(' ');
   return (
-    <div className={`rf-node rf-view${selected ? ' selected' : ''}`} style={{ width: nodeWidth(VIEW_WIDTH, [v.out, dots]) }} title="描く先のテクスチャ。ここから最初のノードが描き始める">
-      <EdgeDots side="bottom" dots={dots} width={VIEW_WIDTH} on={v.out} />
+    <div className={`rf-node rf-view${selected ? ' selected' : ''}`} style={{ width: one ? base : nodeWidth(base, [v.out, dots]) }} title={`描く先のテクスチャ。ここから最初のノードが描き始める${one ? `\n${one.name}: ${one.res} ${kindText(one)}` : ''}`}>
+      <EdgeDots side="bottom" dots={dots} width={base} on={v.out} />
       <div className="rf-head">
         <span className="rf-badge type-view">V</span>
-        <span className="rf-name">View</span>
+        <span className="rf-name">{one ? one.name : 'View'}</span>
+        {one && <span className="rf-as">{kindText(one)}</span>}
       </div>
       <div className="rf-rows">
         {data.rows.map((r, i) => {
@@ -455,15 +460,15 @@ export function ViewNode({ id, data, selected }: NodeProps & { data: ViewNodeDat
             <div key={i} className="rf-row">
               <span className="rf-out wide">
                 <button className="rf-chip nodrag" disabled={r.res.startsWith('$')} title={`${r.res}: 押すと、フォーマットや大きさをインスペクターに出す`} onClick={(e) => { e.stopPropagation(); nodeActions.selectResource(r.res); }}>{r.res}</button>
-                <span className="rf-as">{[shortFormat(r.format), r.size].filter(Boolean).join(' ')}</span>
-                {!off && <span className="rf-ref">{r.name}</span>}
+                {!one && <span className="rf-as">{kindText(r)}</span>}
+                {!one && !off && <span className="rf-ref">{r.name}</span>}
                 <Handle type="source" position={Position.Right} id={`out:${i}`} {...sideDot(off, 'write')} />
               </span>
             </div>
           );
         })}
       </div>
-      <EdgeNames side="bottom" dots={dots} width={VIEW_WIDTH} on={v.out} />
+      <EdgeNames side="bottom" dots={dots} width={base} on={v.out} />
     </div>
   );
 }

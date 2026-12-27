@@ -47,4 +47,13 @@ describe('ノードの上下の〇', () => {
     const boxes = [box('A', 0, 0), box('B', 0, 130), box('C', 0, 260)];
     expect(verticalEdges([line('A', 'B'), line('B', 'C'), line('A', 'C'), line('A', 'B', 'const')].map((e, i) => ({ ...e, id: String(i) })), boxes)).toEqual(['0', '1']);
   });
+
+  it('横に並べた View は、真上からずれていても上下でつなぐ', () => {
+    const box = (id: string, x: number, y: number, w: number) => ({ id, x, y, w, h: 60 });
+    const boxes = [box('view:a', -200, 0, 150), box('view:b', -36, 0, 150), box('pass:A', 0, 140, 260), box('pass:Q', -200, 140, 150)];
+    const line = (id: string, source: string) => ({ id, source, target: 'pass:A' });
+    expect(verticalEdges([line('1', 'view:a'), line('2', 'view:b')], boxes)).toEqual(['1', '2']);
+    expect(verticalEdges([line('4', 'view:a')], [box('view:a', -260, 50, 150), boxes[2]])).toEqual([]); // 左上に少しだけ高いものは横から
+    expect(verticalEdges([line('3', 'pass:Q')], [{ ...boxes[3], y: 0 }, boxes[2]])).toEqual([]);
+  });
 });

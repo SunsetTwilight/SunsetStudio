@@ -76,7 +76,7 @@ import {
   type XY,
 } from './model';
 import { copyNodes, pasteNodes, type NodeClip } from './copy';
-import { cuttable, isViewId, viewPositions, withViews } from './views';
+import { cuttable, isViewId, joinViews, orderViews, splitViews, viewPositions, withViews } from './views';
 import { pairKey, verticalEdges, verticalHandle, verticalPorts } from './vertical';
 import { NEW_PORT, assignPorts, linkPort, newPortId, parsePortEdge, parsePortNode, readMeshPorts, uniquePortName, unlinkPort, withMeshPorts, type MeshPort } from './meshPorts';
 import { addToGroup, groupId, groupNodes, groupPositions, groupView, isGateId, parseGroupId, pruneGroups, readGroups, realEnd, renameGroup, takeOut, ungroup, type Groups } from './groups';
@@ -888,8 +888,23 @@ function NodeEditor() {
     const id = setTimeout(() => (inside || !back ? void flow.fitView({ padding: 0.15 }) : void flow.setViewport(back)), 60);
     return () => clearTimeout(id);
   }, [inside, flow]);
+  const viewNodes = (ids: string[]) => (model?.nodes ?? []).filter((n) => isViewId(n.id) && ids.includes(n.id));
+  const doJoinViews = (ids: string[]) => {
+    const list = viewNodes(ids);
+    if (!graph || list.length < 2) return;
+    void apply(joinViews(graph.graph, list), `View をまとめる (${list.length})`);
+    clearSelection();
+  };
+  const doSplitViews = (ids: string[]) => {
+    if (!graph) return;
+    const list = viewNodes(ids).filter((n) => n.data.kind === 'view' && n.data.rows.length > 1);
+    if (list.length === 0) return;
+    void apply(splitViews(graph.graph, list), 'View を個別に分ける');
+    clearSelection();
+  };
   const doGroup = (ids: string[]) => {
     if (!graph) return;
+    if (ids.length > 1 && ids.every(isViewId)) return doJoinViews(ids);
     if (inside) return setStatus({ kind: 'error', text: 'グループの中に、さらにグループは作れません' });
     const r = groupNodes(withShownPositions(graph.graph), ids);
     if ('error' in r) return setStatus({ kind: 'error', text: r.error });
@@ -957,7 +972,7 @@ function NodeEditor() {
     // 見えているノードだけを並べ直す。グループの中 (外) の位置と、メッシュ以外の位置は保つ
     const kept = Object.fromEntries(Object.entries(savedPositions(graph.graph)).filter(([id]) => (inside ? !id.startsWith(`${groupId(inside)}|`) : !isMeshSource(id))));
     const own = Object.fromEntries(model.nodes.flatMap((n) => (positions[n.id] ? [[n.id, positions[n.id]]] : [])));
-    void apply(withPositions(graph.graph, { ...own, ...kept, ...autoLayout(view) }), '自動配置').then(() => requestAnimationFrame(() => flow.fitView({ padding: 0.15 })));
+    void apply(withPositions(graph.graph, { ...own, ...kept, ...orderViews(view.nodes, view.edges, autoLayout(view)) }), '自動配置').then(() => requestAnimationFrame(() => flow.fitView({ padding: 0.15 })));
   }, [graph, model, view, positions, inside, apply, flow]);
 
   // メニューの位置の基準 (メニューはキャンバスの中に置く)
@@ -1162,6 +1177,7 @@ function NodeEditor() {
       if (e.repeat) return;
       const ids = nodes.filter((n) => n.selected).map((n) => n.id);
       if (!e.shiftKey) return doGroup(ids);
+      doSplitViews(ids);
       return doUngroup(ids.map(parseGroupId).filter((n): n is string => n !== null));
     }
     if (e.shiftKey) return;
@@ -1543,6 +1559,31 @@ function NodeEditor() {
                   <button onClick={run(() => doCopy(targets))}>コピー (Ctrl+C)</button>
                   <button onClick={run(() => doDuplicate(targets))}>複製 (Ctrl+D)</button>
                   <button onClick={run(() => doUngroup(picked))} title="畳むのをやめる。中のノードと線はそのまま残る">グループを解く (Ctrl+Shift+G)</button>
+                </>
+              );
+            })()}
+          </FloatingMenu>
+        )}
+        {nodeMenu && isViewId(nodeMenu.nodeId) && (
+          <FloatingMenu className="rf-menu rf-node-menu" x={nodeMenu.x} y={nodeMenu.y}>
+            {(() => {
+              const self = viewNodes([nodeMenu.nodeId])[0];
+              if (self?.data.kind !== 'view') return null;
+              const run = (f: () => void) => () => {
+                setNodeMenu(null);
+                f();
+              };
+              const many = self.data.rows.length > 1;
+              const chosen = nodes.filter((n) => n.selected && isViewId(n.id)).map((n) => n.id);
+              const target = view?.edges.find((e) => e.source === self.id)?.target;
+              const beside = [...new Set((view?.edges ?? []).filter((e) => isViewId(e.source) && e.target === target).map((e) => e.source))];
+              return (
+                <>
+                  <div className="rf-menu-title">View: {self.data.rows.map((r) => r.name).join(', ')}</div>
+                  {chosen.length > 1 && chosen.includes(self.id) && <button onClick={run(() => doJoinViews(chosen))}>選んだ View をまとめる (Ctrl+G)</button>}
+                  {beside.length > 1 && <button onClick={run(() => doJoinViews(beside))}>同じノードへつながる View をまとめる ({beside.length})</button>}
+                  {many && <button onClick={run(() => doSplitViews([self.id]))}>個別に分ける (Ctrl+Shift+G)</button>}
+                  {!many && beside.length < 2 && chosen.length < 2 && <div className="rf-menu-note">まとめる相手の View がありません (ほかの View も選ぶと、まとめられます)</div>}
                 </>
               );
             })()}
