@@ -30,7 +30,8 @@ import { loadLibrary } from './state/library';
 import { loadScene } from './state/scene';
 import { loadPipelineShaders, loadShaderErrors } from './state/assets';
 import { loadPortTypes, syncPorts } from './state/portTypes';
-import { ViewerPanel } from './panels/ViewerPanel';
+import { followGroup } from './nodegraph/results';
+import { setViewer, ViewerPanel } from './panels/ViewerPanel';
 import { TitleBar } from './panels/TitleBar';
 import { UnsavedDialog } from './panels/UnsavedDialog';
 import { undoRedo, saveAll, migrateMaterials } from './state/commands';
@@ -198,6 +199,19 @@ export function App() {
     const offs = [on('shader.reloaded', sync), on('shader.status', reload), on('pipeline.changed', sync)];
     return () => offs.forEach((off) => off());
   }, []);
+
+  // グループの時点の結果を表示しているとき、グループの中身が変わったら、今の最後のパスのあとに合わせる
+  const shownGraph = useStudio((s) => s.graph?.graph);
+  useEffect(() => {
+    if (!isConnected() || !shownGraph) return;
+    const { viewer, previews } = studioStore.get();
+    const v = viewer?.enabled ? followGroup(shownGraph, viewer) : null;
+    if (v) void setViewer(v);
+    for (const p of previews) {
+      const next = followGroup(shownGraph, p);
+      if (next) void call('preview.set', { id: p.id, ...next }).catch(() => {});
+    }
+  }, [shownGraph]);
 
   // パイプラインが使うシェーダー (ノードの表示と右クリックのメニュー)。グラフが変わったら読み直す
   const graphPipelines = useStudio((s) => s.graph?.pipelines.join('\n') ?? '');

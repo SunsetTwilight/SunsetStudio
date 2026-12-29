@@ -420,6 +420,11 @@ void RenderThread::renderFrame(GraphicsEngine& engine)
 		// ギズモのカーソルの下を明るくする (カメラを回しているあいだは消す)
 		m_scene.gizmoHover(GizmoView::from(m_camera, w, h, m_viewport->dpiScale()), m_orbiting ? -1.0f : static_cast<float>(cx), static_cast<float>(cy));
 	}
+	std::vector<ResultPoint> points;
+	for (const auto& p : m_previews)
+		if (p.window && p.window->drawable())
+			points.push_back(ResourceViewer::point(p.settings));
+	m_scene.setPreviewPoints(std::move(points));
 	m_scene.render(engine, target, w, h, m_camera, cx, cy);
 
 	// リソースビューアーのピクセルの値と状態 (約 10 回 / 秒)
@@ -461,6 +466,7 @@ void RenderThread::renderFrame(GraphicsEngine& engine)
 			s.height  = h;
 			s.frames  = m_frames;
 			s.passes  = m_scene.executor().timings();
+			std::erase_if(s.passes, [](const auto& t) { return isResultPointName(t.name); });
 			s.gpuMs   = m_scene.executor().totalGpuMs();
 			m_callbacks.stats(s);
 		}

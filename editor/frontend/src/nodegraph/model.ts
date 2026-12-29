@@ -153,10 +153,12 @@ export interface PreviewTarget {
   resource: string;
   format: string;
   role: 'resource' | 'output' | 'input';
+  after?: string; // このパスのあとの時点の内容 (あとのパスが同じテクスチャに重ねて描くため)
+  group?: string; // グループの結果として表示する
 }
 
 // ノードの結果として表示できるテクスチャ。リソースならそれ自身、パスなら出力 (書いたもの) と入力。
-// インポート ($...) とバッファは表示できないので除く
+// 出力は、そのパスを描いた時点の内容 (画面へ直接描くパスも表示できる)。ほかのインポート ($...) とバッファは表示できないので除く
 export function previewTargets(graph: JsonObject, nodeId: string): PreviewTarget[] {
   const n = parseNodeId(nodeId);
   if (!n) return [];
@@ -180,15 +182,15 @@ export function previewTargets(graph: JsonObject, nodeId: string): PreviewTarget
     const g = generatedTexture(n.name, asObject(asArray(pass.outputs)[r.index]), r.index);
     if (g) {
       seen.add(g.resource);
-      out.push({ resource: g.resource, format: g.format, role: 'output' });
+      out.push({ resource: g.resource, format: g.format, role: 'output' }); // そのパスしか書かないので、時点は要らない
     }
   }
   for (const [key, role] of [['outputs', 'output'], ['inputs', 'input']] as const)
     for (const r of refsOf(pass, key)) {
-      const f = textureOf(r.res);
+      const f = role === 'output' && r.res === '$backbuffer' ? 'B8G8R8A8_Unorm' : textureOf(r.res);
       if (f === null || seen.has(r.res)) continue;
       seen.add(r.res);
-      out.push({ resource: r.res, format: f, role });
+      out.push({ resource: r.res, format: f, role, ...(role === 'output' ? { after: n.name } : {}) });
     }
   return out;
 }

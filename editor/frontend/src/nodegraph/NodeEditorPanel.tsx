@@ -40,7 +40,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { isConnected } from '../bridge/client';
 import type { GraphInfo, JsonObject, SceneJson, SceneObjectJson } from '../bridge/protocol';
-import { setViewer, showInViewer, openPreview } from '../panels/ViewerPanel';
+import { setViewer, showInViewer, openPreview, defaultsFor } from '../panels/ViewerPanel';
 import { saveAll } from '../state/commands';
 import { openAssetTab, openPipelineTab, openPreviewTab, showPanel } from '../state/dock';
 import { call } from '../bridge/client';
@@ -105,6 +105,7 @@ import {
   sourceLabel,
 } from './sources';
 import type { ConstRow, SamplerRow } from './model';
+import { groupTargets, resultLabel } from './results';
 import { addStateNode, initialState, linkState, setState, stateKindOf, stateNodes, type StateKind, type StateRow } from './states';
 import { isWritten, setResourceImage } from './images';
 import { loadLightTypes, newLight } from '../state/light';
@@ -1094,20 +1095,20 @@ function NodeEditor() {
 
   const showInViewport = (t: PreviewTarget) => {
     setNodeMenu(null);
-    showInViewer(t.resource, t.format);
+    showInViewer(t.resource, t.format, t.after, t.group);
     if (!studioStore.get().viewportFloating) showPanel('viewport');
-    setStatus({ kind: 'ok', text: `ビューポートに ${t.resource} を表示 (ツールバーの ✕ で最終出力に戻す)` });
+    setStatus({ kind: 'ok', text: `ビューポートに ${resultLabel(t)} を表示 (上の「表示中」の ✕ で最終出力に戻す)` });
   };
   const showInWindow = (t: PreviewTarget, at: { x: number; y: number }) => {
     setNodeMenu(null);
-    void openPreview(t.resource, t.format, at).then((err) =>
-      setStatus(err ? { kind: 'error', text: err } : { kind: 'ok', text: `${t.resource} を別ウィンドウに表示` }),
+    void openPreview(t.resource, t.format, at, { ...defaultsFor(t.resource, t.format), after: t.after ?? '', group: t.group ?? '' }).then((err) =>
+      setStatus(err ? { kind: 'error', text: err } : { kind: 'ok', text: `${resultLabel(t)} を別ウィンドウに表示` }),
     );
   };
   const showInTab = (t: PreviewTarget) => {
     setNodeMenu(null);
-    openPreviewTab(t.resource, t.format);
-    setStatus({ kind: 'ok', text: `${t.resource} をタブに表示` });
+    openPreviewTab(t.resource, t.format, t.after, t.group);
+    setStatus({ kind: 'ok', text: `${resultLabel(t)} をタブに表示` });
   };
   // 新しいシェーダーを作ってパスにつなぐ: パイプラインを複製し、ステージを新しいシェーダーに差し替えて、パスのパイプラインにする
   const connectNewShader = async (pass: string, pipeline: string, stage: Stage, shaderPath: string, open = true) => {
@@ -1157,6 +1158,25 @@ function NodeEditor() {
   }, [shaderPass, shaderOf]);
 
   const ROLE_LABEL: Record<PreviewTarget['role'], string> = { resource: '', output: '出力', input: '入力' };
+  // 結果を表示するメニューの行 (パス、リソース、グループで同じ)
+  const resultRows = (targets: PreviewTarget[], screen: { x: number; y: number }) =>
+    targets.map((t) => (
+      <div key={t.resource} className="rf-menu-row">
+        <span className="rf-menu-label" title={t.after ? `${t.format}\n${t.after} を描いた時点の内容` : t.format}>
+          {ROLE_LABEL[t.role] && <span className="rf-menu-role">{ROLE_LABEL[t.role]}</span>}
+          {t.resource === '$backbuffer' ? '画面' : t.resource}
+        </span>
+        <button onClick={() => showInViewport(t)} title="ビューポートに、最終出力の代わりにこのテクスチャを表示する">
+          ビューポート
+        </button>
+        <button onClick={() => showInTab(t)} title="このテクスチャをタブ (パネル) に表示する。タブはドラッグで並べ替え / ウィンドウの外へ出せる">
+          タブ
+        </button>
+        <button onClick={() => showInWindow(t, screen)} title="このテクスチャを別ウィンドウに表示する">
+          別ウィンドウ
+        </button>
+      </div>
+    ));
 
   // 今表示しているノードの位置をグラフの editor.nodes に入れる。ノードを足す前に使う
   // (位置を保存していないグラフに 1 つだけ位置を足すと、ほかのノードが自動配置で並び直して動いてしまう)
@@ -1799,9 +1819,13 @@ function NodeEditor() {
                 f();
               };
               const targets = copyTargets(nodeMenu.nodeId);
+              const results = groupTargets(graph.graph, groups[name] ?? []).map((t) => ({ ...t, group: name }));
               const picked = targets.map(parseGroupId).filter((n): n is string => n !== null);
               return (
                 <>
+                  <div className="rf-menu-title">{name} の時点の結果を表示</div>
+                  {results.length > 0 ? resultRows(results, nodeMenu.screen) : <div className="rf-menu-note">中のパスは、まだ何も描いていません</div>}
+                  {viewer?.enabled && <button className="rf-menu-reset" onClick={run(() => void setViewer({ enabled: false }))}>ビューポートを最終出力に戻す</button>}
                   <div className="rf-menu-title">グループ {name} (ノード {groups[name]?.length ?? 0})</div>
                   <button onClick={run(() => enter(name))}>中に入る (ダブルクリック)</button>
                   <button onClick={run(() => openNaming(name))}>名前を変える…</button>
@@ -1848,23 +1872,7 @@ function NodeEditor() {
               if (parseSourceId(nodeMenu.nodeId)) return null;
               const targets = previewTargets(graph.graph, nodeMenu.nodeId);
               if (targets.length === 0) return <div className="rf-menu-note">表示できるテクスチャがありません (インポートとバッファは表示できません)</div>;
-              return targets.map((t) => (
-                <div key={t.resource} className="rf-menu-row">
-                  <span className="rf-menu-label" title={t.format}>
-                    {ROLE_LABEL[t.role] && <span className="rf-menu-role">{ROLE_LABEL[t.role]}</span>}
-                    {t.resource}
-                  </span>
-                  <button onClick={() => showInViewport(t)} title="ビューポートに、最終出力の代わりにこのテクスチャを表示する">
-                    ビューポート
-                  </button>
-                  <button onClick={() => showInTab(t)} title="このテクスチャをタブ (パネル) に表示する。タブはドラッグで並べ替え / ウィンドウの外へ出せる">
-                    タブ
-                  </button>
-                  <button onClick={() => showInWindow(t, nodeMenu.screen)} title="このテクスチャを別ウィンドウに表示する">
-                    別ウィンドウ
-                  </button>
-                </div>
-              ));
+              return resultRows(targets, nodeMenu.screen);
             })()}
             {(() => {
               const n = parseNodeId(nodeMenu.nodeId);

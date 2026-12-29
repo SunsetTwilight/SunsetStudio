@@ -259,7 +259,7 @@ describe('ノードの結果の表示', () => {
       'input:gbNormal',
       'input:depth',
     ]);
-    expect(previewTargets(graph, 'pass:Composite').map((t) => t.resource)).toEqual(['sceneColor']);
+    expect(previewTargets(graph, 'pass:Composite').map((t) => t.resource)).toEqual(['$backbuffer', 'sceneColor']);
     const b = addResource(graph, 'buffer', [0, 0]);
     expect(previewTargets(b.graph, `res:${b.name}`)).toEqual([]);
     expect(previewTargets(graph, 'pass:None')).toEqual([]);

@@ -1036,6 +1036,13 @@ input.viewer-range {
 /* ---- ノードの結果の表示 (右クリック)、別ウィンドウ ---- */
 .rf-node-menu {
   min-width: 280px;
+  width: max-content;
+  max-width: calc(100% - 8px);
+  max-height: calc(100% - 8px); /* 低いパネルでは、中をスクロールする */
+  overflow-y: auto;
+}
+.rf-node-menu > * {
+  flex: none;
 }
 .rf-menu-row {
   display: flex;

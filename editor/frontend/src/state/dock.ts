@@ -15,6 +15,7 @@ import { call, isConnected } from '../bridge/client';
 import { errorText } from './graph';
 import { studioStore } from './store';
 import { trackPopout } from './windows';
+import { resultLabel } from '../nodegraph/results';
 
 let dockApi: DockviewApi | null = null;
 
@@ -212,9 +213,10 @@ export function openPipelineTab(path: string) {
 
 // リソースのプレビューをタブで開く。同じリソースのタブがあれば前に出す。
 // 置き場所: ほかのプレビューのタブがあればその隣 (同じグループ)、なければビューポートの右
-export function openPreviewTab(resource: string, format: string) {
+// after: そのパスのあとの時点の内容。group: グループの結果として開く
+export function openPreviewTab(resource: string, format: string, after = '', group = '') {
   if (!dockApi) return;
-  const id = PREVIEW_PREFIX + resource;
+  const id = PREVIEW_PREFIX + resource + (after ? `@${group ? 'group:' + group : after}` : '');
   const existing = dockApi.getPanel(id);
   if (existing) {
     existing.api.setActive();
@@ -225,8 +227,8 @@ export function openPreviewTab(resource: string, format: string) {
   dockApi.addPanel({
     id,
     component: 'preview',
-    title: `プレビュー: ${resource}`,
-    params: { resource, format },
+    title: `プレビュー: ${resultLabel({ resource, after, group })}`,
+    params: { resource, format, after, group },
     position: other
       ? { referencePanel: other.id, direction: 'within' }
       : viewport
@@ -241,12 +243,15 @@ export async function popoutPanel(id: string, at?: { x: number; y: number }): Pr
   if (id.startsWith(PREVIEW_PREFIX)) {
     // プレビューのタブはネイティブの子ウィンドウなので、dockview の popout ではなく、ネイティブの別ウィンドウで開き直す
     const panel = dockApi?.getPanel(id);
-    const params = (panel?.params ?? {}) as { resource?: string; format?: string };
+    const params = (panel?.params ?? {}) as { resource?: string; format?: string; after?: string; group?: string };
     if (!panel || !params.resource || !isConnected()) return;
     try {
       await call('preview.open', {
         resource: params.resource,
         ...defaultsForPreview(params.format ?? ''),
+        after: params.after ?? '',
+        group: params.group ?? '',
+        ...(params.resource === '$backbuffer' ? { gamma: false } : {}),
         ...(at ? { x: at.x, y: at.y, dpr: window.devicePixelRatio || 1 } : {}),
       });
       panel.api.close();

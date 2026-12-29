@@ -105,6 +105,8 @@ public:
 	Json          gizmoHandles(const GizmoView& v) const;
 
 	ResourceViewer& viewer() { return m_viewer; }
+	// プレビューが表示する途中の時点。ビューポートの分は viewer() の設定から取る。render の前に呼ぶ
+	void            setPreviewPoints(std::vector<ResultPoint> points) { m_previewPoints = std::move(points); }
 	bool            viewerOk() const { return m_viewerOk; }
 
 	gfx::rg::GraphAsset&            graph()     { return *m_graph; }
@@ -167,6 +169,13 @@ private:
 	gfx::rg::CompileOptions                   m_options;
 
 	ResourceViewer      m_viewer;
+	// 途中の時点の写しを取るグラフ (見ているときだけ。グラフか時点が変わったら作り直す)
+	bool                      usePoints();
+	std::vector<ResultPoint>  m_previewPoints, m_points;
+	uint64_t                  m_pointsRevision = 0;
+	bool                      m_pointsOk = false;
+	gfx::rg::GraphDesc        m_pointsDesc;
+	gfx::rg::CompiledGraph    m_pointsCompiled;
 	bool                m_viewerOk = false;
 	SelectionOutline    m_outline;
 	bool                m_outlineOk = false;

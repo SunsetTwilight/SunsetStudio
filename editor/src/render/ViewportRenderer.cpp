@@ -240,6 +240,29 @@ std::vector<std::string> ViewportRenderer::pipelineFiles() const
 	return out;
 }
 
+bool ViewportRenderer::usePoints()
+{
+	std::vector<ResultPoint> points = m_previewPoints;
+	if (m_viewerOk && m_viewer.settings().enabled)
+		points.push_back(ResourceViewer::point(m_viewer.settings()));
+	std::erase_if(points, [](const ResultPoint& p) { return p.after.empty(); });
+	if (points.empty())
+		return false;
+	if (points != m_points || m_pointsRevision != m_graph->revision())
+	{
+		m_points         = std::move(points);
+		m_pointsRevision = m_graph->revision();
+		m_pointsDesc     = m_graph->desc();
+		m_pointsOk       = addResultPoints(m_pointsDesc, m_points, GfxFormat::B8G8R8A8_Unorm);   // ビューポートとオフスクリーンの形式
+		if (m_pointsOk)
+		{
+			m_pointsCompiled = gfx::rg::compile(m_pointsDesc, m_options);
+			m_pointsOk       = m_pointsCompiled.ok;
+		}
+	}
+	return m_pointsOk;
+}
+
 void ViewportRenderer::render(GraphicsEngine& engine, IRenderTarget* rt, uint32_t width, uint32_t height, const OrbitCamera& camera,
                               int cursorX, int cursorY)
 {
@@ -300,7 +323,10 @@ void ViewportRenderer::render(GraphicsEngine& engine, IRenderTarget* rt, uint32_
 	if (!cb)
 		return;
 	cb->begin();
-	m_executor->record(cb, m_graph->desc(), m_graph->compiled(), in);
+	if (usePoints())
+		m_executor->record(cb, m_pointsDesc, m_pointsCompiled, in);
+	else
+		m_executor->record(cb, m_graph->desc(), m_graph->compiled(), in);
 	// どの描画ノードにも入らないメッシュ (レイヤーが空か、グラフにないレイヤーだけ) をピンクで重ねる
 	if (m_unassignedOk && !(m_viewerOk && m_viewer.settings().enabled))
 	{

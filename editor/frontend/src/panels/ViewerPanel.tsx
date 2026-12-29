@@ -51,12 +51,14 @@ export function ViewerPanel() {
           }}
         >
           <option value="">(リソースを選ぶ)</option>
+          {viewer.resource === '$backbuffer' && <option value="$backbuffer">画面</option>}
           {textures.map((t) => (
             <option key={t.name} value={t.name}>
               {t.name} ({t.format})
             </option>
           ))}
         </select>
+        {viewer.after && <span className="muted">{viewer.group || viewer.after} の時点</span>}
         <button
           disabled={!viewer.resource}
           title="このリソースを別ウィンドウに表示する (今の設定で)"
@@ -160,6 +162,8 @@ export function defaultsFor(resource: string, format: string): Partial<ViewerSet
   const depth = format.startsWith('D');
   return {
     resource,
+    after: '',
+    group: '',
     enabled: resource !== '',
     mip: 0,
     channels: depth ? 0x1 : 0x7,
@@ -167,7 +171,7 @@ export function defaultsFor(resource: string, format: string): Partial<ViewerSet
     rangeMin: 0,
     rangeMax: depth ? 50 : 1,
     exposure: 0,
-    gamma: !depth,
+    gamma: !depth && resource !== '$backbuffer', // 画面の色は、もう表示用になっている
   };
 }
 
@@ -181,8 +185,8 @@ export async function setViewer(patch: Partial<ViewerSettings>, onError?: (e: st
 }
 
 // リソースを選んでビューアーに表示する (インスペクターなどから)
-export function showInViewer(resource: string, format: string) {
-  void setViewer(defaultsFor(resource, format));
+export function showInViewer(resource: string, format: string, after = '', group = '') {
+  void setViewer({ ...defaultsFor(resource, format), after, group });
 }
 
 // リソースを別ウィンドウに表示する。settings を省くとフォーマットに合う既定値。at はスクリーン座標 (CSS px)。

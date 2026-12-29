@@ -1738,7 +1738,7 @@ void EditorApp::registerEditMethods()
 Json EditorApp::viewerJson(const ResourceViewer::Settings& v)
 {
 	return {
-		{ "enabled", v.enabled }, { "resource", v.resource }, { "mip", v.mip }, { "channels", v.channels },
+		{ "enabled", v.enabled }, { "resource", v.resource }, { "after", v.after }, { "group", v.group }, { "mip", v.mip }, { "channels", v.channels },
 		{ "depthLinear", v.depthLinear }, { "exposure", v.exposure }, { "rangeMin", v.rangeMin },
 		{ "rangeMax", v.rangeMax }, { "gamma", v.gamma }, { "pin", v.pinX >= 0 ? Json{ v.pinX, v.pinY } : Json(nullptr) },
 	};
@@ -1749,7 +1749,14 @@ bool EditorApp::applyViewerPatch(const Json& p, ResourceViewer::Settings& v, std
 	try
 	{
 		if (p.contains("enabled"))     v.enabled     = p.at("enabled").get<bool>();
-		if (p.contains("resource"))    v.resource    = p.at("resource").get<std::string>();
+		if (p.contains("resource"))
+		{
+			v.resource = p.at("resource").get<std::string>();
+			v.after.clear();   // 時点を書かなければ、フレームの最後の内容
+			v.group.clear();
+		}
+		if (p.contains("after"))       v.after       = p.at("after").get<std::string>();
+		if (p.contains("group"))       v.group       = p.at("group").get<std::string>();
 		if (p.contains("mip"))         v.mip         = p.at("mip").get<uint32_t>();
 		if (p.contains("channels"))    v.channels    = p.at("channels").get<uint32_t>() & 0xF;
 		if (p.contains("depthLinear")) v.depthLinear = p.at("depthLinear").get<bool>();

@@ -47,6 +47,8 @@ add_library(studio_services STATIC
     src/services/TargetSharing.cpp
     src/services/StateNodes.h         # 深度の設定と重ね方のノードを、パイプラインに反映する
     src/services/StateNodes.cpp
+    src/services/ResultPoints.h       # グラフの途中の時点の結果 (写しを取るパス)
+    src/services/ResultPoints.cpp
     src/services/Gizmo.h              # ビューポートのギズモ (形、掴む判定、ドラッグの計算)
     src/services/Gizmo.cpp
     src/services/TextLines.h

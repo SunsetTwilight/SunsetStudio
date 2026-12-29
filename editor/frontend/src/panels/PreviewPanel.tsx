@@ -14,26 +14,30 @@ import { popoutPanel } from '../state/dock';
 import { asObject, errorText } from '../state/graph';
 import { useStudio } from '../state/store';
 import { defaultsFor } from './ViewerPanel';
+import { resultLabel } from '../nodegraph/results';
 
 export interface PreviewParams {
   resource: string;
   format: string;
+  after?: string; // このパスのあとの時点の内容
+  group?: string;
 }
 
 export function PreviewPanel(props: IDockviewPanelProps<PreviewParams>) {
-  const { resource, format } = props.params;
+  const { resource, format, after = '', group = '' } = props.params;
   const ref = useRef<HTMLDivElement>(null);
   const [id, setId] = useState<number | null>(null);
   const [error, setError] = useState('');
   const graph = useStudio((s) => s.graph);
-  const status = useStudio((s) => s.previews.find((p) => p.id === id)?.status ?? '');
+  const shown = useStudio((s) => s.previews.find((p) => p.id === id));
+  const status = shown?.status ?? '';
 
   // 子ウィンドウを作り、パネルを閉じたら消す
   useEffect(() => {
     if (!isConnected()) return;
     let closed = false;
     let myId: number | null = null;
-    call('preview.open', { ...defaultsFor(resource, format), pin: null, resource, mode: 'panel' })
+    call('preview.open', { ...defaultsFor(resource, format), resource, after, group, pin: null, mode: 'panel' })
       .then((r) => {
         if (closed) return void call('preview.close', { id: r.id }).catch(() => {});
         myId = r.id;
@@ -44,7 +48,7 @@ export function PreviewPanel(props: IDockviewPanelProps<PreviewParams>) {
       closed = true;
       if (myId !== null) void call('preview.close', { id: myId }).catch(() => {});
     };
-  }, [resource, format]);
+  }, [resource, format, after, group]);
 
   // この要素の矩形に子ウィンドウを合わせる (ViewportPanel と同じ。ドラッグ中は隠す)
   useEffect(() => {
@@ -89,7 +93,7 @@ export function PreviewPanel(props: IDockviewPanelProps<PreviewParams>) {
   return (
     <div className="panel preview-panel">
       <header className="panel-header">
-        <span className="panel-title">{resource}</span>
+        <span className="panel-title">{resultLabel(shown ?? { resource, after, group })}</span>
         <span className="muted">{info ? String(info.format ?? format) : format}</span>
         <span className="spacer" />
         <button onClick={() => void popoutPanel(props.api.id)} title="このプレビューを別ウィンドウにする (タブをウィンドウの外へドラッグしても同じ)">

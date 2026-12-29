@@ -22,9 +22,9 @@ namespace
 {
 std::string previewTitle(const ResourceViewer::Settings& s, const std::string& status)
 {
-	std::string t = s.resource + " - プレビュー - SunsetEditor";
+	std::string t = ResourceViewer::label(s) + " - プレビュー - SunsetEditor";
 	if (!status.empty())
-		t = s.resource + " (表示できません: " + status + ") - プレビュー - SunsetEditor";
+		t = ResourceViewer::label(s) + " (表示できません: " + status + ") - プレビュー - SunsetEditor";
 	return t;
 }
 
@@ -45,7 +45,7 @@ Json EditorApp::previewsJson() const
 	Json list = Json::array();
 	for (const auto& e : m_previews)
 		if (!e.closing)
-			list.push_back({ { "id", e.id }, { "resource", e.settings.resource }, { "status", e.status },
+			list.push_back({ { "id", e.id }, { "resource", e.settings.resource }, { "after", e.settings.after }, { "group", e.settings.group }, { "status", e.status },
 			                 { "mode", e.window->isChild() ? "panel" : "window" } });
 	return { { "previews", list } };
 }
@@ -225,7 +225,8 @@ void EditorApp::registerWindowMethods()
 		const bool panel = mode == "panel";
 		// 別ウィンドウは同じリソースなら 1 つにする (タブはパネルごとに別)
 		for (auto& e : m_previews)
-			if (!panel && !e.closing && !e.window->isChild() && e.settings.resource == s.resource)
+			if (!panel && !e.closing && !e.window->isChild() && e.settings.resource == s.resource &&
+			    e.settings.after == s.after && e.settings.group == s.group)
 			{
 				e.settings = s;
 				m_render.setPreview(e.id, s);

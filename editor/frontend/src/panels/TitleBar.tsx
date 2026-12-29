@@ -35,6 +35,7 @@ import { PANEL_TITLES, popoutPanel, resetLayout, showPanel } from '../state/dock
 import { isSelectable, menuByKey, nextEnabled, separator, type Menu, type MenuItem } from '../state/menu';
 import { studioStore, useStudio } from '../state/store';
 import { setViewer } from './ViewerPanel';
+import { resultLabel } from '../nodegraph/results';
 
 type Dialog = 'about' | 'controls' | null;
 
@@ -434,14 +435,14 @@ export function TitleBar() {
         )}
         {open && viewer?.enabled && viewer.resource && (
           <span className="chip viewing" title="ビューポートに、最終出力の代わりにこのリソースを表示しています">
-            表示中: {viewer.resource}
+            表示中: {resultLabel(viewer)}
             <button onClick={() => void setViewer({ enabled: false })} title="ビューポートを最終出力に戻す">
               ✕
             </button>
           </span>
         )}
         {open && previews.length > 0 && (
-          <span className="chip" title={previews.map((p) => p.resource + (p.status ? ` (${p.status})` : '')).join('\n')}>
+          <span className="chip" title={previews.map((p) => resultLabel(p) + (p.status ? ` (${p.status})` : '')).join('\n')}>
             別ウィンドウ {previews.length}
           </span>
         )}

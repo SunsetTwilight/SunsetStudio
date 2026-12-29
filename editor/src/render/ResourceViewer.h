@@ -13,6 +13,8 @@
 //  描画スレッドだけが使う。
 // ============================================================
 
+#include "services/ResultPoints.h"
+
 #include "gfx/core/GraphicsEngine.h"
 #include "gfx/rendergraph/Executor.h"
 
@@ -28,6 +30,8 @@ public:
 	{
 		bool        enabled  = false;
 		std::string resource;            // グラフのリソースの名前
+		std::string after;               // 空でなければ、このパスのあとの時点の内容 (services/ResultPoints)
+		std::string group;               // その時点を選んだグループの名前 (表示だけに使う)
 		uint32_t    mip      = 0;
 		uint32_t    channels = 0x7;       // bit0 = R, bit1 = G, bit2 = B, bit3 = A
 		bool        depthLinear = false;  // 深度を視点からの距離にする (近い = 黒)
@@ -37,6 +41,11 @@ public:
 		bool        gamma    = true;      // 表示のときにガンマ (1/2.2) をかける
 		int         pinX = -1, pinY = -1; // 0 以上なら、カーソルの代わりにこのテクセル (表示している mip の座標) を読む
 	};
+
+	// 表示する時点。フレームの最後の内容なら after は空
+	static ResultPoint point(const Settings& s) { return { s.resource, s.after }; }
+	// 利用者に見せる名前 ("gbAlbedo (キャラ の時点)")
+	static std::string label(const Settings& s);
 
 	// 最新のピクセルの値
 	struct Probe

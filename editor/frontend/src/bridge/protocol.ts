@@ -453,6 +453,8 @@ export interface Unsaved {
 export interface PreviewInfo {
   id: number;
   resource: string;
+  after: string; // 空でなければ、このパスのあとの時点の内容
+  group: string; // その時点を選んだグループ
   status: string; // 表示できない理由 (空なら表示できている)
   mode: 'window' | 'panel'; // 別ウィンドウ / タブのパネル
 }
@@ -460,6 +462,8 @@ export interface PreviewInfo {
 export interface ViewerSettings {
   enabled: boolean;
   resource: string;
+  after: string; // 空でなければ、このパスのあとの時点の内容 (resource だけを変えると空に戻る)
+  group: string; // その時点を選んだグループ (表示用)
   mip: number;
   channels: number; // bit0 = R, bit1 = G, bit2 = B, bit3 = A
   depthLinear: boolean;

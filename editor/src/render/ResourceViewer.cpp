@@ -197,6 +197,12 @@ void ResourceViewer::shutdown(GraphicsEngine& engine)
 	m_vs = m_ps = m_cs = {};
 }
 
+std::string ResourceViewer::label(const Settings& s)
+{
+	const std::string name = s.resource == "$backbuffer" ? std::string("画面") : s.resource;
+	return s.after.empty() ? name : name + " (" + (s.group.empty() ? s.after : s.group) + " の時点)";
+}
+
 bool ResourceViewer::draw(GraphicsEngine& engine, ICommandBuffer* cb, const gfx::rg::Executor& executor, const Settings& settings,
                           ViewCache& cache, IRenderTarget* rt, uint32_t w, uint32_t h, float zNear, float zFar,
                           std::string& status, DrawInfo* info)
@@ -207,8 +213,8 @@ bool ResourceViewer::draw(GraphicsEngine& engine, ICommandBuffer* cb, const gfx:
 	gfx::rg::RecordedTexture tex;
 	if (settings.resource.empty())
 		return status = "表示するリソースを選んでください", false;
-	if (!executor.recordedTexture(settings.resource, tex))
-		return status = "'" + settings.resource + "' はこのフレームで使われていないか、グラフのテクスチャではありません", false;
+	if (!executor.recordedTexture(settings.after.empty() ? settings.resource : resultPointName(point(settings)), tex))
+		return status = "'" + label(settings) + "' はこのフレームで使われていないか、グラフのテクスチャではありません", false;
 	if (tex.dimension != gfx::rg::TextureDimension::Tex2D || tex.layers != 1)
 		return status = "配列 / キューブ / 3D のテクスチャはまだ表示できません", false;
 	if (tex.samples > 1)
