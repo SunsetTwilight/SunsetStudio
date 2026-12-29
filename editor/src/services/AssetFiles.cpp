@@ -158,7 +158,7 @@ PSOut main(PSIn i)
 )hlsl";
 
 // 描画ノード (メッシュを描く drawList のパス) の既定のシェーダー。b0 = 物体 (エディターが描画ごとにつなぐ)、b1 = フレーム、
-// b2 / t0〜 = 描画ノードのリソース (グラフがつながないもの。物体ごとにインスペクターで設定する)。
+// b2 = シーンのライト (生成した lights.hlsli。どのプロジェクトにもある)、b3 / t0〜 = 描画ノードのリソース (グラフがつながないもの。物体ごとにインスペクターで設定する)。
 // 描画ノードのシェーダーは common.hlsli を include しない (空のテンプレートのプロジェクトにはない)。
 // 物体とフレームの定数は、エディターが渡す並び (render/ViewportRenderer.cpp、common.hlsli と同じ) をここに書く
 #define DRAW_NODE_CONSTANTS R"hlsl(
@@ -195,25 +195,30 @@ struct VSOut
 	float4 pos    : SV_Position;
 	float3 normal : NORMAL;
 	float2 uv     : TEXCOORD0;
+	float3 worldPos : TEXCOORD1;   // ワールドの位置
 };
 
 VSOut main(VSIn v)
 {
 	VSOut o;
-	o.pos    = mul(gViewProj, mul(gWorld, float4(v.pos, 1)));
+	const float4 world = mul(gWorld, float4(v.pos, 1));
+	o.pos    = mul(gViewProj, world);
+	o.worldPos = world.xyz;
 	o.normal = mul((float3x3)gWorld, v.normal);
 	o.uv     = v.uv;
 	return o;
 }
 )hlsl";
 
-const char* k_DrawPS = R"hlsl(// 描画ノードのピクセルシェーダー: 基本色 × テクスチャ × 物体の色を、最初の平行光源の向きで簡単に照らす
-//   cbuffer Params (b2) の変数とテクスチャ (t0〜) は「描画ノードのリソース」で、物体ごとにインスペクターで設定する。
+const char* k_DrawPS = R"hlsl(// 描画ノードのピクセルシェーダー: 基本色 × テクスチャ × 物体の色を、シーンのライトで照らす
+//   ライトは、ノードエディターで Light の〇につないだものだけが届く (generated/lights.hlsli の gLights)
+//   cbuffer Params (b3) の変数とテクスチャ (t0〜) は「描画ノードのリソース」で、物体ごとにインスペクターで設定する。
 //   設定していなければ、モデルから取り込んだ値 (baseColor / baseColorMap など、名前で合わせる) が入る。
 //   変数やテクスチャを足すと、インスペクターの欄も増える (パイプラインのレイアウトも合わせること)
 )hlsl" DRAW_NODE_CONSTANTS R"hlsl(
+#include "generated/lights.hlsli"
 
-cbuffer Params : register(b2)   // 描画ノードのリソース (物体ごと)
+cbuffer Params : register(b3)   // 描画ノードのリソース (物体ごと)
 {
 	float4 baseColor;     // 基本色
 	float  alphaCutoff;   // 0 より大きければ、アルファがこれより小さい所を描かない
@@ -227,6 +232,7 @@ struct PSIn
 	float4 pos    : SV_Position;
 	float3 normal : NORMAL;
 	float2 uv     : TEXCOORD0;
+	float3 worldPos : TEXCOORD1;
 };
 
 struct PSOut
@@ -240,8 +246,21 @@ PSOut main(PSIn i)
 	const float4 c = baseColor * baseColorMap.Sample(gSampler, i.uv) * gColor;
 	if (alphaCutoff > 0 && c.a < alphaCutoff)
 		discard;
-	const float ndl = saturate(dot(normalize(i.normal), -gLightDir.xyz));
-	o.color = float4(c.rgb * (0.25 + 0.75 * ndl), 1);
+	LightSurface s;
+	s.position = i.worldPos;
+	s.normal   = normalize(i.normal);
+	s.view     = normalize(gCameraPos.xyz - i.worldPos);
+	float3 light = 0;
+	for (uint k = 0; k < gLightCount.x; ++k)
+	{
+		if (gLights[k].info.y != 0xFFFFFFFFu && (gLights[k].info.y & gLightMask.x) == 0)
+			continue;   // ライトリンク: この物体は照らさない
+		const LightSample ls = evaluateLight(gLights[k], s);
+		light += ls.radiance * saturate(dot(s.normal, ls.direction));
+	}
+	if (gLightCount.y == 0)   // シーンにライトがまだなければ、仮の向きから照らす
+		light = saturate(dot(s.normal, -gLightDir.xyz));
+	o.color = float4(c.rgb * (0.25 + 0.75 * light), 1);
 	return o;
 }
 )hlsl";
@@ -302,9 +321,10 @@ std::string drawPipeline(const std::string& vs, const std::string& ps, bool dept
       { "parameterType": "CBV", "shaderRegister": 0 },
       { "parameterType": "CBV", "shaderRegister": 1 },
       { "parameterType": "CBV", "shaderRegister": 2 },
+      { "parameterType": "CBV", "shaderRegister": 3 },
       { "parameterType": "DescriptorTable", "shaderVisibility": "Pixel", "firstRange": 0, "numRanges": 1 }
     ],
-    "numParameters": 4,
+    "numParameters": 5,
     "ranges": [ { "rangeType": "SRV", "numDescriptors": 1, "baseShaderRegister": 0, "flags": [ "DescriptorsVolatile" ] } ],
     "numRanges": 1,
     "staticSamplers": [ { "filter": "MinMagMipLinear", "shaderVisibility": "Pixel" } ],
@@ -362,10 +382,10 @@ const std::vector<AssetTemplate>& assetTemplates()
 		{ "shader.raster.ps",     "shader",   "メッシュの PS",      "shaders",   ".ps.hlsl", "ps", "メッシュの色を出す" },
 		{ "shader.compute.cs",    "shader",   "Compute",            "shaders",   ".cs.hlsl", "cs", "テクスチャを読んで UAV に書く" },
 		{ "shader.draw.vs",       "shader",   "描画ノードの VS",    "shaders",   ".vs.hlsl", "vs", "メッシュの頂点を変換する (位置 / 法線 / UV を渡す)" },
-		{ "shader.draw.ps",       "shader",   "描画ノードの PS",    "shaders",   ".ps.hlsl", "ps", "基本色 × テクスチャ × 物体の色を平行光源で照らす (基本色とテクスチャは物体ごとに設定できる)" },
+		{ "shader.draw.ps",       "shader",   "描画ノードの PS",    "shaders",   ".ps.hlsl", "ps", "基本色 × テクスチャ × 物体の色をシーンのライトで照らす (基本色とテクスチャは物体ごとに設定できる)" },
 		{ "pipeline.fullscreen",  "pipeline", "全画面のパイプライン", "pipelines", ".json",    "",   "fullscreen.vs.hlsl + 選んだ PS、SRV 1 つ" },
 		{ "pipeline.compute",     "pipeline", "Compute のパイプライン", "pipelines", ".json",    "",   "選んだ CS、SRV 1 つ + UAV 1 つ" },
-		{ "pipeline.draw",        "pipeline", "描画ノードのパイプライン", "pipelines", ".json",    "",   "選んだ VS / PS、物体 (b0)、フレーム (b1)、物体ごとのリソース (b2 の定数と t0 のテクスチャ)" },
+		{ "pipeline.draw",        "pipeline", "描画ノードのパイプライン", "pipelines", ".json",    "",   "選んだ VS / PS、物体 (b0)、フレーム (b1)、ライト (b2)、物体ごとのリソース (b3 の定数と t0 のテクスチャ)" },
 		{ "pipeline.draw.nodepth", "pipeline", "描画ノードのパイプライン (深度なし)", "pipelines", ".json", "", "上と同じで深度を使わない (いつも手前に重ねるとき)" },
 	};
 	return list;

@@ -25,6 +25,7 @@ import { ImageSelect, Thumbnail } from './ImageField';
 import type { ResourceImage } from './images';
 import { labelWidth, verticalHandle, type VerticalPorts } from './vertical';
 import { GATE_WIDTH, GROUP_WIDTH, type GateNodeData, type GroupNodeData, type GroupPort } from './groups';
+import { LIGHT_HANDLE, type LightNodeData } from './lights';
 import { parsePortNode } from './meshPorts';
 import { VIEW_WIDTH, VIEWS_WIDTH, type ViewNodeData, type ViewRow } from './views';
 import { BLEND_ALPHA_FACTORS, BLEND_FACTORS, BLEND_OPS, blendNodeMode, DEPTH_FUNCS, type StateKind, type StateNodeData, type StateRow } from './states';
@@ -249,6 +250,15 @@ export function PassNode({ id, data, selected }: NodeProps & { data: PassFlowDat
             )}
           </div>
         )}
+        {data.light && (
+          <div className="rf-row rf-mesh-row">
+            <span className="rf-in" title={data.light === 'all' ? 'このパスを照らすライト。ライトのノードの右からここへつなぐ' : 'シェーダーが使うのは平行光源の向きだけなので、つながるのは平行光源 1 つ。色や強さは効かない'}>
+              <Handle type="target" position={Position.Left} id={LIGHT_HANDLE} className="rf-handle light" />
+              Light
+              <span className="rf-as">{data.light === 'direction' ? '向きだけ' : (data.lights ?? 0)}</span>
+            </span>
+          </div>
+        )}
         {data.inputs.map((input, i) => input.as !== 'DSVRead' && inputRow(input, i))}
         {data.outputs.map((output, i) => (
           <div key={`o${i}`} className="rf-row rf-through-row" title={refTitle(output, true)}>
@@ -353,6 +363,20 @@ export function ResourceNode({ id, data, selected }: NodeProps & { data: Resourc
     </div>
   );
 }
+
+export const LightNode = memo(function LightNode({ data, selected }: NodeProps & { data: LightNodeData }) {
+  const css = `rgb(${data.color.slice(0, 3).map((c) => Math.round(255 * Math.pow(Math.min(Math.max(c, 0), 1), 1 / 2.2))).join(',')})`;
+  return (
+    <div className={['rf-node', 'rf-mesh', 'rf-light', selected ? 'selected' : '', data.hidden ? 'skipped' : ''].filter(Boolean).join(' ')} title={`${data.name} (${data.type})${data.hidden ? '\n非表示' : ''}`}>
+      <div className="rf-head">
+        <span className="rf-badge type-light">L</span>
+        <span className="rf-swatch" style={{ background: css }} />
+        <span className="rf-name">{data.name}</span>
+        <Handle type="source" position={Position.Right} id="out" className="rf-handle light" />
+      </div>
+    </div>
+  );
+});
 
 // data は変わらなければ同じものを渡すので、GPU 時間の更新では描き直さない (メッシュは数が多い)
 export const MeshNode = memo(function MeshNode({ data, selected }: NodeProps & { data: MeshNodeData }) {
@@ -692,4 +716,4 @@ export function BuiltinNode({ data, selected }: NodeProps & { data: BuiltinNodeD
   );
 }
 
-export const nodeTypes = { pass: PassNode, view: ViewNode, resource: ResourceNode, mesh: MeshNode, bundle: BundleNode, nodeGroup: GroupNode /* group は React Flow の組み込みの種類で、枠が付く */, gate: GateNode, const: ConstNode, sampler: SamplerNode, state: StateNode, builtin: BuiltinNode };
+export const nodeTypes = { pass: PassNode, view: ViewNode, resource: ResourceNode, mesh: MeshNode, light: LightNode, bundle: BundleNode, nodeGroup: GroupNode /* group は React Flow の組み込みの種類で、枠が付く */, gate: GateNode, const: ConstNode, sampler: SamplerNode, state: StateNode, builtin: BuiltinNode };

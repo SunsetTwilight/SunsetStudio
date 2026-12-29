@@ -52,19 +52,20 @@ fs::path LightSystem::generatedPath(const fs::path& root)
 bool LightSystem::init(GraphicsEngine& engine, const fs::path& root, std::string& err)
 {
 	m_root = root;
-	m_cb   = engine.createBuffer({ sizeof(LightsConstants), BufferUsage::Uniform });
-	if (!m_cb.valid())
+	Buffer& all = m_buffers[""];
+	all.cb = engine.createBuffer({ sizeof(LightsConstants), BufferUsage::Uniform });
+	if (!all.cb.valid())
 		return err = "ライトの定数バッファを作れません", false;
 	reloadTypes();
-	m_dirty = true;
 	return true;
 }
 
 void LightSystem::shutdown(GraphicsEngine& engine)
 {
-	if (m_cb.valid())
-		engine.destroyBuffer(m_cb);
-	m_cb = {};
+	for (auto& [name, b] : m_buffers)
+		if (b.cb.valid())
+			engine.destroyBuffer(b.cb);
+	m_buffers.clear();
 	m_types.clear();
 	m_stamps.clear();
 	m_lights.clear();
@@ -149,7 +150,7 @@ void LightSystem::reloadTypes()
 		if (!gfx::rg::writeTextFileAtomic(out, text, &err))
 			error("shaders/generated/lights.hlsli を書けません: " + err);
 	}
-	m_dirty = true;
+	markDirty();
 }
 
 bool LightSystem::poll()
@@ -177,7 +178,7 @@ bool LightSystem::poll()
 void LightSystem::setLights(std::vector<Light> lights)
 {
 	m_lights = std::move(lights);
-	m_dirty  = true;
+	markDirty();
 }
 
 void LightSystem::setShadow(const Mat4& viewProj, float bias, float normalBias, float softness)
@@ -186,14 +187,18 @@ void LightSystem::setShadow(const Mat4& viewProj, float bias, float normalBias, 
 	m_shadowParams[0] = bias;
 	m_shadowParams[1] = normalBias;
 	m_shadowParams[2] = softness;
-	m_dirty = true;
+	markDirty();
 }
 
-BufferHandle LightSystem::constants(GraphicsEngine& engine)
+BufferHandle LightSystem::constants(GraphicsEngine& engine, const std::string& pass)
 {
-	if (!m_cb.valid() || !m_dirty)
-		return m_cb;
-	m_dirty = false;
+	const bool all = std::all_of(m_lights.begin(), m_lights.end(), [&](const Light& l) { return l.lights(pass); });
+	Buffer& b = m_buffers[all ? std::string() : pass];
+	if (!b.cb.valid())
+		b.cb = engine.createBuffer({ sizeof(LightsConstants), BufferUsage::Uniform });
+	if (!b.cb.valid() || !b.dirty)
+		return b.cb;
+	b.dirty = false;
 	auto c = std::make_unique<LightsConstants>();
 	std::memset(c.get(), 0, sizeof(LightsConstants));
 	uint32_t n = 0;
@@ -202,6 +207,8 @@ BufferHandle LightSystem::constants(GraphicsEngine& engine)
 	c->shadowViewProj = m_shadowViewProj;
 	for (const Light& l : m_lights)
 	{
+		if (!l.lights(pass))
+			continue;
 		const auto it = std::find_if(m_types.begin(), m_types.end(), [&](const LightTypeDef& t) { return t.id == l.type; });
 		if (it == m_types.end())
 		{
@@ -227,7 +234,8 @@ BufferHandle LightSystem::constants(GraphicsEngine& engine)
 			c->shadowInfo[0] = n - 1;
 	}
 	c->count[0] = n;
-	engine.updateBuffer(m_cb, c.get(), sizeof(LightsConstants));
-	return m_cb;
+	c->count[1] = static_cast<uint32_t>(m_lights.size());
+	engine.updateBuffer(b.cb, c.get(), sizeof(LightsConstants));
+	return b.cb;
 }
 } // namespace studio

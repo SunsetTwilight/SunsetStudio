@@ -115,8 +115,8 @@ TEST_CASE("マテリアルの移行: 今のテンプレートのプロジェク�
 	const MaterialMigrationPlan plan = planMaterialRemoval(root, "graphs/viewport.json", root);
 	CHECK_FALSE(plan.needed());
 	CHECK(plan.manual.empty());
-	// 描画ノードの既定は、物体ごとのリソース (b2 の Params と t0 の baseColorMap) を持つ
-	CHECK(drawPixelShader().find("cbuffer Params : register(b2)") != std::string::npos);
+	// 描画ノードの既定は、物体ごとのリソース (b3 の Params と t0 の baseColorMap) を持つ
+	CHECK(drawPixelShader().find("cbuffer Params : register(b3)") != std::string::npos);
 	CHECK(drawPixelShader().find("baseColorMap") != std::string::npos);
 	CHECK(drawPipelineText("a", "b", true).find("DescriptorTable") != std::string::npos);
 }

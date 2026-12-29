@@ -198,7 +198,7 @@ void EditorApp::registerAssetMethods()
 			io = ioPathFor(rel);
 			const auto ioFile = m_project->assetRoot() / gfx::rg::pathFromUtf8(io);
 			const bool mesh   = tmpl->id == "shader.draw.ps" || tmpl->id == "shader.raster.ps";
-			const IoSplit s   = splitShaderIo(text, "", io.substr(io.rfind('/') + 1), "main", tmpl->stage == "ps", mesh, { "b0", "b1" });
+			const IoSplit s   = splitShaderIo(text, "", io.substr(io.rfind('/') + 1), "main", tmpl->stage == "ps", mesh, { "b0", "b1", "b2" });
 			if (s.ok && !std::filesystem::exists(ioFile, ec) && gfx::rg::writeTextFileAtomic(ioFile, s.io, &error))
 				text = s.shader;
 			else

@@ -24,6 +24,7 @@
 #include "services/Project.h"
 #include "services/SchemaJson.h"
 #include "services/ShaderIo.h"
+#include "services/TextLines.h"
 #include "services/StateNodes.h"
 #include "services/TargetSharing.h"
 
@@ -81,6 +82,7 @@ struct PassInfo
 	std::string                    error;
 	std::string                    io;         // 入出力の宣言ファイル (.io.hlsli)。なければ空
 	std::string                    ioText;
+	bool                           sun = false; // シェーダーがフレームの gLightDir を使っている
 };
 
 // シェーダーのファイルの宣言、出力、#include。グラフを編集するたびに全パスの分を読むので、中身が同じなら前の結果を使う
@@ -91,6 +93,7 @@ struct FileDecls
 	std::vector<ShaderDecl>  decls;
 	std::vector<TargetDecl>  targets;
 	std::vector<std::string> includes;
+	bool                     sun = false;   // gLightDir を使っている (宣言だけではない)
 };
 const FileDecls* readDecls(const std::filesystem::path& root, const std::string& file)
 {
@@ -108,9 +111,14 @@ const FileDecls* readDecls(const std::filesystem::path& root, const std::string&
 	f.targets = parseTargets(text);
 	for (TargetDecl& t : f.targets) t.file = file;
 	f.includes.clear();
+	f.sun = false;
+	static const std::regex sunUse(R"re((^|[^\w\s])\s*gLightDir\b)re");   // 宣言は前が型の名前なので、当てはまらない
+	bool inBlock = false;
 	std::istringstream lines(text);
 	for (std::string line; std::getline(lines, line);)
 	{
+		const std::string code = stripComments(line, inBlock);
+		f.sun = f.sun || (code.find("gLightDir") != std::string::npos && std::regex_search(code, sunUse));
 		std::smatch m;
 		if (line.find("include") != std::string::npos && std::regex_search(line, m, inc))
 			f.includes.push_back(m[1].str());
@@ -152,6 +160,7 @@ PassInfo collectFor(ViewportRenderer& scene, const gfx::rg::PassDesc& pass, bool
 		if (const FileDecls* f = readDecls(scene.assetRoot(), st.file))
 		{
 			t.text = f->text;
+			info.sun = info.sun || f->sun;
 			info.decls.insert(info.decls.end(), f->decls.begin(), f->decls.end());
 			// 1 段の #include (ファイルと同じフォルダからの相対パス)
 			const std::string dir = st.file.find('/') != std::string::npos ? st.file.substr(0, st.file.rfind('/') + 1) : std::string();
@@ -160,6 +169,7 @@ PassInfo collectFor(ViewportRenderer& scene, const gfx::rg::PassDesc& pass, bool
 				const FileDecls* h = readDecls(scene.assetRoot(), dir + name);
 				if (!h)
 					continue;
+				info.sun = info.sun || h->sun;
 				const bool io = isIoFile(name);
 				for (ShaderDecl d : h->decls)
 				{
@@ -854,6 +864,28 @@ void prepareGraph(ViewportRenderer& scene, gfx::rg::GraphDesc& graph, PipelineEd
 
 namespace
 {
+// パスのシェーダーがライトをどう使うか: "all" = cbuffer Lights (すべてのライト)、"direction" = フレームの gLightDir だけ
+// (最初の平行光源の向き)、使わなければ null。cbuffer Lights はコンパイルした結果で見る (使っていなければ残らない)。cbuffer の変数ごとの使用は分からないので、
+// gLightDir はファイルの文字で見る
+const char* lightUse(ViewportRenderer& scene, const PassInfo& info)
+{
+	if (!info.asset)
+		return nullptr;
+	const GfxBindingLayoutDesc& l = info.asset->layout;
+	bool frame = false;
+	for (const auto& c : info.pass->constants)
+	{
+		frame = frame || c.source == "frame";
+		if (c.source != "lights" || !c.bind.valid() || static_cast<uint32_t>(c.bind.param) >= l.numParameters)
+			continue;
+		const GfxRootParameter& rp = l.parameters[c.bind.param];
+		const auto slot = tableSlotRegister(l, static_cast<uint32_t>(c.bind.param), c.bind.offset);
+		if (!scene.nodeResources().cbufferLayout(*info.pass, slot ? slot->reg : rp.shaderRegister, slot ? slot->space : rp.registerSpace).vars.empty())
+			return "all";
+	}
+	return frame && info.sun ? "direction" : nullptr;
+}
+
 // graph.portTypes: 定数とサンプラーの〇、入出力の宣言ファイル、同じシェーダーを使うほかのパス
 void addIoJson(ViewportRenderer& scene, const PassInfo& info, Json& out)
 {
@@ -911,6 +943,8 @@ void addIoJson(ViewportRenderer& scene, const PassInfo& info, Json& out)
 					if ((a->compute ? a->cs.file : a->ps.file) == file)
 						shared.push_back(p.name);
 	}
+	if (const char* light = lightUse(scene, info))
+		out["light"] = light;
 	out["constants"] = std::move(constants);
 	out["samplers"]  = std::move(samplers);
 	out["shared"]    = std::move(shared);

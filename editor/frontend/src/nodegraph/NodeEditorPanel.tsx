@@ -76,6 +76,7 @@ import {
   removeNodes,
   savedPositions,
   withPositions,
+  ROW_HEIGHT,
   type PassKind,
   type PreviewTarget,
   type XY,
@@ -106,6 +107,8 @@ import {
 import type { ConstRow, SamplerRow } from './model';
 import { addStateNode, initialState, linkState, setState, stateKindOf, stateNodes, type StateKind, type StateRow } from './states';
 import { isWritten, setResourceImage } from './images';
+import { loadLightTypes, newLight } from '../state/light';
+import { LIGHT_HANDLE, LIGHT_WIDTH, addLight, adoptLightPasses, connectLight, disconnectLights, lightId, lightPositions, lightsOf, parseLightEdge, parseLightId, withLights, type LightLink, type LightUse } from './lights';
 
 const SKIP_LABEL: Record<string, string> = { disabled: '無効', condition: '条件が偽', culled: '結果に届かない', unconnected: '未接続の入力 / 出力がある' };
 
@@ -122,7 +125,7 @@ export function NodeEditorPanel() {
 
 // ノードを選ぶ (インスペクターに出す)
 function selectNode(nodeId: string) {
-  const mesh = parseMeshId(nodeId);
+  const mesh = parseMeshId(nodeId) ?? parseLightId(nodeId);
   const n = parseNodeId(nodeId);
   if (mesh !== null) studioStore.select({ kind: 'object', id: mesh });
   else if (n) studioStore.select({ kind: n.kind, name: n.name });
@@ -141,6 +144,7 @@ const nodeName = (id: string) => parseGroupId(id) ?? id.replace(/^\w+:/, '');
 
 const SHOW_SOURCES_KEY = 'studio.nodeEditor.showSources';
 const SHOW_MESHES_KEY = 'studio.nodeEditor.showMeshes';
+const SHOW_LIGHTS_KEY = 'studio.nodeEditor.showLights';
 
 // グラフの情報から、ノードごとの実行の情報を作る
 function runtimeOf(graph: GraphInfo, gpu: Map<string, number>): Map<string, NodeRuntime> {
@@ -196,6 +200,18 @@ function NodeEditor() {
   const scene = useStudio((s) => s.scene?.scene ?? null);
   const library = useStudio((s) => s.library);
   const [showMeshes, setShowMeshes] = useState(() => localStorage.getItem(SHOW_MESHES_KEY) !== '0');
+  const [showLights, setShowLights0] = useState(() => localStorage.getItem(SHOW_LIGHTS_KEY) !== '0');
+  const setShowLights = (on: boolean) => {
+    localStorage.setItem(SHOW_LIGHTS_KEY, on ? '1' : '0');
+    setShowLights0(on);
+  };
+  const [lightMenu, setLightMenu] = useState<{ x: number; y: number; at: XY; pass: string } | null>(null); // パスの Light の〇から足す種類を選ぶ
+  const lightTypes = useStudio((s) => s.lightTypes);
+  useEffect(() => {
+    if (isConnected() && lightTypes.length === 0) void loadLightTypes();
+  }, [lightTypes.length]);
+  // ライトを使うパス
+  const lightUses = useMemo(() => Object.fromEntries(Object.entries(portTypes?.passes ?? {}).flatMap(([name, p]) => (p.light ? [[name, p.light]] : []))) as Record<string, LightUse>, [portTypes]);
   const fitted = useRef(0); // 全体を表示したか (1 = グラフ、2 = メッシュも)
   const placed = useRef<Record<string, XY>>({}); // ノードに最後に反映した、グラフの位置
 
@@ -237,7 +253,7 @@ function NodeEditor() {
   // グループ: 全体では畳んだノード、中に入ったら (inside) 中のノードだけを出す
   const [insideName, setInside] = useState('');
   const inside = groups[insideName] ? insideName : ''; // 元に戻すなどでなくなったら、全体に戻る
-  const view = useMemo(() => (model ? groupView(model, meshView?.edges ?? [], groups, inside, meshPorts) : null), [model, meshView, groups, inside, meshPorts]);
+  const view = useMemo(() => (model ? groupView(withLights(model, scene, lightUses, lightTypes, showLights), meshView?.edges ?? [], groups, inside, meshPorts) : null), [model, scene, lightUses, lightTypes, showLights, meshView, groups, inside, meshPorts]);
   const shownMeshes = useMemo(() => (showMeshes ? meshNodes.filter((n) => view?.showMesh(n.id)) : []), [showMeshes, meshNodes, view]);
   // メッシュの位置は、グループの中では別に持つ (全体の画面とは置き場所が違うため)
   const posKey = (id: string) => (inside && isMeshSource(id) ? `${groupId(inside)}|${id}` : id);
@@ -247,11 +263,12 @@ function NodeEditor() {
     const plain = { nodes: model.nodes.filter((n) => !isViewId(n.id)), edges: model.edges.filter((e) => !isViewId(e.source)) };
     const missing = plain.nodes.some((n) => !saved[n.id]);
     const own = missing ? autoLayout(plain, saved, true) : Object.fromEntries(plain.nodes.map((n) => [n.id, saved[n.id]]));
-    const at = groupPositions(view.nodes.filter((n) => !isViewId(n.id)), own, saved, new Map(model.nodes.map((n) => [n.id, n])));
+    const at = groupPositions(view.nodes.filter((n) => !isViewId(n.id) && parseLightId(n.id) === null), own, saved, new Map(model.nodes.map((n) => [n.id, n])));
     Object.assign(at, viewPositions(view.nodes, view.edges, saved, at));
     const meshSaved: Record<string, XY> = {};
     for (const n of shownMeshes) if (saved[posKey(n.id)]) meshSaved[n.id] = saved[posKey(n.id)];
-    return { ...own, ...at, ...meshPositions(shownMeshes, meshSaved, at) };
+    const all = { ...own, ...at, ...meshPositions(shownMeshes, meshSaved, at) };
+    return { ...all, ...lightPositions(view.nodes.map((n) => n.id).filter((id) => parseLightId(id) !== null), saved, { ...at, ...meshPositions(shownMeshes, meshSaved, at) }) };
   }, [graph, model, view, shownMeshes]);
 
   // グラフや実行の情報が変わったらノードを作り直す。GPU 時間などで何度も作り直すので、位置はグラフの位置が変わった
@@ -309,7 +326,7 @@ function NodeEditor() {
         holds: n.data.members.includes(holding),
       });
     }
-    const selectedId = selection?.kind === 'object' ? `mesh:${selection.id}` : selection?.kind === 'pass' ? `pass:${selection.name}` : selection?.kind === 'resource' ? `res:${selection.name}` : localSel;
+    const selectedId = selection?.kind === 'object' ? (view.nodes.some((n) => n.id === lightId(selection.id)) ? lightId(selection.id) : `mesh:${selection.id}`) : selection?.kind === 'pass' ? `pass:${selection.name}` : selection?.kind === 'resource' ? `res:${selection.name}` : localSel;
     // 作り直しても、React Flow が測った大きさ (measured) を引き継ぐ。引き継がないと、大きさが変わらないノードは
     // 測り直されず、「大きさの分からないノード」として隠れたままになる (ノードを足すと全部が消えて見えた)。
     // 測る前のノード (新しく足したもの) は、見積もった高さで表示する
@@ -327,7 +344,7 @@ function NodeEditor() {
         type: n.data.kind === 'group' ? 'nodeGroup' : n.data.kind,
         position: placeNode(old.get(n.id), last[n.id], positions[n.id]),
         dragging: old.get(n.id)?.dragging,
-        data: n.data.kind === 'mesh' || n.data.kind === 'bundle' || n.data.kind === 'gate' ? n.data : n.data.kind === 'group' ? { ...n.data, ...groupData.get(n.id)! } : { ...n.data, runtime: rt.get(n.id) ?? { errors: [], warnings: [] } },
+        data: n.data.kind === 'mesh' || n.data.kind === 'bundle' || n.data.kind === 'light' || n.data.kind === 'gate' ? n.data : n.data.kind === 'group' ? { ...n.data, ...groupData.get(n.id)! } : { ...n.data, runtime: rt.get(n.id) ?? { errors: [], warnings: [] } },
         selected: pasting ? pasted.has(n.id) : multi ? !!old.get(n.id)?.selected : n.id === selectedId,
         ...(n.data.kind === 'bundle' && n.data.open ? { zIndex: 5 } : {}), // 開いた一覧は、下のノードに重ねて出す
         // パス、グループ、出入り口は、〇の名前に合わせて広がるので、中身の幅に合わせる
@@ -383,15 +400,15 @@ function NodeEditor() {
         target: e.target,
         targetHandle: vertical.has(e.id) ? verticalHandle(e.targetHandle) : e.targetHandle,
         label: e.label,
-        className: e.kind ? `rf-edge ${e.kind}` : `rf-edge ${e.write ? 'write' : 'read'}${e.res && e.res === selectedRes ? ' flow-active' : ''}${vertical.has(e.id) ? ' vertical' : ''}`,
+        className: e.kind ? `rf-edge ${e.kind}${e.idle ? ' idle' : ''}${objectId && e.source === lightId(objectId) ? ' active' : ''}` : `rf-edge ${e.write ? 'write' : 'read'}${e.res && e.res === selectedRes ? ' flow-active' : ''}${vertical.has(e.id) ? ' vertical' : ''}`,
         data: { res: e.res },
         labelBgPadding: [4, 2] as [number, number],
         labelBgBorderRadius: 3,
         // 入力の〇には線が 1 本だけなので、そこから線の端をつまめる (何もない所で離すと切れる)
-        reconnectable: e.id.startsWith('w:') || e.kind === 'open' || e.kind === 'mesh' ? false : ('target' as const),
+        reconnectable: e.id.startsWith('w:') || e.kind === 'open' || e.kind === 'mesh' || (e.kind === 'light' && parseLightEdge(e.id)?.light !== objectId) ? false : ('target' as const),
         ...(e.kind === 'open' ? { selectable: false, deletable: false, focusable: false } : {}),
       }));
-  }, [view, selectedRes, verticalKey]);
+  }, [view, selectedRes, verticalKey, objectId]);
   // 選んだ線は、作り直しても選んだまま (Delete で消せるように) にする
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set());
   const edges = useMemo(() => [...meshEdges, ...graphEdges].map((e) => (selectedEdges.has(e.id) ? { ...e, selected: true } : e)), [meshEdges, graphEdges, selectedEdges]);
@@ -490,11 +507,57 @@ function NodeEditor() {
   };
   const setPorts = (list: MeshPort[], label: string) => graph && void apply(withMeshPorts(graph.graph, { ...meshPorts, [inside]: list }), label);
 
+  // ---- ライト ----
+  const editLights = (fn: (s: SceneJson) => { scene: SceneJson; label: string } | { error: string }) => {
+    const cur = studioStore.get().scene?.scene;
+    if (!cur) return;
+    const r = fn(cur);
+    if ('error' in r) return setStatus({ kind: 'error', text: r.error });
+    void editScene(r.scene, r.label);
+  };
+  const linkLight = (source: string, target: string, cut: LightLink[] = []) =>
+    editLights((s) => {
+      const link = { light: parseLightId(source) ?? '', pass: target.slice(5) };
+      return connectLight(disconnectLights(s, cut, lightUses, lightTypes), link, lightUses[link.pass], lightTypes);
+    });
+  const linkLightRef = useRef(linkLight);
+  linkLightRef.current = linkLight;
+  // 足したパスのライト (複製なら元と同じ、新しければすべて)。変わらなければ何もしない
+  const adoptPasses = async (added: { from?: string; to: string }[]) => {
+    const cur = studioStore.get().scene?.scene;
+    const next = cur && adoptLightPasses(cur, added);
+    if (next && next !== cur) await editScene(next, `ライトのつながり: ${added.map((a) => a.to).join(', ')}`);
+  };
+  const doAddLight = async (typeId: string, at: XY, pass?: string) => {
+    setMenu(null);
+    setLightMenu(null);
+    const cur = studioStore.get().scene?.scene;
+    const type = lightTypes.find((t) => t.id === typeId);
+    if (!cur || !type || !graph) return;
+    const light = newLight(cur, type);
+    const r = addLight(cur, light, pass, lightUses, lightTypes);
+    if ('error' in r) return setStatus({ kind: 'error', text: r.error });
+    // グループの中では、ライトは入口に出るので、置いた位置は覚えない
+    if (!inside) {
+      const g = withShownPositions(graph.graph);
+      if (!(await apply(withPositions(g, { ...savedPositions(g), [lightId(light.id)]: at }), `${light.name} の位置`))) return;
+    }
+    if (!(await editScene(r.scene, r.label))) return;
+    setShowLights(true);
+    setLocalSel('');
+    studioStore.select({ kind: 'object', id: light.id });
+  };
+
   // 線の端をドラッグして、別の〇へつなぎ替える
   const onConnectRef = useRef<(c: Connection) => void>(() => {});
   const onReconnect = useCallback(
     (old0: Edge, c0: Connection) => {
       const [old, c] = [{ ...old0, ...realLink(old0) }, realLink(c0)];
+      const light = parseLightEdge(old.id);
+      if (light) {
+        if (c.target !== old.target) linkLightRef.current(old.source, c.target, [light]);
+        return;
+      }
       const e = view?.meshEdges.find((x) => x.id === old.id);
       if (e) {
         if (c.target !== old.target) linkMeshTo({ ids: [...new Set(e.items.map((x) => x.objectId))], handle: e.sourceHandle }, c.target, e.items);
@@ -625,13 +688,14 @@ function NodeEditor() {
       for (const n of [...nodes, ...dragged]) if (!follows(n.id)) next[posKey(n.id)] = [n.position.x, n.position.y];
       // 消した物体と、なくなった束の位置は残さない (束に入ったメッシュの位置は、出たときのために残す)
       if (!inside) for (const id of Object.keys(next)) if (isViewId(id) && !nodes.some((n) => n.id === id)) delete next[id]; // なくなった View
+      if (showLights && !inside) for (const id of Object.keys(next)) if (parseLightId(id) !== null && !nodes.some((n) => n.id === id)) delete next[id]; // 消したライト
       if (showMeshes && meshes)
         for (const id of Object.keys(next)) if (isBundleId(id) ? !meshView?.nodes.some((n) => n.id === id) : parseMeshId(id) !== null && !meshes.nodes.some((n) => n.id === id)) delete next[id];
       void apply(withPositions(graph.graph, next), dragged.length > 1 ? `${dragged.length} 個のノードを移動` : `${nodeName(dragged[0]?.id ?? '')} を移動`).then((ok) => {
         if (!ok) setNodes((ns) => ns.map((n) => (positions[n.id] && !n.dragging ? { ...n, position: { x: positions[n.id][0], y: positions[n.id][1] } } : n)));
       });
     },
-    [graph, nodes, positions, apply, meshes, meshView, showMeshes, inside],
+    [graph, nodes, positions, apply, meshes, meshView, showMeshes, showLights, inside],
   );
 
   const isValidConnection: IsValidConnection = useCallback((c0) => {
@@ -640,6 +704,7 @@ function NodeEditor() {
     const handle = c.targetHandle ?? '';
     if (src) return c.target.startsWith('pass:') && ((handle === 'in:new' && src.kind !== 'depth' && src.kind !== 'blend') || acceptsSource(src.kind, handle));
     if (/^(samp|const|state):/.test(handle)) return false;
+    if (parseLightId(c.source) !== null || handle === LIGHT_HANDLE) return parseLightId(c.source) !== null && handle === LIGHT_HANDLE && c.target.startsWith('pass:');
     // メッシュは「メッシュ」の〇へ。グループの中では、入口の〇 (port:<id> / pass:<名前> の mesh) から
     if (isMeshSource(c.source) || c.targetHandle === MESH_HANDLE || c.sourceHandle === MESH_HANDLE)
       return c.targetHandle === MESH_HANDLE && (isMeshSource(c.source) || (c.sourceHandle === MESH_HANDLE && isGateId(c0.source) && c.target.startsWith('pass:') && c.source !== c.target));
@@ -669,7 +734,15 @@ function NodeEditor() {
         void doAddDrawNode([p.x, p.y - 20]).then((layer) => layer && linkMesh(from, layer));
         return;
       }
+      if (parseLightId(fromId) !== null) return;
       const n = parseNodeId(fromId);
+      // Light の〇から線を引いて離したら、そのパスだけを照らすライトを足す (種類を選ぶ)
+      if (fromHandle === LIGHT_HANDLE && n?.kind === 'pass') {
+        const rect = canvasRect();
+        const next = { x: point.clientX - (rect?.left ?? 0), y: point.clientY - (rect?.top ?? 0), at: [p.x - LIGHT_WIDTH, p.y - 15] as XY, pass: n.name };
+        setTimeout(() => setLightMenu(next)); // 離した直後の click がメニューを閉じるので、そのあとに開く
+        return;
+      }
       // グループの中で、描画ノードの「Mesh」の〇から引き抜いたら、入口からの線を切る (1 本のとき)
       if (fromHandle === MESH_HANDLE && n?.kind === 'pass') {
         const a = state.from ? flow.flowToScreenPosition(state.from) : null;
@@ -719,6 +792,7 @@ function NodeEditor() {
     (c0: Connection) => {
       if (!graph) return;
       const c = realLink(c0);
+      if (parseLightId(c.source) !== null) return linkLightRef.current(c.source, c.target);
       if (isMeshSource(c.source)) return meshView ? linkMeshTo(meshSource(meshView, c.source, c.sourceHandle ?? 'out', picked), c.target) : undefined;
       if (c.sourceHandle === MESH_HANDLE) return void linkInsideRef.current(c.source, c.target);
       if (isViewId(c.source)) {
@@ -787,9 +861,10 @@ function NodeEditor() {
   const onBeforeDelete = useCallback(async ({ edges: de }: { nodes: Node[]; edges: Edge[] }) => ({ nodes: [], edges: de }), []);
   const cutEdges = useCallback(
     (list0: string[]) => {
-      const list = cuttable(list0);
-      if (list0.length > 0 && list.length === 0) return setStatus({ kind: 'error', text: 'View からの線は切れません。外すときは、View を右クリックして「View を外す」を選んでください' });
-      if (!graph || list.length === 0) return;
+      const lights = list0.map(parseLightEdge).filter((x) => x !== null);
+      const list = cuttable(list0).filter((id) => parseLightEdge(id) === null);
+      if (list0.length > 0 && list.length + lights.length === 0) return setStatus({ kind: 'error', text: 'View からの線は切れません。外すときは、View を右クリックして「View を外す」を選んでください' });
+      if (!graph || list.length + lights.length === 0) return;
       const ids = new Set(list);
       const lines = (view?.meshEdges ?? []).filter((e) => ids.has(e.id));
       // グループの中の、入口の〇からの線: 〇のつながりを外し、入っているメッシュもそのノードでは描かない
@@ -802,10 +877,11 @@ function NodeEditor() {
         const cut = removeEdges(graph.graph, [...ids], typeOf);
         if (own > 0 && !(await apply(made.length > 0 ? withMeshPorts(cut, next) : cut, `線を切る (${own})`))) return;
         const cur = studioStore.get().scene?.scene;
-        if (cur && mesh.length > 0) await editScene(disconnectMeshes(cur, mesh, slotsOf), `メッシュの線を切る (${mesh.length})`);
+        if (cur && mesh.length + lights.length > 0)
+          await editScene(disconnectLights(disconnectMeshes(cur, mesh, slotsOf), lights, lightUses, lightTypes), [mesh.length ? `メッシュの線を切る (${mesh.length})` : '', lights.length ? `ライトの線を切る (${lights.length})` : ''].filter(Boolean).join('、'));
       })();
     },
-    [graph, apply, view, meshes, meshPorts, editScene, slotsOf, typeOf],
+    [graph, apply, view, meshes, meshPorts, editScene, slotsOf, typeOf, lightUses, lightTypes],
   );
   cutEdgesRef.current = cutEdges;
   const onDelete = useCallback(({ edges: de }: { nodes: Node[]; edges: Edge[] }) => cutEdges(de.map((e) => e.id)), [cutEdges]);
@@ -1097,7 +1173,9 @@ function NodeEditor() {
     // すでにノードがある所なら、下の空いている所まで下げる (続けて足したときに、前のノードを隠さない)
     const at: XY = [p.x - 100, p.y - 40];
     const size = { w: 300, h: 170 };
-    const heightOf = (n: Node) => Math.max(n.measured?.height ?? 100, model?.nodes.find((x) => x.id === n.id)?.height ?? 0);
+    // シェーダーを読み終わるまでは定数やライトの行がまだ出ていないので、その分を見込む
+    const pending = (n: Node) => n.id.startsWith('pass:') && !portTypes?.passes[n.id.slice(5)];
+    const heightOf = (n: Node) => Math.max(n.measured?.height ?? 100, model?.nodes.find((x) => x.id === n.id)?.height ?? 0) + (pending(n) ? ROW_HEIGHT * 7 : 0);
     for (let i = 0; i < 100; ++i) {
       const hit = nodes.find((n) => {
         const w = n.measured?.width ?? 200;
@@ -1115,7 +1193,7 @@ function NodeEditor() {
     if (!graph) return;
     const pipeline = graph.pipelines.find((p) => (kind === 'Compute' ? /compute|cs/i.test(p) : !/compute|cs/i.test(p))) ?? graph.pipelines[0] ?? '';
     const r = addPass(withShownPositions(graph.graph), kind, pipeline, at);
-    void apply(r.graph, `パス ${r.name} を追加`).then((ok) => ok && studioStore.select({ kind: 'pass', name: r.name }));
+    void apply(r.graph, `パス ${r.name} を追加`).then((ok) => ok && (void adoptPasses([{ to: r.name }]), studioStore.select({ kind: 'pass', name: r.name })));
   };
   // 描画ノード: 既定の VS / PS / パイプラインをテンプレートから作り、メッシュを描くパス (layer = ノードの名前) を加える
   // 作ったら描画レイヤーの名前を返す
@@ -1130,6 +1208,7 @@ function NodeEditor() {
       await call('asset.create', { template: 'shader.draw.ps', path: n.ps });
       await call('asset.create', { template: 'pipeline.draw', path: n.pipeline, shader: n.ps, vs: n.vs });
       if (!(await apply(addDrawPass(withShownPositions(graph.graph), n.name, n.pipeline, at), `描画ノード ${n.name} を追加`))) return null;
+      await adoptPasses([{ to: n.name }]);
       studioStore.select({ kind: 'pass', name: n.name });
       void loadPipelineShaders([...graph.pipelines, n.pipeline]);
       setStatus({
@@ -1199,6 +1278,7 @@ function NodeEditor() {
       pastedIds.current = null;
       return;
     }
+    await adoptPasses(r.passes);
     setSelectedEdges(new Set()); // 元の線を選んだままにしない (続けて Delete を押したときに消えるため)
     if (r.ids.length === 1) pickNode(r.ids[0]);
     else {
@@ -1306,6 +1386,7 @@ function NodeEditor() {
         if (menu) setMenu(null);
         if (nodeMenu) setNodeMenu(null);
         if (sourceMenu) setSourceMenu(null);
+        if (lightMenu) setLightMenu(null);
         if (edgeMenu) setEdgeMenu(null);
         if (naming) setNaming(null);
         if (portMenu) setPortMenu(null);
@@ -1332,6 +1413,14 @@ function NodeEditor() {
           title="シーンのメッシュをノードで表示する。右の〇から描画ノードの「Mesh」へつなぐと、そのノードで描く"
         >
           メッシュ
+        </button>
+        <button
+          className={showLights ? 'active' : ''}
+          aria-pressed={showLights}
+          onClick={() => setShowLights(!showLights)}
+          title="シーンのライトをノードで表示する。右の〇からパスの「Light」へつなぐと、そのパスを照らす"
+        >
+          ライト
         </button>
         <button
           className={showSources ? 'active' : ''}
@@ -1536,6 +1625,10 @@ function NodeEditor() {
             <button onClick={() => doAddPass('Raster', menu.at)}>Raster (全画面)</button>
             <button onClick={() => doAddPass('Compute', menu.at)}>Compute</button>
             <button onClick={() => doAddPass('Copy', menu.at)}>Copy</button>
+            {lightTypes.length > 0 && <div className="rf-menu-title">ライトを追加</div>}
+            {lightTypes.map((t) => (
+              <button key={t.id} onClick={() => void doAddLight(t.id, menu.at)} title="シーンに足す。ライトを使うすべてのパスを照らすので、いらない線は切る">{t.label}</button>
+            ))}
             <div className="rf-menu-title">リソースを追加</div>
             <button onClick={() => doAddResource('texture', menu.at)}>テクスチャ</button>
             <button onClick={() => doAddResource('buffer', menu.at)}>バッファ</button>
@@ -1545,6 +1638,35 @@ function NodeEditor() {
             <div className="rf-menu-title">描き方の設定を追加</div>
             <button onClick={() => doAddState('depth', menu.at)} title="深度の設定: 比べ方と、書くかどうか">Depth State</button>
             <button onClick={() => doAddState('blend', menu.at)} title="重ね方: 前の結果とどう混ぜるか">Blend State</button>
+          </FloatingMenu>
+        )}
+        {lightMenu && (
+          <FloatingMenu className="rf-menu" x={lightMenu.x} y={lightMenu.y}>
+            <div className="rf-menu-title">{lightMenu.pass} だけを照らすライトを追加</div>
+            {lightTypes.filter((t) => lightUses[lightMenu.pass] !== 'direction' || t.shape === 'directional').map((t) => (
+              <button key={t.id} onClick={() => void doAddLight(t.id, lightMenu.at, lightMenu.pass)}>{t.label}</button>
+            ))}
+          </FloatingMenu>
+        )}
+        {nodeMenu && parseLightId(nodeMenu.nodeId) !== null && (
+          <FloatingMenu className="rf-menu rf-node-menu" x={nodeMenu.x} y={nodeMenu.y}>
+            <div className="rf-menu-title">{scene?.objects.find((o) => lightId(o.id) === nodeMenu.nodeId)?.name} で照らすパス</div>
+            {(graph.graph.passes as JsonObject[] | undefined)?.map((p) => String(p.name)).filter((name) => lightUses[name]).map((name) => {
+              const link = { light: parseLightId(nodeMenu.nodeId)!, pass: name };
+              const on = !!scene && lightsOf(scene, name, lightUses[name], lightTypes).some((o) => o.id === link.light);
+              return (
+                <button
+                  key={name}
+                  onClick={() => {
+                    setNodeMenu(null);
+                    if (on) editLights((s) => ({ scene: disconnectLights(s, [link], lightUses, lightTypes), label: `ライトの線を切る: ${name}` }));
+                    else linkLight(nodeMenu.nodeId, `pass:${name}`);
+                  }}
+                >
+                  {on ? '✓ ' : '　 '}{name}
+                </button>
+              );
+            })}
           </FloatingMenu>
         )}
         {portRequest && (
@@ -1719,7 +1841,7 @@ function NodeEditor() {
             })()}
           </FloatingMenu>
         )}
-        {nodeMenu && !isMeshSource(nodeMenu.nodeId) && !isGateId(nodeMenu.nodeId) && !isViewId(nodeMenu.nodeId) && parseGroupId(nodeMenu.nodeId) === null && (
+        {nodeMenu && !isMeshSource(nodeMenu.nodeId) && parseLightId(nodeMenu.nodeId) === null && !isGateId(nodeMenu.nodeId) && !isViewId(nodeMenu.nodeId) && parseGroupId(nodeMenu.nodeId) === null && (
           <FloatingMenu className="rf-menu rf-node-menu" x={nodeMenu.x} y={nodeMenu.y}>
             <div className="rf-menu-title">{nodeMenu.nodeId.replace(/^\w+:/, '')}{parseSourceId(nodeMenu.nodeId) ? '' : ' の結果を表示'}</div>
             {(() => {

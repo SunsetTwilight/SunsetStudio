@@ -34,6 +34,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <map>
@@ -62,6 +63,8 @@ struct SceneLight
 	Json                     params = Json::object();
 	std::vector<std::string> links;   // 照らす物体の id (空 = すべて)
 	SceneShadow              shadow;
+	std::vector<std::string> excludePasses;   // 照らさないパスの名前 (空 = ライトを使うすべてのパスを照らす)
+	bool lights(const std::string& pass) const { return std::find(excludePasses.begin(), excludePasses.end(), pass) == excludePasses.end(); }
 };
 
 struct SceneObject

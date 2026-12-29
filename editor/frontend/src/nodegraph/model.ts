@@ -26,6 +26,7 @@ import { builtinId, constId, linkedSampler, removeSources, samplerId, savedNodes
 import { moveStateLinks, stateId, stateKindOf, stateRows, type StateRow } from './states';
 import { asArray, asObject, passesOf } from '../state/graph';
 import { renameMember } from './groups';
+import type { LightNodeData, LightUse } from './lights';
 import { renameViewRes, type ViewNodeData } from './views';
 import { canPassThrough, connectFlow, connectToResource, cutFlow, deriveFlow, dropUnused, parsePort, portKey, type TypeOf } from './flow';
 
@@ -54,6 +55,8 @@ export interface PassNodeData extends Record<string, unknown> {
   constants: ConstRow[];
   samplers: SamplerRow[];
   states: StateRow[]; // 深度の設定と重ね方
+  light?: LightUse; // Light の〇 (lights.ts の withLights が入れる)
+  lights?: number; // 照らすライトの数
 }
 
 // 定数 (cbuffer) の〇。source はつないだ相手 (frame / lights / object / const:<名前> / zero = 未接続)
@@ -193,7 +196,7 @@ export function previewTargets(graph: JsonObject, nodeId: string): PreviewTarget
 // ---- グラフ → ノードと線 (位置はまだ付けない) ----
 export interface ModelNode {
   id: string;
-  data: PassNodeData | ResourceNodeData | SourceNodeData | ViewNodeData;
+  data: PassNodeData | ResourceNodeData | SourceNodeData | ViewNodeData | LightNodeData;
   width: number;
   height: number;
 }
@@ -205,8 +208,9 @@ export interface ModelEdge {
   targetHandle: string;
   label: string;
   write: boolean;
-  kind?: 'const' | 'sampler' | 'state' | 'mesh' | 'open'; // open = グループの出入り口と未接続の〇を結ぶ点線 (つながりではない。groups.ts)
+  kind?: 'const' | 'sampler' | 'state' | 'mesh' | 'light' | 'open'; // open = グループの出入り口と未接続の〇を結ぶ点線 (つながりではない。groups.ts)
   res?: string; // 線を流れるリソース
+  idle?: boolean; // 今は効かない線 (非表示のライトなど)
 }
 
 // ports: シェーダーから読んだ定数とサンプラーの〇 (graph.portTypes)。builtins: frame / lights / object もノードと線で出す
@@ -549,6 +553,7 @@ export function addDrawPass(graph: JsonObject, name: string, pipeline: string, a
     constants: [
       { source: 'object', bind: { param: 0 } },
       { source: 'frame', bind: { param: 1 } },
+      { source: 'lights', bind: { param: 2 } },
     ],
     outputs: [{ res: color, as: 'RTV0', load: 'auto' }],
     content: { drawList: { layer: name } },

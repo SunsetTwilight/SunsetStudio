@@ -80,6 +80,8 @@ Json sceneToJson(const SceneDesc& s)
 			Json l = { { "type", o.light->type }, { "params", o.light->params.is_object() ? o.light->params : Json::object() } };
 			if (!o.light->links.empty())
 				l["links"] = o.light->links;
+			if (!o.light->excludePasses.empty())
+				l["excludePasses"] = o.light->excludePasses;
 			if (!(o.light->shadow == SceneShadow{}))
 			{
 				const SceneShadow& sh = o.light->shadow;
@@ -200,13 +202,13 @@ bool sceneFromJson(const Json& json, SceneDesc& out, SceneDiagnostics& diag)
 									else diag.warnings.push_back(at + ".light.shadow." + sk + ": 知らないキーなので無視します");
 								}
 							}
-							else if (lk == "links")
+							else if (lk == "links" || lk == "excludePasses")
 							{
-								if (!lv.is_array()) { diag.errors.push_back(at + ".light.links: 物体の id の配列が必要です"); continue; }
+								if (!lv.is_array()) { diag.errors.push_back(at + ".light." + lk + ": 文字列の配列が必要です"); continue; }
 								for (const Json& id : lv)
 								{
-									if (id.is_string()) l.links.push_back(id.get<std::string>());
-									else diag.errors.push_back(at + ".light.links: 文字列が必要です");
+									if (id.is_string()) (lk == "links" ? l.links : l.excludePasses).push_back(id.get<std::string>());
+									else diag.errors.push_back(at + ".light." + lk + ": 文字列が必要です");
 								}
 							}
 							else

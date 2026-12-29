@@ -29,7 +29,7 @@ export function newLight(scene: SceneJson, type: LightTypeInfo, parent: string |
   const directional = type.shape === 'directional';
   return {
     id: uniqueId(scene, type.id.replace(/[^A-Za-z0-9_-]/g, '') || 'light'),
-    name: type.label || type.id,
+    name: `${type.id.charAt(0).toUpperCase()}${type.id.slice(1)} Light`, // ノードの名前にもなるので英語
     model: '',
     parent,
     position: directional ? [0, 8, 0] : [0, 3, 0],

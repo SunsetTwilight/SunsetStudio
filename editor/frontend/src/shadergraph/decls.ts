@@ -42,7 +42,8 @@ export function parseDecls(text: string): ShaderDecls {
   }
   for (const m of s.matchAll(/\bSamplerState\s+(\w+)\s*(?::[^;]*)?;/g)) out.samplers.push(m[1]);
   for (const cb of s.matchAll(/\bcbuffer\s+(\w+)[^{]*\{([^}]*)\}/g))
-    for (const m of cb[2].matchAll(/(?:^|;)\s*(?:row_major\s+|column_major\s+)?(\w+)\s+(\w+)\s*(\[[^\]]*\])?\s*(?::[^;]*)?(?=;)/g)) {
+    // Lights (generated/lights.hlsli) は配列をたどって使うもので、変数だけでは役に立たない
+    if (cb[1] !== 'Lights') for (const m of cb[2].matchAll(/(?:^|;)\s*(?:row_major\s+|column_major\s+)?(\w+)\s+(\w+)\s*(\[[^\]]*\])?\s*(?::[^;]*)?(?=;)/g)) {
       if (m[3]) continue;
       const type = normal(m[1]);
       if (VALUE.test(type)) out.vars.push({ cbuffer: cb[1], name: m[2], type });

@@ -198,7 +198,7 @@ std::string generateLightsHlsli(const std::vector<LightTypeDef>& types)
 	  << "#define MAX_LIGHTS " << k_MaxLights << "\n\n"
 	  << "struct LightData\n{\n\tfloat4 position;    // xyz = ワールドの位置\n\tfloat4 direction;   // xyz = ライトの前 (ローカルの -Z をワールドへ、正規化)\n"
 	     "\tfloat4 params[4];   // 種類ごとのパラメーター (unpackLight_<種類> で取り出す)\n\tuint4  info;\n};\n\n"
-	     "cbuffer Lights : register(b2)\n{\n\tuint4     gLightCount;       // x = ライトの数\n"
+	     "cbuffer Lights : register(b2)\n{\n\tuint4     gLightCount;       // x = このパスを照らすライトの数、y = シーンのライトの数\n"
 	     "\tuint4     gShadowInfo;       // x = 影を落とすライトの番号 (0xFFFFFFFF = なし)\n"
 	     "\tfloat4    gShadowParams;     // x = bias、y = normalBias (m)、z = softness (テクセル)\n"
 	     "\tfloat4x4  gShadowViewProj;   // 影の view × projection (シャドウマップの深さ 0〜1)\n"

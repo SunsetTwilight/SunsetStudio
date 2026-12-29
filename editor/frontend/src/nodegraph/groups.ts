@@ -13,13 +13,14 @@
 import type { JsonObject } from '../bridge/protocol';
 import { asArray, asObject, passesOf } from '../state/graph';
 import { isSelectableLayer } from '../state/layers';
+import { LIGHT_HANDLE } from './lights';
 import { MESH_HANDLE } from './meshes';
 import { NEW_PORT, newPortId, portEdgeId, portNode, readMeshPorts, withMeshPorts, type MeshPort, type MeshPorts } from './meshPorts';
 import { plainHandle } from './vertical';
 import { savedPositions, withPositions, type ModelEdge, type ModelNode, type XY } from './model';
 
 export type Groups = Record<string, string[]>;
-export type PortKind = 'read' | 'write' | 'mesh' | 'const' | 'sampler' | 'state';
+export type PortKind = 'read' | 'write' | 'mesh' | 'light' | 'const' | 'sampler' | 'state';
 export interface GroupPort {
   handle: string; // "<本当のノード>|<本当の〇>"
   label: string; // 〇の名前
@@ -65,7 +66,7 @@ export function parseGroupId(id: string): string | null {
   return id.startsWith('group:') && !id.includes('|') ? decodeURIComponent(id.slice(6)) : null;
 }
 const canGroup = (id: string) => /^(pass|const|samp|depth|blend):/.test(id) || (id.startsWith('res:') && !id.startsWith('res:$'));
-const nameOf = (id: string) => (id.startsWith('mesh:') || id.startsWith('bundle:') ? 'Mesh' : id.startsWith('view:') ? 'View' : id.replace(/^\w+:/, ''));
+const nameOf = (id: string) => (id.startsWith('mesh:') || id.startsWith('bundle:') ? 'Mesh' : id.startsWith('view:') ? 'View' : id.startsWith('light:') ? 'Light' : id.replace(/^\w+:/, ''));
 
 // ---- 読み書き ----
 function exists(g: JsonObject): (id: string) => boolean {
@@ -207,6 +208,8 @@ export function realEnd(node: string, shown: string): { node: string; handle: st
 const kindOf = (node: string, handle: string, write: boolean): PortKind =>
   handle === MESH_HANDLE || /^(mesh|bundle):/.test(node)
     ? 'mesh'
+    : handle === LIGHT_HANDLE || node.startsWith('light:')
+    ? 'light'
     : handle.startsWith('const:') || /^(const|src):/.test(node)
       ? 'const'
       : handle.startsWith('samp:') || node.startsWith('samp:')
@@ -219,6 +222,8 @@ const kindOf = (node: string, handle: string, write: boolean): PortKind =>
 
 function portLabel(n: ModelNode | undefined, handle: string): string {
   if (handle === MESH_HANDLE) return 'Mesh';
+  if (handle === LIGHT_HANDLE) return 'Light';
+  if (n?.data.kind === 'light') return n.data.name;
   const m = /^(in|hold|out|thru|const|samp|state):(.+)$/.exec(handle);
   if (m && n?.data.kind === 'view') return n.data.rows[Number(m[2])]?.name ?? '';
   if (!m || n?.data.kind !== 'pass') return '';
@@ -256,6 +261,7 @@ export function groupView<M extends EdgeEnds>(model: { nodes: ModelNode[]; edges
     if (d.kind !== 'pass') return { inputs: [], outputs: [] };
     return {
       inputs: [
+        ...(d.light ? [port(n.id, LIGHT_HANDLE, false)] : []),
         ...d.inputs.map((r, i) => port(n.id, `in:${i}`, r.as === 'DSVRead')),
         ...d.outputs.flatMap((r, i) => (r.through ? [port(n.id, `thru:${i}`, true)] : [])),
       ],

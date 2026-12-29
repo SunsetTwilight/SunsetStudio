@@ -120,7 +120,7 @@ function renames(names: string[], existing: Iterable<string>): Map<string, strin
 const renamed = (o: JsonObject, map: Map<string, string>): JsonObject => Object.fromEntries(Object.entries(o).map(([k, v]) => [map.get(k) ?? k, v]));
 
 // at: 'offset' = 元の位置から少しずらす、座標 = まとまりの左上をそこに置く
-export function pasteNodes(g: JsonObject, clip: NodeClip, at: XY | { offset: number }, keepGroups = true): { graph: JsonObject; ids: string[]; label: string } {
+export function pasteNodes(g: JsonObject, clip: NodeClip, at: XY | { offset: number }, keepGroups = true): { graph: JsonObject; ids: string[]; label: string; passes: { from: string; to: string }[] } {
   const editor = asObject(g.editor);
   const resNow = asObject(g.resources);
   const passNow = passesOf(g);
@@ -257,5 +257,5 @@ export function pasteNodes(g: JsonObject, clip: NodeClip, at: XY | { offset: num
   const ports = Object.fromEntries([...groupMap].map(([from, to]) => [to, clonePorts(clip.meshPorts[from] ?? [], newId)]));
   const graph = groupMap.size > 0 ? withGroups(withMeshPorts(pasted, { ...readMeshPorts(g, groupsNow), ...ports }), { ...groupsNow, ...Object.fromEntries([...groupMap].map(([from, to]) => [to, clip.groups[from].map(newId)])) }) : pasted;
   const ids = spots.filter(([id]) => !hidden.has(id)).map(([id]) => newId(id));
-  return { graph, ids, label: ids.length === 1 ? (parseGroupId(ids[0]) ?? ids[0].replace(/^\w+:/, '')) : `${ids.length} 個のノード` };
+  return { graph, ids, passes: [...passMap].map(([from, to]) => ({ from, to })), label: ids.length === 1 ? (parseGroupId(ids[0]) ?? ids[0].replace(/^\w+:/, '')) : `${ids.length} 個のノード` };
 }

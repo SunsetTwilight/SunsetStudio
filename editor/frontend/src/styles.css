@@ -870,6 +870,14 @@ input.viewer-range {
 .rf-handle.new { background: #555b63; }
 .rf-handle.mesh { background: #5fb58a; }
 .rf-handle.const { background: #d9b84a; }
+.rf-handle.light { background: #ff9d57; }
+.rf-edge.light .react-flow__edge-path { stroke: #ff9d57; stroke-width: 1.3; opacity: 0.6; }
+.rf-edge.light.active .react-flow__edge-path { stroke-width: 2.2; opacity: 1; }
+.rf-edge.light.idle .react-flow__edge-path { stroke-dasharray: 4 4; opacity: 0.35; }
+.react-flow__edge.rf-edge.light.selected .react-flow__edge-path { stroke: #ffd36b; stroke-width: 2.4; opacity: 1; }
+.rf-light .rf-head { background: #33291f; }
+.rf-badge.type-light { background: #7a4520; }
+.rf-swatch { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1px solid #0006; }
 .rf-handle.sampler { background: #a884d8; }
 .rf-handle.state { background: #58b4c9; }
 .rf-edge.const .react-flow__edge-path { stroke: #d9b84a; stroke-width: 1.3; opacity: 0.7; }

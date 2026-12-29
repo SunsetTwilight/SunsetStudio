@@ -82,11 +82,11 @@ TEST_CASE("テンプレート")
 	CHECK(text.find("depthEnable") == std::string::npos);
 	REQUIRE(assetTemplateText("pipeline.draw.nodepth", "shaders/toon.ps.hlsl", text, "shaders/toon.vs.hlsl"));
 	CHECK(nlohmann::json::parse(text)["state"]["depthStencilState"]["depthEnable"] == false);
-	// 描画ノードのシェーダーは include しない (空のテンプレートには common.hlsli がない)
+	// 描画ノードのシェーダーは common.hlsli を include しない (空のテンプレートにはない)。ライトの hlsli はどのプロジェクトにもある
 	for (const char* id : { "shader.draw.vs", "shader.draw.ps" })
 	{
 		REQUIRE(assetTemplateText(id, "", text));
-		CHECK(text.find("#include") == std::string::npos);
+		CHECK(text.find("common.hlsli") == std::string::npos);
 		CHECK(text.find("cbuffer Frame") != std::string::npos);
 	}
 	CHECK_FALSE(assetTemplateText("nope", "", text));

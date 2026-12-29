@@ -225,6 +225,7 @@ export interface SceneLightJson {
   params: Record<string, JsonValue>; // 書いていない値は種類の既定値
   links?: string[]; // 照らす物体の id (子も含む。なければすべて)
   shadow?: SceneShadowJson; // 影 (今は最初の平行光源だけ)
+  excludePasses?: string[]; // 照らさないパス (なければ、ライトを使うすべてのパスを照らす。nodegraph/lights.ts)
 }
 // ライトの種類 (M5-5)
 export interface LightParamInfo {
@@ -375,6 +376,7 @@ export interface PassPorts {
   constants: ConstantPort[];
   samplers: SamplerPort[];
   state?: { depth: JsonObject; blend: (JsonObject & { target: number })[] }; // パイプラインの深度と、出力ごとのブレンドの今の設定
+  light?: 'all' | 'direction'; // シェーダーが使うライト: すべて (cbuffer Lights) / 最初の平行光源の向き (gLightDir) だけ
   shader?: string; // PS (Compute なら CS)
   io: string; // 入出力の宣言ファイル (.io.hlsli)。分けていなければ空
   shared: string[]; // 同じシェーダーを使うほかのパス

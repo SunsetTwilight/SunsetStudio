@@ -28,6 +28,8 @@ import { studioStore } from '../state/store';
 import { ImageSelect, Thumbnail } from '../nodegraph/ImageField';
 import { imageOf, isWritten, setResourceImage } from '../nodegraph/images';
 import { showInViewer } from '../panels/ViewerPanel';
+import { renameLightPass } from '../nodegraph/lights';
+import { applyScene } from '../state/scene';
 import { renamePass, renameResource, addInputPort, addOutputPort, renamePort, generatedTexture } from '../nodegraph/model';
 import { linkedState } from '../nodegraph/states';
 import { openPreviewTab } from '../state/dock';
@@ -368,7 +370,13 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
               const next = renamePass(g, name, to);
               if (typeof next === 'string') return setRenameError(next);
               setRenameError('');
-              void apply(next, `名前を ${to} に変更`).then(() => studioStore.select({ kind: 'pass', name: to }));
+              void apply(next, `名前を ${to} に変更`).then(() => {
+                studioStore.select({ kind: 'pass', name: to });
+                // 照らさないパスの指定 (シーンのライト) も、新しい名前にする
+                const cur = studioStore.get().scene?.scene;
+                const lit = cur && renameLightPass(cur, name, to);
+                if (lit && lit !== cur) void applyScene(lit, `ライトのつながりの名前を ${to} に変更`);
+              });
             }}
           />
         </span>

@@ -94,7 +94,7 @@ TEST_CASE("シーン: ライトの物体の読み書き")
 		{ "objects", {
 			{ { "id", "hero" }, { "name", "Hero" } },
 			{ { "id", "rim" }, { "name", "Rim" }, { "model", "" },
-			  { "light", { { "type", "spot" }, { "params", { { "intensity", 3 } } }, { "links", { "hero" } } } } },
+			  { "light", { { "type", "spot" }, { "params", { { "intensity", 3 } } }, { "links", { "hero" } }, { "excludePasses", { "Draw" } } } } },
 		} } };
 	SceneDesc s;
 	SceneDiagnostics diag;
@@ -103,6 +103,9 @@ TEST_CASE("シーン: ライトの物体の読み書き")
 	REQUIRE(s.objects[1].light);
 	CHECK(s.objects[1].light->type == "spot");
 	CHECK(s.objects[1].light->links == std::vector<std::string>{ "hero" });
+	CHECK_FALSE(s.objects[1].light->lights("Draw"));
+	CHECK(s.objects[1].light->lights("Lighting"));
+	CHECK(sceneToJson(s)["objects"][1]["light"]["excludePasses"] == Json({ "Draw" }));
 	const Json out = sceneToJson(s);
 	CHECK(out["objects"][1]["light"]["params"]["intensity"] == 3);
 	CHECK_FALSE(out["objects"][0].contains("light"));

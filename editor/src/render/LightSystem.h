@@ -15,6 +15,7 @@
 
 #include "gfx/core/GraphicsEngine.h"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <map>
@@ -36,6 +37,8 @@ public:
 		Json        params;
 		uint32_t    mask = 0xFFFFFFFFu;
 		bool        shadow = false;   // このライトが影を落とす (最初の 1 つだけ使う)
+		std::vector<std::string> excludePasses;   // 照らさないパス
+		bool lights(const std::string& pass) const { return std::find(excludePasses.begin(), excludePasses.end(), pass) == excludePasses.end(); }
 	};
 
 	// root はプロジェクトのフォルダ。種類を読んで hlsli を書く
@@ -48,8 +51,8 @@ public:
 	void setLights(std::vector<Light> lights);
 	// 影の view × projection と値 (bias, normalBias, softness)。影を落とすライトがなければ呼ばなくてよい (setLights が消す)
 	void setShadow(const Mat4& viewProj, float bias, float normalBias, float softness);
-	// 必要なら定数バッファを更新して返す
-	BufferHandle constants(GraphicsEngine& engine);
+	// パスを照らすライトの定数バッファ。必要なら更新して返す (すべてのライトが照らすパスは、同じものを使う)
+	BufferHandle constants(GraphicsEngine& engine, const std::string& pass);
 
 	const std::vector<LightTypeDef>& types() const { return m_types; }
 	const LightTypeDef*              type(const std::string& id) const;
@@ -67,8 +70,9 @@ private:
 	std::vector<Light>                                       m_lights;
 	Mat4                                                     m_shadowViewProj = Mat4::identity();
 	float                                                    m_shadowParams[4] = {};
-	BufferHandle                                             m_cb;
-	bool                                                     m_dirty = true;
+	struct Buffer { BufferHandle cb; bool dirty = true; };
+	std::map<std::string, Buffer>                            m_buffers;   // パスの名前 ("" = すべてのライト)
+	void markDirty() { for (auto& [name, b] : m_buffers) b.dirty = true; }
 	std::vector<std::string>                                 m_errors;
 	std::set<std::string>                                    m_reported;
 	std::chrono::steady_clock::time_point                    m_lastPoll {};

@@ -134,6 +134,10 @@ bool ViewportRenderer::init(GraphicsEngine& engine, ShaderLibrary& shaders, cons
 
 void ViewportRenderer::shutdown(GraphicsEngine& engine)
 {
+	for (auto& [name, cb] : m_passFrameCBs)
+		if (cb.valid()) engine.destroyBuffer(cb);
+	m_passFrameCBs.clear();
+	m_ownFrame.clear();
 	for (auto& [key, c] : m_customCBs)
 		if (c.buffer.valid()) engine.destroyBuffer(c.buffer);
 	m_customCBs.clear();
@@ -257,6 +261,25 @@ void ViewportRenderer::render(GraphicsEngine& engine, IRenderTarget* rt, uint32_
 	fc.time[0] = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
 	fc.time[1] = fc.time[2] = fc.time[3] = 0;
 	engine.updateBuffer(m_frameCB, &fc, sizeof(fc));
+	// 最初の平行光源が照らさないパス: 照らす平行光源の向き (なければ 0 = 光なし)
+	m_ownFrame.clear();
+	for (const auto& pass : m_graph->desc().passes)
+	{
+		auto lit = [&](const Sun& s) { return std::find(s.excludePasses.begin(), s.excludePasses.end(), pass.name) == s.excludePasses.end(); };
+		if (m_suns.empty() || lit(m_suns.front()))
+			continue;
+		BufferHandle& cb = m_passFrameCBs[pass.name];
+		if (!cb.valid())
+			cb = engine.createBuffer({ sizeof(FrameConstants), BufferUsage::Uniform });
+		if (!cb.valid())
+			continue;
+		const auto sun = std::find_if(m_suns.begin(), m_suns.end(), lit);
+		FrameConstants pc = fc;
+		const Float3 d = sun != m_suns.end() ? sun->direction : Float3{ 0, 0, 0 };
+		pc.lightDir[0] = d.x; pc.lightDir[1] = d.y; pc.lightDir[2] = d.z;
+		engine.updateBuffer(cb, &pc, sizeof(pc));
+		m_ownFrame.insert(pass.name);
+	}
 	// 影のパス (view "shadow") のフレームの定数: 光の視点の view × projection
 	{
 		FrameConstants sc = fc;
@@ -365,6 +388,7 @@ void ViewportRenderer::updateObjects(GraphicsEngine& engine)
 	const LightLinks          links   = computeLightLinks(scene);
 	std::vector<LightSystem::Light> lights;
 	bool sunFound = false;
+	m_suns.clear();
 	const SceneLight*    shadowLight = nullptr;
 	std::array<float, 3> shadowDir {};
 	// 定数バッファは使い回し、足りなければ作り、余れば消す (エンジンが GPU の使い終わりまで解放を遅らせる)
@@ -399,6 +423,7 @@ void ViewportRenderer::updateObjects(GraphicsEngine& engine)
 				l.direction = { d[0], d[1], d[2] };
 				l.params    = so.light->params;
 				l.mask      = links.lightMasks[i];
+				l.excludePasses = so.light->excludePasses;
 				const LightTypeDef* t = m_lights.type(so.light->type);
 				const bool directional = t && (t->shape == "directional" || t->id == "directional");
 				// 影: 影を落とす設定の、最初の平行光源 (今はこれだけ)
@@ -409,6 +434,8 @@ void ViewportRenderer::updateObjects(GraphicsEngine& engine)
 					shadowDir     = d;
 				}
 				lights.push_back(std::move(l));
+				if (directional)
+					m_suns.push_back({ { d[0], d[1], d[2] }, so.light->excludePasses });
 				if (!sunFound && directional)
 				{
 					m_sunDirection = { d[0], d[1], d[2] };
@@ -847,9 +874,13 @@ void ViewportRenderer::importImages(GraphicsEngine& engine, gfx::rg::FrameInputs
 BufferHandle ViewportRenderer::constants(const std::string& source, const gfx::rg::DrawContext& ctx)
 {
 	if (source == "frame")
-		return ctx.view() == "shadow" ? m_shadowFrameCB : m_frameCB;
+	{
+		if (ctx.view() == "shadow")
+			return m_shadowFrameCB;
+		return m_ownFrame.count(ctx.pass->desc.name) ? m_passFrameCBs[ctx.pass->desc.name] : m_frameCB;
+	}
 	if (source == "lights" && m_engine)   // M5-5: シーンのライト (cbuffer Lights)
-		return m_lights.constants(*m_engine);
+		return m_lights.constants(*m_engine, ctx.pass->desc.name);
 	if (source == "object" || !m_engine)
 		return {};   // draw の中でオブジェクトごとにつなぐ
 	if (source.rfind("const:", 0) == 0)

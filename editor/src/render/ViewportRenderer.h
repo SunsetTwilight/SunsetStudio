@@ -31,6 +31,7 @@
 #include "gfx/rendergraph/Executor.h"
 #include "gfx/rendergraph/GraphAsset.h"
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <map>
@@ -189,6 +190,11 @@ private:
 	std::map<std::string, std::vector<Json>> m_imported;   // モデルの ID → スロットごとの取り込んだ値
 	uint64_t            m_paramsVersion = 1;                // 物体を作り直すたびに上げる (リソースの値の版)
 	Float3              m_sunDirection { -0.396f, -0.880f, -0.264f };   // フレームの gLightDir (最初の平行光源。古いシェーダー用)
+	// 平行光源の向きと照らさないパス (シーンの順)。最初の平行光源が照らさないパスには、照らすものの向きを入れたフレームの定数を渡す
+	struct Sun { Float3 direction; std::vector<std::string> excludePasses; };
+	std::vector<Sun>                    m_suns;
+	std::map<std::string, BufferHandle> m_passFrameCBs;   // パスの名前
+	std::set<std::string>               m_ownFrame;       // 今 m_passFrameCBs を使うパス
 	// 影 (平行光源 1 つ、シーン全体に 1 枚): パスの view が "shadow" のとき、フレームの定数を光の視点にする
 	bool                m_shadowActive = false;
 	Mat4                m_shadowViewProj = Mat4::identity();
