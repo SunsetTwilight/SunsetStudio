@@ -30,12 +30,13 @@ interface Props {
   markers?: EditorMarker[];
   onChange?: (text: string) => void;
   onSave?: () => void;
+  readOnly?: boolean;
   api?: (api: CodeEditorApi | null) => void;
 }
 
 const SEVERITY = { error: 8, warning: 4, note: 2 } as const; // monaco.MarkerSeverity
 
-export function CodeEditor({ value, language, markers, onChange, onSave, api }: Props) {
+export function CodeEditor({ value, language, markers, onChange, onSave, readOnly, api }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const handlers = useRef({ onChange, onSave });
@@ -101,6 +102,8 @@ export function CodeEditor({ value, language, markers, onChange, onSave, api }: 
       })),
     );
   }, [markers]);
+
+  useEffect(() => editor.current?.updateOptions({ readOnly: !!readOnly, readOnlyMessage: { value: 'ノードから作った HLSL です。手で書くには「手書きに切り替える」を押してください' } }), [readOnly]);
 
   return <div className="code-editor" ref={host} />;
 }

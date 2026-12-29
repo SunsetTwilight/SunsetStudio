@@ -21,6 +21,7 @@ cbuffer Frame : register(b1)
 	float4   gCameraPos;     // xyz
 	float4   gLightDir;      // xyz: 光が進む向き (正規化済み)
 	float4   gViewportSize;  // xy: ピクセル数, zw: 1 / ピクセル数
+	float4   gTime;          // x: 起動してからの秒数
 };
 
 // リニア → sRGB (バックバッファは UNORM なので、合成でガンマをかける)

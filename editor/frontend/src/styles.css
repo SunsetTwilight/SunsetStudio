@@ -1778,3 +1778,32 @@ input.faint {
   width: 22px;
   padding: 0;
 }
+
+/* ---- シェーダーの中のノード (shadergraph/) ---- */
+.sg-node { width: 190px; }
+.sg-node.sg-out { width: 170px; background: #2b2f3a; border-width: 2px; }
+.sg-node.sg-input { background: #26332c; }
+.sg-node.sg-shape { background: #2f2a38; }
+.sg-node.sg-unused { opacity: 0.6; }
+.sg-node .rf-head { padding-bottom: 5px; }
+.sg-node .rf-in { width: auto; flex: 1; }
+.sg-node .rf-out { width: auto; flex: none; margin-left: auto; }
+.sg-node .rf-ref { overflow: visible; }
+.sg-setting { display: flex; align-items: center; gap: 4px; padding: 0 8px 6px; font-size: 10px; }
+.sg-setting select { flex: 1; min-width: 0; font-size: 10px; }
+.sg-setting input.number, .sg-inline input.number { box-sizing: border-box; min-width: 0; width: 100%; padding: 1px 3px; font-size: 10px; }
+.sg-setting input[type='color'] { flex: none; width: 34px; height: 18px; padding: 0; }
+.sg-inline { flex: none; width: 52px; }
+.sg-error { padding: 2px 8px 6px; color: var(--warning); font-size: 10px; white-space: normal; }
+.sg-pin { background: #9aa3ad; }
+.sg-pin.sg-d2 { background: #7fc78a; }
+.sg-pin.sg-d3 { background: #d9b84a; }
+.sg-pin.sg-d4 { background: #d982c0; }
+.sg-pin.sg-d0 { background: #555b63; }
+.sg-edge .react-flow__edge-path { stroke: #aab3bd; stroke-width: 1.6; }
+.sg-edge.sg-unused .react-flow__edge-path { opacity: 0.4; }
+.sg-menu { width: 300px; }
+.sg-menu > input { margin-bottom: 4px; }
+.sg-menu-list { overflow-y: auto; }
+.sg-menu-list button { display: flex; align-items: baseline; gap: 8px; width: 100%; }
+.sg-menu-list button .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: 10px; }

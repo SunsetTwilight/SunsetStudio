@@ -176,6 +176,7 @@ cbuffer Frame : register(b1)    // フレーム (グラフの constants の "fra
 	float4   gCameraPos;
 	float4   gLightDir;    // xyz: 最初の平行光源の光が進む向き
 	float4   gViewportSize;
+	float4   gTime;        // x: 起動してからの秒数
 };
 )hlsl"
 

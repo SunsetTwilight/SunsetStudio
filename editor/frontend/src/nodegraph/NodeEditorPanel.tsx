@@ -20,8 +20,7 @@
 //    操作   自動配置 (dagre)、全体を表示
 //  編集はすべてグラフ全体の JSON を graph.set で送る (コンパイルできなければエラーで前のまま、元に戻す / やり直すが効く)。
 // ============================================================
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
   Controls,
@@ -54,6 +53,12 @@ import { objectSlots } from '../state/library';
 import { applyScene } from '../state/scene';
 import { studioStore, useStudio } from '../state/store';
 import { listenAll, windowOf } from '../state/windows';
+import { ShaderGraphView } from '../shadergraph/ShaderGraphView';
+import { NodeShaderDialog } from '../shadergraph/NodeShaderDialog';
+import { createNodeShader, readText, setShaderOpener } from '../shadergraph/files';
+import { isGenerated } from '../shadergraph/generate';
+import { FloatingMenu } from './FloatingMenu';
+import { useLasso } from './lasso';
 import { MESH_HANDLE, buildMeshes, bundleMeshes, connectMeshes, disconnectMeshes, isBundleId, isMeshSource, meshPositions, meshSource, openBundleHeight, parseMeshId, type MeshEdge } from './meshes';
 import {
   addDrawPass,
@@ -181,22 +186,8 @@ function NodeEditor() {
   const wrapper = useRef<HTMLDivElement>(null);
   const [edgeMenu, setEdgeMenu] = useState<{ x: number; y: number; ids: string[] } | null>(null);
   const pastedIds = useRef<Set<string> | null>(null); // 貼り付けて、まだ画面に出ていないノード
-  // Shift + ドラッグ = 範囲で選ぶ、Ctrl + クリック = 選択に足す。
-  // React Flow はキーを押した通知 (keydown) で見分けるが、フォーカスがほかの所 (ビューポートなど) にあるときや、日本語入力が
-  // オンのとき (key が Process になる) は分からず、画面の移動になっていた。マウスを押したときの Shift / Ctrl で決める
-  const [lasso, setLasso] = useState(false);
+  const lasso = useLasso(wrapper);
   const flowStore = useStoreApi();
-  useEffect(() => {
-    const down = (e: PointerEvent) => {
-      if (!(e.target as Element | null)?.closest?.('.node-editor-canvas') || !wrapper.current?.contains(e.target as globalThis.Node)) return;
-      flowStore.setState({ multiSelectionActive: e.ctrlKey });
-      // React Flow が同じイベントを受け取る前に、範囲選択に切り替えておく
-      flushSync(() => setLasso(e.shiftKey && !e.altKey && e.button === 0));
-    };
-    const up = () => setTimeout(() => setLasso(false)); // 続く click で選択が消えないように、あとで戻す
-    const stops = [listenAll('pointerdown', down, true), listenAll('pointerup', up, true), listenAll('pointercancel', up, true)];
-    return () => stops.forEach((stop) => stop());
-  }, [flowStore]);
   const [knife, setKnife] = useState<Point[] | null>(null); // Alt + ドラッグでなぞっている線 (画面の座標)
   const [portRequest, setPortRequest] = useState<(Omit<AddPortRequest, 'name'> & { name?: string }) | null>(null);
   const [sourceMenu, setSourceMenu] = useState<{ x: number; y: number; pass: string; constant?: ConstRow; sampler?: SamplerRow; state?: StateRow } | null>(null);
@@ -1043,7 +1034,7 @@ function NodeEditor() {
     setStatus({ kind: 'ok', text: `${t.resource} をタブに表示` });
   };
   // 新しいシェーダーを作ってパスにつなぐ: パイプラインを複製し、ステージを新しいシェーダーに差し替えて、パスのパイプラインにする
-  const connectNewShader = async (pass: string, pipeline: string, stage: Stage, shaderPath: string) => {
+  const connectNewShader = async (pass: string, pipeline: string, stage: Stage, shaderPath: string, open = true) => {
     if (!graph) return;
     const base = shaderPath.slice(shaderPath.lastIndexOf('/') + 1).replace(/\.(vs|ps|cs)\.hlsl$/i, '').replace(/\.hlsl$/i, '');
     const newPipeline = `pipelines/${base}.json`;
@@ -1051,10 +1042,43 @@ function NodeEditor() {
     await call('asset.write', { path: newPipeline, text: withShaderFile(src, stage, shaderPath), create: true });
     const next = JSON.parse(JSON.stringify(graph.graph)) as JsonObject;
     for (const p of (next.passes as JsonObject[]) ?? []) if (p.name === pass) p.pipeline = newPipeline;
-    await apply(next, `${pass} を新しいシェーダー ${fileName(shaderPath)} に`);
-    void loadPipelineShaders([...graph.pipelines, newPipeline]);
-    openAssetTab(shaderPath);
+    if (!(await apply(next, `${pass} を新しいシェーダー ${fileName(shaderPath)} に`))) throw new Error('パイプラインを差し替えられません (理由はログ)');
+    await loadPipelineShaders([...new Set([...graph.pipelines, newPipeline])]);
+    if (open) openAssetTab(shaderPath);
   };
+
+  // ---- シェーダーの中 (shadergraph/) ----
+  const [shaderPass, setShaderPass] = useState(''); // 中を開いているパス
+  const [nodeShader, setNodeShader] = useState(''); // ノードで作るかを聞いているパス
+  const shaderInfo = (name: string) => {
+    const p = ((graph?.graph.passes ?? []) as JsonObject[]).find((x) => x.name === name);
+    const files = p?.pipeline ? pipelineShaders[String(p.pipeline)] : undefined;
+    return p && files?.ps ? { pipeline: String(p.pipeline), ps: files.ps, vs: files.vs ?? '', mesh: !!(p.content as JsonObject | undefined)?.drawList } : null;
+  };
+  const openShader = async (name: string) => {
+    setNodeMenu(null);
+    const info = shaderInfo(name);
+    if (!info) return setStatus({ kind: 'error', text: `${name} にはピクセルシェーダーがないので、ノードでは作れません` });
+    try {
+      if (isGenerated(await readText(info.ps))) setShaderPass(name);
+      else setNodeShader(name);
+    } catch (e) {
+      setStatus({ kind: 'error', text: errorText(e) });
+    }
+  };
+  const openShaderRef = useRef(openShader);
+  openShaderRef.current = openShader;
+  useEffect(() => {
+    setShaderOpener((name) => {
+      showPanel('nodes');
+      void openShaderRef.current(name);
+    });
+    return () => setShaderOpener(null);
+  }, []);
+  const shaderOf = shaderPass ? shaderInfo(shaderPass) : null;
+  useEffect(() => {
+    if (shaderPass && !shaderOf) setShaderPass(''); // 元に戻すなどで、パスやシェーダーがなくなった
+  }, [shaderPass, shaderOf]);
 
   const ROLE_LABEL: Record<PreviewTarget['role'], string> = { resource: '', output: '出力', input: '入力' };
 
@@ -1200,6 +1224,7 @@ function NodeEditor() {
   const pointer = useRef<Point | null>(null);
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
+    if (shaderPass) return; // シェーダーの中の画面が受ける
     if (e.altKey || e.metaKey) return;
     const t = e.target as HTMLElement | null;
     if (t?.closest?.('input:not([type=checkbox]), textarea, select, .monaco-editor, [contenteditable=true]')) return;
@@ -1252,9 +1277,30 @@ function NodeEditor() {
 
   if (!graph) return <div className="panel"><div className="placeholder">プロジェクトのグラフを待っています…</div></div>;
 
+  const shaderGroup = Object.entries(groups).find(([, list]) => list.includes(`pass:${shaderPass}`))?.[0] ?? '';
   return (
+    <>
+    {shaderOf && (
+      <ReactFlowProvider key={`${shaderPass}|${shaderOf.ps}`}>
+        <ShaderGraphView
+          pass={shaderPass}
+          group={shaderGroup}
+          shader={shaderOf.ps}
+          vs={shaderOf.vs}
+          mesh={shaderOf.mesh}
+          ports={portTypes?.passes[shaderPass]}
+          withNode={(kind, name) => withSourceNode(graph.graph, kind, shaderPass, name)}
+          onLeave={(toRoot, message) => {
+            setShaderPass('');
+            if (toRoot && inside) leave();
+            if (message) setStatus({ kind: 'ok', text: message });
+          }}
+        />
+      </ReactFlowProvider>
+    )}
     <div
       className="panel node-editor"
+      style={shaderOf ? { display: 'none' } : undefined}
       ref={wrapper}
       onClick={() => {
         if (menu) setMenu(null);
@@ -1401,9 +1447,10 @@ function NodeEditor() {
           onBeforeDelete={onBeforeDelete}
           onDelete={onDelete}
           onNodeClick={onNodeClick}
-          onNodeDoubleClick={(_, node) => {
+          onNodeDoubleClick={(e, node) => {
             const name = parseGroupId(node.id);
             if (name !== null) enter(name);
+            else if (node.id.startsWith('pass:') && !(e.target as HTMLElement).closest('button, select, input, .react-flow__handle')) void openShader(node.id.slice(5));
             else if (isGateId(node.id)) leave();
           }}
           zoomOnDoubleClick={false}
@@ -1442,6 +1489,26 @@ function NodeEditor() {
           <Controls showInteractive={false} />
         </ReactFlow>
         </VerticalContext.Provider>
+        {nodeShader && shaderInfo(nodeShader) && (
+          <NodeShaderDialog
+            pass={nodeShader}
+            shader={shaderInfo(nodeShader)!.ps}
+            onCreate={async (name) => {
+              const info = shaderInfo(nodeShader)!;
+              const io = portTypes?.passes[nodeShader]?.io ?? '';
+              const open = [info.ps, io].find((f) => f && dirtyFiles.has(f));
+              if (open) throw new Error(`${fileName(open)} に保存していない変更があります。先に保存してください`);
+              await createNodeShader({ pass: nodeShader, shader: info.ps, io, vs: info.vs, name, mesh: info.mesh, connect: (path) => connectNewShader(nodeShader, info.pipeline, 'ps', path, false) });
+              void syncPorts().then(loadPortTypes);
+              setShaderPass(nodeShader);
+            }}
+            onOpenHlsl={() => {
+              setNodeShader('');
+              openAssetTab(shaderInfo(nodeShader)!.ps);
+            }}
+            onClose={() => setNodeShader('')}
+          />
+        )}
         {newShader && (
           <NewShaderDialog
             stage={newShader.stage}
@@ -1688,6 +1755,11 @@ function NodeEditor() {
                 <>
                   <div className="rf-menu-title">パイプライン / シェーダー</div>
                   {!pipeline && <div className="rf-menu-note">このパスはパイプラインを使いません</div>}
+                  {s?.ps && (
+                    <button onClick={() => void openShader(String(pass.name))} title="ノードのダブルクリックでも開く">
+                      シェーダーをノードで編集…
+                    </button>
+                  )}
                   {pipeline && (
                     <button onClick={() => { setNodeMenu(null); openPipelineTab(pipeline); }}>
                       パイプラインを開く ({fileName(pipeline)})
@@ -1816,24 +1888,6 @@ function NodeEditor() {
         )}
       </div>
     </div>
-  );
-}
-
-// 右クリックのメニュー。パネルの外にはみ出すなら、内側へずらす (下にはみ出せば上へ、右にはみ出せば左へ)
-function FloatingMenu({ x, y, className, children }: { x: number; y: number; className: string; children: React.ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ left: x, top: y });
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const parent = el?.offsetParent as HTMLElement | null;
-    if (!el || !parent) return setPos({ left: x, top: y });
-    const maxLeft = parent.clientWidth - el.offsetWidth - 4;
-    const maxTop = parent.clientHeight - el.offsetHeight - 4;
-    setPos({ left: Math.max(4, Math.min(x, maxLeft)), top: Math.max(4, Math.min(y, maxTop)) });
-  }, [x, y]);
-  return (
-    <div ref={ref} className={className} style={pos} onClick={(e) => e.stopPropagation()}>
-      {children}
-    </div>
+    </>
   );
 }

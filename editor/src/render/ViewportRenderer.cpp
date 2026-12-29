@@ -6,6 +6,7 @@
 #include "services/ProjectAssets.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 namespace studio
@@ -23,6 +24,7 @@ struct FrameConstants
 	float cameraPos[4];
 	float lightDir[4];
 	float viewportSize[4];
+	float time[4];   // x: 起動してからの秒数
 };
 
 // assets/shaders/common.hlsli の Object と合わせる
@@ -251,6 +253,9 @@ void ViewportRenderer::render(GraphicsEngine& engine, IRenderTarget* rt, uint32_
 	fc.viewportSize[1] = static_cast<float>(height);
 	fc.viewportSize[2] = 1.0f / static_cast<float>(width);
 	fc.viewportSize[3] = 1.0f / static_cast<float>(height);
+	static const auto start = std::chrono::steady_clock::now();
+	fc.time[0] = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
+	fc.time[1] = fc.time[2] = fc.time[3] = 0;
 	engine.updateBuffer(m_frameCB, &fc, sizeof(fc));
 	// 影のパス (view "shadow") のフレームの定数: 光の視点の view × projection
 	{

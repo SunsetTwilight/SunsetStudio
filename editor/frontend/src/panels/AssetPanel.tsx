@@ -21,6 +21,8 @@ import { IoPane } from './IoPane';
 import { openPipelineTab } from '../state/dock';
 import { errorText } from '../state/graph';
 import { studioStore, useStudio } from '../state/store';
+import { isGenerated } from '../shadergraph/generate';
+import { openShaderNodes, switchToHandwritten } from '../shadergraph/files';
 
 export interface AssetParams {
   path: string;
@@ -52,6 +54,7 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
     return e ? [e[0], e[1].io] : ['', ''];
   }, [portTypes, path]);
   const [stray, setStray] = useState(false); // 本体に書いたままの宣言がある
+  const [fromNodes, setFromNodes] = useState(false); // ノードから作った HLSL
 
   // 読み込み
   useEffect(() => {
@@ -59,6 +62,7 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
     call('asset.read', { path })
       .then((r) => {
         saved.current = current.current = r.text;
+        setFromNodes(isGenerated(r.text));
         setInitial(r.text);
       })
       .catch((e) => setError(errorText(e)));
@@ -89,6 +93,7 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
           if (r.text === saved.current) return;
           if (current.current === saved.current) {
             saved.current = current.current = r.text;
+            setFromNodes(isGenerated(r.text));
             editor.current?.setValue(r.text);
             setDirty(false);
             setStatus({ kind: 'ok', text: '外部の変更を読み直しました' });
@@ -157,6 +162,7 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
   const reloadFromDisk = useCallback(async () => {
     const r = await call('asset.read', { path });
     saved.current = current.current = r.text;
+    setFromNodes(isGenerated(r.text));
     editor.current?.setValue(r.text);
     setDirty(false);
     setExternal(false);
@@ -235,6 +241,15 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
         </div>
       )}
       {status.text && <div className={`inspector-status ${status.kind}`}>{status.text}</div>}
+      {fromNodes && (
+        <div className="inspector-status busy">
+          ノードから自動で作った HLSL です (ここでは書き換えられません)
+          {ioPass && <button onClick={() => openShaderNodes(ioPass)}>ノードで開く</button>}
+          <button onClick={() => void switchToHandwritten(path).then(reloadFromDisk).catch((e) => setStatus({ kind: 'error', text: errorText(e) }))} title="今の HLSL を引き継いで、これからは手で書く。ノードには戻せない">
+            手書きに切り替える
+          </button>
+        </div>
+      )}
       {ioPass && ioFile && stray && !dirty && (
         <div className="inspector-status busy">
           本体に入出力の宣言があります (このままでも動きます)
@@ -256,6 +271,7 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
           value={initial}
           language={language}
           markers={markers}
+          readOnly={fromNodes}
           api={(a) => (editor.current = a)}
           onChange={(t) => {
             current.current = t;
