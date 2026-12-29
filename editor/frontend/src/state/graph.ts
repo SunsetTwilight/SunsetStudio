@@ -9,6 +9,7 @@
 // ============================================================
 import { call, StudioError } from '../bridge/client';
 import type { JsonObject, JsonValue } from '../bridge/protocol';
+import { keepViews } from '../nodegraph/views';
 import { studioStore } from './store';
 
 export function errorText(e: unknown): string {
@@ -22,7 +23,8 @@ export async function loadGraph(): Promise<void> {
 // 失敗したらエラーの文字列、成功したら null。label は履歴 (元に戻す / やり直す) に出す名前
 export async function applyGraph(next: JsonObject, label?: string): Promise<string | null> {
   try {
-    studioStore.setGraph(await call('graph.set', { graph: next, label }));
+    const cur = studioStore.get().graph?.graph;
+    studioStore.setGraph(await call('graph.set', { graph: cur ? keepViews(cur, next) : next, label }));
     return null;
   } catch (e) {
     return errorText(e);

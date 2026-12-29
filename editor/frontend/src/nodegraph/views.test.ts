@@ -4,10 +4,10 @@
 import { describe, expect, it } from 'vitest';
 import type { JsonObject } from '../bridge/protocol';
 import { asObject } from '../state/graph';
-import { connectHead, deriveFlow } from './flow';
+import { connectFlow, connectHead, cutFlow, deriveFlow, type FlowResult } from './flow';
 import { groupView } from './groups';
-import { buildModel, renameResource, savedPositions, withPositions } from './model';
-import { cuttable, joinViews, orderViews, readViewSets, splitViews, viewPositions, withViews } from './views';
+import { buildModel, removeNodes, renameResource, savedPositions, withPositions } from './model';
+import { addViews, bareHeads, keepViews, moveViews, pinFreeViews, removeViews, cuttable, joinViews, orderViews, readViewSets, splitViews, viewPositions, withViews } from './views';
 
 const out = (res: string, as: string, name: string) => ({ name, res, as, load: 'auto' });
 const draw = (name: string) => ({ name, type: 'Raster', content: { drawList: { layer: name } }, outputs: [out('albedo', 'RTV0', 'albedo'), out('depth', 'DSV', 'depth')] });
@@ -111,5 +111,82 @@ describe('流れの先頭の View', () => {
     const nodes = ['view:a', 'view:b', 'pass:A'].map((id) => ({ id, height: 60 }));
     const edges = [{ source: 'view:a', target: 'pass:A' }, { source: 'view:b', target: 'pass:A' }];
     expect(orderViews(nodes, edges, { 'view:a': [0, 100], 'view:b': [0, 10], 'pass:A': [300, 50] })).toEqual({ 'view:a': [0, 10], 'view:b': [0, 100], 'pass:A': [300, 50] });
+  });
+});
+
+describe('View は勝手に動かない', () => {
+  const ok = (r: FlowResult) => {
+    if ('error' in r) throw new Error(r.error);
+    return r.graph;
+  };
+  const list = (g: JsonObject) => withViews(buildModel(g), g).nodes.flatMap((n) => (n.data.kind === 'view' ? n.data.rows.map((r) => `${r.res}:${r.free ? '-' : r.pass}`) : []));
+  const lineIds = (g: JsonObject) => withViews(buildModel(g), g).edges.filter((e) => e.id.startsWith('v:')).map((e) => e.id);
+  const fresh: JsonObject = { name: 'N', type: 'Raster', content: { drawList: { layer: 'N' } }, outputs: [{ name: 'albedo', as: 'RTV0', load: 'auto' }] };
+
+  it('線を切って先頭になったノードには付かず、元のノードに残る', () => {
+    const g = keepViews(base, cutFlow(base, ['t:B:0', 't:B:1']));
+    expect(list(g)).toEqual(['albedo:A', 'depth:A', '$backbuffer:Out']);
+    expect(bareHeads(g, 'B').map((b) => b.name)).toEqual(['albedo', 'depth']);
+    // 続きの結果が、これまでどおり画面まで届く
+    expect(deriveFlow(g).links.get('in:0:Out')).toBe('out:0:C');
+    // つなぎ直すと元どおり
+    const back = keepViews(g, ok(connectFlow(keepViews(g, ok(connectFlow(g, 'A', 'out:0', 'B', 'thru:0'))), 'A', 'out:1', 'B', 'thru:1')));
+    expect(list(back)).toEqual(['albedo:A', 'depth:A', '$backbuffer:Out']);
+    expect(Object.keys(back.resources as JsonObject)).toEqual(['albedo', 'depth']);
+  });
+
+  it('画面に直接描く流れを切っても、View は手前のノードに残る', () => {
+    const s: JsonObject = { resources: {}, passes: ['A', 'B'].map((name) => ({ name, type: 'Raster', outputs: [out('$backbuffer', 'RTV0', 'color')] })) };
+    const g = keepViews(s, cutFlow(s, ['t:B:0']));
+    expect(list(g)).toEqual(['color:A']);
+    expect(asObject((g.passes as JsonObject[])[1].outputs as never)).toEqual({});
+    expect(bareHeads(g, 'B')).toEqual([{ index: 0, name: 'color' }]);
+    expect(list(keepViews(g, ok(connectFlow(g, 'A', 'out:0', 'B', 'thru:0'))))).toEqual(['$backbuffer:A']);
+  });
+
+  it('前にノードをつないでも移らず、未接続で残る。つなげば付く', () => {
+    const g0 = keepViews(base, { ...base, passes: [fresh, ...(base.passes as JsonObject[])] });
+    const g = keepViews(g0, ok(connectFlow(g0, 'N', 'out:0', 'A', 'thru:0')));
+    expect(list(g)).toEqual(['albedo:-', 'depth:A', '$backbuffer:Out']);
+    expect(lineIds(g)).toEqual(['v:A:1', 'v:Out:0']);
+    expect(savedPositions(pinFreeViews(g, { 'view:albedo': [7, 8], 'view:depth': [1, 2] }))).toEqual({ 'view:albedo': [7, 8] });
+    expect(list(keepViews(g, addViews(g, 'N', [0])))).toEqual(['albedo:N', 'depth:A', '$backbuffer:Out']);
+    // 線を切ると、元のノードに戻る
+    expect(list(keepViews(g, { ...g, passes: (g.passes as JsonObject[]).filter((p) => p.name !== 'N') }))[0]).toBe('albedo:A');
+  });
+
+  it('先頭のノードを消しても、次のノードには移らない', () => {
+    expect(list(keepViews(base, removeNodes(base, ['pass:A'])))).toEqual(['albedo:-', 'depth:-', '$backbuffer:Out']);
+  });
+
+  it('自分で View の線を引いたときは移る', () => {
+    const r = moveViews(base, ok(connectHead(base, 'A', 0, 'C', 'thru:0')), 'C');
+    expect(list(keepViews(base, r))).toEqual(['albedo:C', 'depth:C', '$backbuffer:Out']);
+  });
+
+  it('新しいノードと新しい〇には付く。つないだだけの〇には付かない', () => {
+    const made = keepViews(base, { ...base, resources: { ...(base.resources as JsonObject), x: tex('R8_Unorm') }, passes: [...(base.passes as JsonObject[]), { ...fresh, outputs: [out('x', 'RTV0', 'x')] }] });
+    expect(list(made)).toContain('x:N');
+    const passes = (base.passes as JsonObject[]).map((p) => (p.name === 'C' ? { ...p, outputs: [...(p.outputs as JsonObject[]), out('x', 'RTV1', 'x')] } : p));
+    expect(list(keepViews(base, { ...base, resources: { ...(base.resources as JsonObject), x: tex('R8_Unorm') }, passes }))).toContain('x:C');
+    const g0 = keepViews(base, { ...base, passes: [...(base.passes as JsonObject[]), fresh] });
+    const g = keepViews(g0, { ...g0, resources: { ...(base.resources as JsonObject), x: tex('R8_Unorm') }, passes: (g0.passes as JsonObject[]).map((p) => (p.name === 'N' ? { ...p, outputs: [out('x', 'RTV0', 'albedo')] } : p)) });
+    expect(list(g)).not.toContain('x:N');
+  });
+
+  it('名前を変えても付いたまま。外す、付ける', () => {
+    const g = keepViews(base, base);
+    const renamed = keepViews(g, { ...g, passes: (g.passes as JsonObject[]).map((p) => (p.name === 'A' ? { ...p, name: 'Z' } : p)) });
+    expect(list(renamed)).toEqual(['albedo:Z', 'depth:Z', '$backbuffer:Out']);
+    const res = renameResource(g, 'albedo', 'color');
+    if (typeof res === 'string') throw new Error(res);
+    expect(list(keepViews(g, res))).toEqual(['color:A', 'depth:A', '$backbuffer:Out']);
+    const off = keepViews(g, removeViews(g, withViews(buildModel(g), g).nodes.filter((n) => n.id === 'view:depth')));
+    expect(list(off)).toEqual(['albedo:A', '$backbuffer:Out']);
+    expect(list(keepViews(off, { ...off, note: 1 }))).toEqual(['albedo:A', '$backbuffer:Out']);
+    expect(list(addViews(off, 'A', [1], undefined, [3, 4]))).toEqual(['albedo:A', 'depth:A', '$backbuffer:Out']);
+    // まだ何にもつながっていない〇には、テクスチャを作って付ける
+    const n = keepViews(g, { ...g, passes: [...(g.passes as JsonObject[]), fresh] });
+    expect(list(addViews(n, 'N', [0]))).toContain('albedo2:N');
   });
 });

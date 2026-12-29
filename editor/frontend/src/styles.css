@@ -936,6 +936,7 @@ input.viewer-range {
 .rf-badge.type-group { background: #4a5a8a; }
 .rf-view { background: #33291f; } /* 幅は views.ts の VIEW_WIDTH / VIEWS_WIDTH */
 .rf-view .rf-chip { max-width: 130px; }
+.rf-view.free { border-style: dashed; opacity: 0.75; } /* どのノードにもつながっていない */
 .rf-badge.type-view { background: #8a5a2c; }
 .rf-gate { width: 170px; background: #23262d; border-style: dashed; padding-bottom: 5px; }
 .rf-gate .rf-row > span { width: 100%; }

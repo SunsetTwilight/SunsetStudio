@@ -460,7 +460,7 @@ export function ViewNode({ id, data, selected }: NodeProps & { data: ViewNodeDat
   useEffect(() => measure(id), [measure, id, ports]);
   const kindText = (r: ViewRow) => [shortFormat(r.format), r.size].filter(Boolean).join(' ');
   return (
-    <div className={`rf-node rf-view${selected ? ' selected' : ''}`} style={{ width: one ? base : nodeWidth(base, [v.out, dots]) }} title={`描く先のテクスチャ。ここから最初のノードが描き始める${one ? `\n${one.name}: ${one.res} ${kindText(one)}` : ''}`}>
+    <div className={`rf-node rf-view${selected ? ' selected' : ''}${data.rows.every((r) => r.free) ? ' free' : ''}`} style={{ width: one ? base : nodeWidth(base, [v.out, dots]) }} title={`描く先のテクスチャ。ここから最初のノードが描き始める${one ? `\n${one.name}: ${one.res} ${kindText(one)}` : ''}`}>
       <EdgeDots side="bottom" dots={dots} width={base} on={v.out} />
       <div className="rf-head">
         <span className="rf-badge type-view">V</span>

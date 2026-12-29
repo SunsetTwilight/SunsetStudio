@@ -113,13 +113,13 @@ describe('つなぐ', () => {
 });
 
 describe('切る', () => {
-  it('受け取る線を切ると、続きの側がリソースを引き継ぎ、手前は未接続になる', () => {
+  it('受け取る線を切ると、手前はそのままで、続きの側が新しいテクスチャに描き始める (画面へは続きの側が出す)', () => {
     const g = cutFlow(screen, ['t:B:0']);
 expect([res(g, 'Bg', 'outputs'), res(g, 'A', 'outputs'), res(g, 'B', 'outputs')]).toEqual([['o'], ['o', 'depth'], ['$backbuffer', 'depth']]);
     expect(lines(g)).toEqual(['A.out:1>B.thru:1', 'B.out:0>$backbuffer.in', 'Bg.out:0>A.thru:0'].sort());
-    // 深度だけ: 相手がいなくなった A は未接続
+    // 深度だけ: どちらも深度を持つ
     const d = cutFlow(screen, ['t:B:1']);
-    expect([res(d, 'A', 'outputs'), res(d, 'B', 'outputs')]).toEqual([['$backbuffer', ''], ['$backbuffer', 'depth']]);
+    expect([res(d, 'A', 'outputs'), res(d, 'B', 'outputs')]).toEqual([['$backbuffer', 'depth'], ['$backbuffer', 'depth2']]);
     // つなぎ直すと元の線に戻る
     expect(lines(ok(connectFlow(g, 'A', 'out:0', 'B', 'thru:0')))).toEqual(lines(screen));
     expect(lines(ok(connectFlow(d, 'A', 'out:1', 'B', 'thru:1')))).toEqual(lines(screen));

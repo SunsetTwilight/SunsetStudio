@@ -76,7 +76,7 @@ import {
   type XY,
 } from './model';
 import { copyNodes, pasteNodes, type NodeClip } from './copy';
-import { cuttable, isViewId, joinViews, orderViews, splitViews, viewPositions, withViews } from './views';
+import { addViews, bareHeads, cuttable, isViewId, joinViews, keepViews, moveViews, orderViews, pinFreeViews, removeViews, splitViews, viewPositions, withViews } from './views';
 import { pairKey, verticalEdges, verticalHandle, verticalPorts } from './vertical';
 import { NEW_PORT, assignPorts, linkPort, newPortId, parsePortEdge, parsePortNode, readMeshPorts, uniquePortName, unlinkPort, withMeshPorts, type MeshPort } from './meshPorts';
 import { addToGroup, groupId, groupNodes, groupPositions, groupView, isGateId, parseGroupId, pruneGroups, readGroups, realEnd, renameGroup, takeOut, ungroup, type Groups } from './groups';
@@ -422,6 +422,8 @@ function NodeEditor() {
     return p.side === 'out' ? portTypes?.passes[p.pass]?.outputs[p.index]?.type : undefined;
   }, [portTypes]);
 
+  const positionsRef = useRef<Record<string, XY>>({});
+  positionsRef.current = positions;
   const apply = useCallback(async (next0: JsonObject, label: string) => {
     setStatus({ kind: 'busy', text: `${label}…` });
     // グループの中で足したノードは、そのグループに入れる (入れないと、足したのに見えない)
@@ -431,6 +433,7 @@ function NodeEditor() {
       const before = new Set(buildModel(cur).nodes.map((n) => n.id));
       next = addToGroup(next0, insideRef.current, buildModel(next0).nodes.map((n) => n.id).filter((id) => !before.has(id)));
     }
+    if (cur) next = pinFreeViews(keepViews(cur, next), positionsRef.current);
     const err = await applyGraph(pruneGroups(next), label);
     setStatus(err ? { kind: 'error', text: err } : { kind: 'ok', text: label });
     return !err;
@@ -688,6 +691,9 @@ function NodeEditor() {
       if (n?.kind === 'pass' && taken) {
         const own = `${taken[1] === 'in' ? 'r' : 't'}:${n.name}:${taken[2]}`;
         const id = model?.edges.some((x) => x.id === own) ? own : `v:${n.name}:${taken[2]}`;
+        // View のない先頭の〇なら、そこに View を作ってつなぐ
+        if (taken[1] === 'thru' && !model?.edges.some((x) => x.id === id) && bareHeads(graph.graph, n.name, Number(taken[2])).length > 0)
+          return void apply(addViews(graph.graph, n.name, [Number(taken[2])], typeOf, [p.x - 75, p.y - 60]), `${n.name} に View を付ける`);
         const a = state.from ? flow.flowToScreenPosition(state.from) : null;
         if (a && Math.hypot(point.clientX - a.x, point.clientY - a.y) > 15 && model?.edges.some((x) => x.id === id)) cutEdgesRef.current([id]);
         return;
@@ -715,7 +721,7 @@ function NodeEditor() {
       if ('error' in r) return setStatus({ kind: 'error', text: r.error });
       void apply(r.graph, r.label).then((ok) => ok && studioStore.select({ kind: 'resource', name: r.resource }));
     },
-    [graph, model, portTypes, apply, flow, nodes, linkMesh, meshView, picked, view],
+    [graph, model, portTypes, apply, flow, nodes, linkMesh, meshView, picked, view, typeOf],
   );
 
   const onConnect = useCallback(
@@ -727,10 +733,14 @@ function NodeEditor() {
       if (isViewId(c.source)) {
         const d = model?.nodes.find((n) => n.id === c.source)?.data;
         const row = d?.kind === 'view' ? d.rows[Number((c.sourceHandle ?? '').slice(4))] : undefined;
-        if (!row) return;
-        const r = connectHead(graph.graph, row.pass, row.index, c.target.slice(5), c.targetHandle ?? '', typeOf);
+        if (!row || d?.kind !== 'view') return;
+        const to = c.target.slice(5);
+        // 未接続の View を、そのテクスチャに描き始めているノードへつなぐ (同じノードの分は、まとめてつなぐ)
+        if (row.free && row.pass === to && c.targetHandle === `thru:${row.index}`)
+          return void apply(addViews(graph.graph, to, d.rows.filter((x) => x.free && x.pass === to).map((x) => x.index)), `View をつなぐ: ${to}`);
+        const r = connectHead(graph.graph, row.pass, row.index, to, c.targetHandle ?? '', typeOf);
         if ('error' in r) return setStatus({ kind: 'error', text: r.error });
-        return void apply(r.graph, `先頭を変える: ${r.label}`);
+        return void apply(moveViews(graph.graph, r.graph, to), `先頭を変える: ${r.label}`);
       }
       const toNew = c.targetHandle === 'in:new';
       const src = parseSourceId(c.source);
@@ -787,7 +797,7 @@ function NodeEditor() {
   const cutEdges = useCallback(
     (list0: string[]) => {
       const list = cuttable(list0);
-      if (list0.length > 0 && list.length === 0) return setStatus({ kind: 'error', text: 'View からの線は切れません。ほかのノードの受け取る〇へつなぐと、そのノードが先頭になります' });
+      if (list0.length > 0 && list.length === 0) return setStatus({ kind: 'error', text: 'View からの線は切れません。外すときは、View を右クリックして「View を外す」を選んでください' });
       if (!graph || list.length === 0) return;
       const ids = new Set(list);
       const lines = (view?.meshEdges ?? []).filter((e) => ids.has(e.id));
@@ -1628,6 +1638,7 @@ function NodeEditor() {
                   {chosen.length > 1 && chosen.includes(self.id) && <button onClick={run(() => doJoinViews(chosen))}>選んだ View をまとめる (Ctrl+G)</button>}
                   {beside.length > 1 && <button onClick={run(() => doJoinViews(beside))}>同じノードへつながる View をまとめる ({beside.length})</button>}
                   {many && <button onClick={run(() => doSplitViews([self.id]))}>個別に分ける (Ctrl+Shift+G)</button>}
+                  <button onClick={run(() => { const l = viewNodes(chosen.includes(self.id) ? chosen : [self.id]); void apply(removeViews(graph.graph, l), `View を外す (${l.length})`); })} title="表示だけを消す。描く結果は変わらない。ノードの右クリックか、左の〇から線を引くと、また付けられる">View を外す</button>
                   {!many && beside.length < 2 && chosen.length < 2 && <div className="rf-menu-note">まとめる相手の View がありません (ほかの View も選ぶと、まとめられます)</div>}
                 </>
               );
@@ -1721,6 +1732,16 @@ function NodeEditor() {
             {!nodeMenu.nodeId.startsWith('src:') && !nodeMenu.nodeId.startsWith('res:$') && (
               <>
                 <div className="rf-menu-title">編集</div>
+                {(() => {
+                  const p = parseNodeId(nodeMenu.nodeId);
+                  const bare = p?.kind === 'pass' ? bareHeads(graph.graph, p.name) : [];
+                  if (!p || bare.length === 0) return null;
+                  return (
+                    <button onClick={() => { setNodeMenu(null); void apply(addViews(graph.graph, p.name, bare.map((b) => b.index), typeOf), `${p.name} に View を付ける`); }} title="このノードが描き始めるテクスチャを、View のノードとして出す">
+                      View を付ける ({bare.map((b) => b.name).join(', ')})
+                    </button>
+                  );
+                })()}
                 <button
                   onClick={() => {
                     setNodeMenu(null);

@@ -115,6 +115,8 @@ export function freshName(base: string, taken: (name: string) => boolean): strin
   for (let i = 2; ; ++i) if (!taken(`${base}${i}`)) return `${base}${i}`;
 }
 
+const NEW = '\0new'; // names の値: 相手がいなくても、新しいリソースを作る
+
 // ---- 線 → 並びとリソース ----
 // names: つながりの最初の出力 → 使うリソース。null = 今のリソースは使わない (相手がいれば新しく作り、いなければ未接続)
 // typeOf: 出力のシェーダーの型 (新しく作るテクスチャのフォーマットに使う)
@@ -147,7 +149,7 @@ function realize(graph: JsonObject, links: Links, names: Map<PortKey, string | n
     let res = names.has(root) ? names.get(root)! : resOf(refAt(graph, root)!) || null;
     if (res && imported(res) && readers.some((r) => resOf(refAt(graph, r)!) !== res))
       return `画面へ直接つながる結果は、${[...new Set(readers.map((r) => parsePort(r).pass))].join('、')} からは読めません。画面への線を切ってからつないでください`;
-    if (res === null && (chain.length > 1 || readers.length > 0)) res = create(root);
+    if (res === NEW || (res === null && (chain.length > 1 || readers.length > 0))) res = create(root);
     resource.set(root, res ?? '');
   }
 
@@ -481,9 +483,13 @@ export function cutFlow(graph: JsonObject, ids: string[], typeOf: TypeOf = noTyp
     } else if (m[1] === 't') {
       const root = rootOf(links, key);
       if (!links.has(key)) continue;
-      // リソースは続きの側 (結果に近いほう) が引き継ぎ、手前の側は別のものになる
-      names.set(key, names.has(root) ? names.get(root)! : resOf(refAt(graph, root)!) || null);
-      names.set(root, null);
+      // 手前の側はそのまま (先頭の View も動かない)。続きの側は、同じ形の新しいテクスチャに描き始める。
+      // 画面へ出していたときは、画面に出るのは続きの側なので、手前の側が新しいテクスチャになる
+      const res = names.get(root) ?? resOf(refAt(graph, root)!);
+      if (imported(res)) {
+        names.set(key, res);
+        names.set(root, NEW);
+      } else names.set(key, NEW);
       links.delete(key);
     } else names.set(rootOf(links, key), null);
   }
@@ -496,6 +502,31 @@ export function cutFlow(graph: JsonObject, ids: string[], typeOf: TypeOf = noTyp
       return rest;
     });
   return dropUnused(graph, out);
+}
+
+// 未接続の出力 (リソースがない) に、新しいテクスチャを作る
+export function openTarget(graph: JsonObject, pass: string, index: number, typeOf: TypeOf = noType): JsonObject {
+  const key = portKey('out', index, pass);
+  const ref = refAt(graph, key);
+  if (!ref || resOf(ref)) return graph;
+  const g = realize(graph, new Map(deriveFlow(graph).links), new Map([[key, NEW]]), typeOf);
+  return typeof g === 'string' ? graph : g;
+}
+
+// 流れの先頭 (前の結果を受け取らずに描き始める出力)
+export interface FlowHead {
+  pass: string;
+  index: number;
+  name: string;
+  res: string;
+}
+export function flowHeads(graph: JsonObject): FlowHead[] {
+  const { links } = deriveFlow(graph);
+  return passesOf(graph).flatMap((p) =>
+    asArray(p.outputs).map(asObject).flatMap((r, index) =>
+      canPassThrough(String(r.as ?? '')) && resOf(r) && !links.has(portKey('out', index, nameOf(p))) ? [{ pass: nameOf(p), index, name: String(r.name ?? '') || resOf(r), res: resOf(r) }] : [],
+    ),
+  );
 }
 
 // 深度の使い方: 'write' = 比べて書く (DSV の出力)、'read' = 比べるだけ (DSVRead の入力)
