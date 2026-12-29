@@ -81,7 +81,7 @@ export function stateRows(g: JsonObject, pass: JsonObject, state: PassPorts['sta
   const d = state?.depth;
   const hasDepth = refs.some((r) => /^DSV/.test(String(r.as ?? '')));
   if (hasDepth || linkedState(g, name, 'depth'))
-    rows.push(row('depth', '深度の設定', d ? (d.depthEnable === false ? 'オフ' : `${String(d.depthFunc ?? 'Less')} / ${d.depthWriteMask === 'Zero' ? '書かない' : '書く'}`) : '', hasDepth ? undefined : 'このノードは深度を使っていないので、効きません'));
+    rows.push(row('depth', 'Depth State', d ? (d.depthEnable === false ? 'オフ' : `${String(d.depthFunc ?? 'Less')} / ${d.depthWriteMask === 'Zero' ? '書かない' : '書く'}`) : '', hasDepth ? undefined : 'このノードは深度を使っていないので、効きません'));
   const targets = asArray(pass.outputs).map(asObject).flatMap((o) => {
     const m = /^RTV(\d*)$/.exec(String(o.as ?? ''));
     return m ? [{ index: Number(m[1] || 0), name: String(o.name ?? '') || String(o.res ?? '') }] : [];
@@ -94,8 +94,8 @@ export function stateRows(g: JsonObject, pass: JsonObject, state: PassPorts['sta
   };
   const own = targets.filter((t) => linkedState(g, name, `blend${t.index}`));
   const rest = [...new Set(targets.filter((t) => !own.includes(t)).map((t) => mode(t.index)))];
-  rows.push(row('blend', '重ね方', rest.length > 1 ? '出力ごと' : (rest[0] ?? '')));
-  for (const t of own) rows.push(row(`blend${t.index}`, `重ね方: ${t.name || `出力 ${t.index}`}`, mode(t.index)));
+  rows.push(row('blend', 'Blend State', rest.length > 1 ? '出力ごと' : (rest[0] ?? '')));
+  for (const t of own) rows.push(row(`blend${t.index}`, `Blend: ${t.name || `出力 ${t.index}`}`, mode(t.index)));
   return rows;
 }
 

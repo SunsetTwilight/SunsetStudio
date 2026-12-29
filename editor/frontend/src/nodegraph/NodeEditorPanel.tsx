@@ -442,7 +442,7 @@ function NodeEditor() {
     (from: { ids: string[]; handle: string }, layer: string | string[], change?: 'add' | MeshEdge[], port?: MeshPort) => {
       const cur = studioStore.get().scene?.scene; // 描画ノードを作ったあとにも呼ぶので、今のシーンを読む
       if (!cur) return;
-      if (port && port.to.length === 0) return setStatus({ kind: 'error', text: `${port.name} は、グループの中でまだどこにもつながっていません。先に中に入り、入口の ${port.name} から描画ノードの「メッシュ」へ線を引いてください` });
+      if (port && port.to.length === 0) return setStatus({ kind: 'error', text: `${port.name} は、グループの中でまだどこにもつながっていません。先に中に入り、入口の ${port.name} から描画ノードの「Mesh」へ線を引いてください` });
       const base = change && change !== 'add' ? disconnectMeshes(cur, change, slotsOf) : cur;
       const r = connectMeshes(base, from.ids, from.handle, layer, slotsOf, !!change, port);
       if ('error' in r) return setStatus({ kind: 'error', text: r.error });
@@ -670,7 +670,7 @@ function NodeEditor() {
         return;
       }
       const n = parseNodeId(fromId);
-      // グループの中で、描画ノードの「メッシュ」の〇から引き抜いたら、入口からの線を切る (1 本のとき)
+      // グループの中で、描画ノードの「Mesh」の〇から引き抜いたら、入口からの線を切る (1 本のとき)
       if (fromHandle === MESH_HANDLE && n?.kind === 'pass') {
         const a = state.from ? flow.flowToScreenPosition(state.from) : null;
         const own = isGateId(state.fromNode.id) ? [] : (view?.edges ?? []).filter((x) => x.kind === 'mesh' && x.target === fromId);
@@ -690,7 +690,7 @@ function NodeEditor() {
         return;
       }
       if (n?.kind === 'pass' && fromHandle.startsWith('state:'))
-        return void apply(withStateNode(graph.graph, n.name, fromHandle.slice(6), [p.x - 230, p.y - 15]), `${n.name} の${stateKindOf(fromHandle.slice(6)) === 'depth' ? '深度の設定' : '重ね方'}のノードを作ってつなぐ`);
+        return void apply(withStateNode(graph.graph, n.name, fromHandle.slice(6), [p.x - 230, p.y - 15]), `${n.name} の ${stateKindOf(fromHandle.slice(6)) === 'depth' ? 'Depth State' : 'Blend State'} のノードを作ってつなぐ`);
       // 定数 / サンプラーの〇を何もない所で離したら、そこにノードを作ってつなぐ
       const from = /^(const|samp):(.+)$/.exec(fromHandle);
       if (n?.kind === 'pass' && from) {
@@ -1151,7 +1151,7 @@ function NodeEditor() {
   };
   const doAddState = (kind: StateKind, at: XY) => {
     setMenu(null);
-    if (graph) void apply(addStateNode(withShownPositions(graph.graph), kind, at).graph, `${kind === 'depth' ? '深度の設定' : '重ね方'}のノードを追加`);
+    if (graph) void apply(addStateNode(withShownPositions(graph.graph), kind, at).graph, `${kind === 'depth' ? 'Depth State' : 'Blend State'} のノードを追加`);
   };
   const splitIo = (pass: string) => {
     setNodeMenu(null);
@@ -1329,7 +1329,7 @@ function NodeEditor() {
             localStorage.setItem(SHOW_MESHES_KEY, showMeshes ? '0' : '1');
             setShowMeshes(!showMeshes);
           }}
-          title="シーンのメッシュをノードで表示する。右の〇から描画ノードの「メッシュ」へつなぐと、そのノードで描く"
+          title="シーンのメッシュをノードで表示する。右の〇から描画ノードの「Mesh」へつなぐと、そのノードで描く"
         >
           メッシュ
         </button>
@@ -1543,8 +1543,8 @@ function NodeEditor() {
             <button onClick={() => doAddSource('constant', menu.at)}>自作の定数</button>
             <button onClick={() => doAddSource('sampler', menu.at)}>サンプラー</button>
             <div className="rf-menu-title">描き方の設定を追加</div>
-            <button onClick={() => doAddState('depth', menu.at)}>深度の設定</button>
-            <button onClick={() => doAddState('blend', menu.at)}>重ね方 (ブレンド)</button>
+            <button onClick={() => doAddState('depth', menu.at)} title="深度の設定: 比べ方と、書くかどうか">Depth State</button>
+            <button onClick={() => doAddState('blend', menu.at)} title="重ね方: 前の結果とどう混ぜるか">Blend State</button>
           </FloatingMenu>
         )}
         {portRequest && (
@@ -1598,7 +1598,7 @@ function NodeEditor() {
                       <button key={n} onClick={() => pick(linkState(graph.graph, pass, state.port, n), `${pass} の${state.name} ← ${n}`)}>{state.link === n ? '✓ ' : '　 '}{n}</button>
                     ))}
                     {state.link && (
-                      <button onClick={() => pick(linkState(graph.graph, pass, state.port, ''), `${pass} の${state.name}を外す`)}>未接続 ({kind === 'depth' ? 'Less / 書く' : '上書き'})</button>
+                      <button onClick={() => pick(linkState(graph.graph, pass, state.port, ''), `${pass} の ${state.name} を外す`)}>未接続 ({kind === 'depth' ? 'Less / 書く' : '上書き'})</button>
                     )}
                     <button onClick={() => pick(withStateNode(graph.graph, pass, state.port), `${pass} の${state.name}のノードを作ってつなぐ`)}>＋ 今の設定で新しいノード</button>
                     {state.port === 'blend' && outs.length > 1 && (

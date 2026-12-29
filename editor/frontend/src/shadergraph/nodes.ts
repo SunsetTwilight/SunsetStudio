@@ -5,6 +5,7 @@
 //    計算      四則、内積、混ぜる、範囲を切る …
 //    組み換え  成分に分ける、まとめる、型の変換
 //  1 つのノードは、HLSL の変数 1 つになる (generate.ts)。
+//  ノードと〇の名前は英語。日本語は一覧の説明 (hint) に書き、日本語でも探せるようにする。
 // ============================================================
 import type { ShaderDecls, Varying } from './decls';
 import type { ShaderNode } from './graph';
@@ -52,42 +53,42 @@ const one = (label: string, hint: string, f: string | ((x: string) => string), d
   label,
   hint,
   group: 'calc',
-  pins: [pin('x', '値', def)],
+  pins: [pin('x', 'In', def)],
   expr: ([x]) => (typeof f === 'string' ? `${f}(${x})` : f(x)),
 });
 
 export const OPS: Record<string, Op> = {
-  add: { label: '足す', hint: 'A + B', group: 'calc', pins: AB(0, 0), expr: ([a, b]) => `${a} + ${b}` },
-  sub: { label: '引く', hint: 'A - B', group: 'calc', pins: AB(0, 0), expr: ([a, b]) => `${a} - ${b}` },
-  mul: { label: '掛ける', hint: 'A × B', group: 'calc', pins: AB(1, 1), expr: ([a, b]) => `${a} * ${b}` },
-  div: { label: '割る', hint: 'A ÷ B', group: 'calc', pins: AB(1, 1), expr: ([a, b]) => `${a} / ${b}` },
-  lerp: { label: '混ぜる', hint: 'lerp: T が 0 なら A、1 なら B', group: 'calc', pins: [...AB(0, 1), pin('t', 'T', 0.5)], expr: ([a, b, t]) => `lerp(${a}, ${b}, ${t})` },
-  saturate: one('0〜1 に切る', 'saturate', 'saturate'),
+  add: { label: 'Add', hint: '足す: A + B', group: 'calc', pins: AB(0, 0), expr: ([a, b]) => `${a} + ${b}` },
+  sub: { label: 'Subtract', hint: '引く: A - B', group: 'calc', pins: AB(0, 0), expr: ([a, b]) => `${a} - ${b}` },
+  mul: { label: 'Multiply', hint: '掛ける: A × B', group: 'calc', pins: AB(1, 1), expr: ([a, b]) => `${a} * ${b}` },
+  div: { label: 'Divide', hint: '割る: A ÷ B', group: 'calc', pins: AB(1, 1), expr: ([a, b]) => `${a} / ${b}` },
+  lerp: { label: 'Lerp', hint: '混ぜる: T が 0 なら A、1 なら B', group: 'calc', pins: [...AB(0, 1), pin('t', 'T', 0.5)], expr: ([a, b, t]) => `lerp(${a}, ${b}, ${t})` },
+  saturate: one('Saturate', '0〜1 に切る', 'saturate'),
   smoothstep: {
-    label: 'なめらかに切る',
-    hint: 'smoothstep: 下限で 0、上限で 1',
+    label: 'Smoothstep',
+    hint: 'なめらかに切る: Min で 0、Max で 1',
     group: 'calc',
-    pins: [pin('lo', '下限', 0), pin('hi', '上限', 1), pin('x', '値', 0.5)],
+    pins: [pin('lo', 'Min', 0), pin('hi', 'Max', 1), pin('x', 'In', 0.5)],
     expr: ([lo, hi, x]) => `smoothstep(${lo}, ${hi}, ${x})`,
   },
-  step: { label: '2 つに切る', hint: 'step: 値が境目以上なら 1、ほかは 0', group: 'calc', pins: [pin('edge', '境目', 0.5), pin('x', '値', 0)], expr: ([e, x]) => `step(${e}, ${x})` },
-  dot: { label: '内積', hint: 'dot', group: 'calc', pins: AB(0, 0), result: 1, expr: ([a, b]) => `dot(${a}, ${b})` },
-  cross: { label: '外積', hint: 'cross', group: 'calc', pins: AB(0, 0), fixed: 3, expr: ([a, b]) => `cross(${a}, ${b})` },
-  normalize: one('正規化', 'normalize: 長さを 1 にする', 'normalize', 1),
-  length: { ...one('長さ', 'length', 'length'), result: 1 },
-  reflect: { label: '反射', hint: 'reflect: 向き I を、法線 N の面で反射する', group: 'calc', pins: [pin('i', 'I', 0), pin('n', 'N', 0)], fixed: 3, expr: ([i, n]) => `reflect(${i}, ${n})` },
-  pow: { label: '累乗', hint: 'pow: 値の B 乗 (0 より小さい値は 0 にする)', group: 'calc', pins: [pin('a', '値', 1), pin('b', 'B', 2)], expr: ([a, b]) => `pow(max(${a}, 0), ${b})` },
-  min: { label: '小さいほう', hint: 'min', group: 'calc', pins: AB(0, 1), expr: ([a, b]) => `min(${a}, ${b})` },
-  max: { label: '大きいほう', hint: 'max', group: 'calc', pins: AB(0, 1), expr: ([a, b]) => `max(${a}, ${b})` },
-  negate: one('符号を反転', '-値', (x) => `-${x}`),
-  oneMinus: one('1 から引く', '1 - 値', (x) => `1 - ${x}`),
-  half: one('-1〜1 を 0〜1 に', '値 × 0.5 + 0.5 (法線をテクスチャに書くとき)', (x) => `${x} * 0.5 + 0.5`),
-  unhalf: one('0〜1 を -1〜1 に', '値 × 2 - 1', (x) => `${x} * 2 - 1`),
-  abs: one('絶対値', 'abs', 'abs'),
-  frac: one('小数部', 'frac', 'frac'),
-  sqrt: one('平方根', 'sqrt (0 より小さい値は 0 にする)', (x) => `sqrt(max(${x}, 0))`),
-  sin: one('sin', 'ラジアン', 'sin'),
-  cos: one('cos', 'ラジアン', 'cos'),
+  step: { label: 'Step', hint: '2 つに切る: In が Edge 以上なら 1、ほかは 0', group: 'calc', pins: [pin('edge', 'Edge', 0.5), pin('x', 'In', 0)], expr: ([e, x]) => `step(${e}, ${x})` },
+  dot: { label: 'Dot Product', hint: '内積', group: 'calc', pins: AB(0, 0), result: 1, expr: ([a, b]) => `dot(${a}, ${b})` },
+  cross: { label: 'Cross Product', hint: '外積', group: 'calc', pins: AB(0, 0), fixed: 3, expr: ([a, b]) => `cross(${a}, ${b})` },
+  normalize: one('Normalize', '正規化: 長さを 1 にする', 'normalize', 1),
+  length: { ...one('Length', '長さ', 'length'), result: 1 },
+  reflect: { label: 'Reflect', hint: '反射: 向き I を、法線 N の面で反射する', group: 'calc', pins: [pin('i', 'I', 0), pin('n', 'N', 0)], fixed: 3, expr: ([i, n]) => `reflect(${i}, ${n})` },
+  pow: { label: 'Power', hint: '累乗: Base の Exp 乗 (0 より小さい値は 0 にする)', group: 'calc', pins: [pin('a', 'Base', 1), pin('b', 'Exp', 2)], expr: ([a, b]) => `pow(max(${a}, 0), ${b})` },
+  min: { label: 'Min', hint: '小さいほう', group: 'calc', pins: AB(0, 1), expr: ([a, b]) => `min(${a}, ${b})` },
+  max: { label: 'Max', hint: '大きいほう', group: 'calc', pins: AB(0, 1), expr: ([a, b]) => `max(${a}, ${b})` },
+  negate: one('Negate', '符号を反転: -In', (x) => `-${x}`),
+  oneMinus: one('One Minus', '1 から引く: 1 - In', (x) => `1 - ${x}`),
+  half: one('Pack 0-1', '-1〜1 を 0〜1 に: In × 0.5 + 0.5 (法線をテクスチャに書くとき)', (x) => `${x} * 0.5 + 0.5`),
+  unhalf: one('Unpack -1-1', '0〜1 を -1〜1 に: In × 2 - 1', (x) => `${x} * 2 - 1`),
+  abs: one('Absolute', '絶対値', 'abs'),
+  frac: one('Fraction', '小数部', 'frac'),
+  sqrt: one('Square Root', '平方根 (0 より小さい値は 0 にする)', (x) => `sqrt(max(${x}, 0))`),
+  sin: one('Sine', 'sin: ラジアン', 'sin'),
+  cos: one('Cosine', 'cos: ラジアン', 'cos'),
 };
 
 export type Group = 'input' | 'calc' | 'shape' | 'out';
@@ -101,16 +102,19 @@ export interface MenuItem {
 
 const VARYING_LABEL: [RegExp, string][] = [
   [/^(uv|texcoord)\d*$/i, 'UV'],
-  [/normal/i, '法線'],
-  [/world.*pos|pos.*w(orld)?$/i, '位置 (ワールド)'],
-  [/tangent/i, '接線'],
-  [/^colou?r/i, '頂点の色'],
+  [/normal/i, 'Normal'],
+  [/world.*pos|pos.*w(orld)?$/i, 'World Position'],
+  [/tangent/i, 'Tangent'],
+  [/^colou?r/i, 'Vertex Color'],
 ];
 export function varyingLabel(v: Varying): string {
-  if (/^SV_Position$/i.test(v.semantic)) return '画面の位置 (ピクセル)';
+  if (/^SV_Position$/i.test(v.semantic)) return 'Screen Position';
   return VARYING_LABEL.find(([re]) => re.test(v.name))?.[1] ?? v.name;
 }
-const VAR_LABEL: Record<string, string> = { gColor: '物体の色', gLightDir: 'ライトの向き (光が進む向き)', gCameraPos: 'カメラの位置', gViewportSize: '画面の大きさ' };
+const VAR_LABEL: Record<string, string> = { gColor: 'Object Color', gLightDir: 'Light Direction', gCameraPos: 'Camera Position', gViewportSize: 'Viewport Size' };
+// 一覧に出す日本語の説明 (日本語でも探せるように)
+const JA: Record<string, string> = { Normal: '法線', Tangent: '接線', 'Vertex Color': '頂点の色', 'Screen Position': '画面の位置 (ピクセル)', 'Object Color': '物体の色', 'Light Direction': 'ライトの向き (光が進む向き)', 'Camera Position': 'カメラの位置', 'Viewport Size': '画面の大きさ' };
+const withJa = (label: string, hint: string) => (JA[label] ? `${JA[label]}: ${hint}` : hint);
 export const varLabel = (name: string) => VAR_LABEL[name] ?? name;
 
 const isNormal = (v: Varying) => v.type === 'float3' && /normal/i.test(v.name + v.semantic);
@@ -131,20 +135,20 @@ function worldPos(c: ShaderContext): string | null {
 export function menuItems(c: ShaderContext): MenuItem[] {
   const out: MenuItem[] = [];
   const input = (section: string, label: string, node: MenuItem['node'], hint?: string) => out.push({ group: 'input', section, label, hint, node });
-  for (const v of c.varyings) if (v !== svPos(c) && v !== worldVarying(c)) input('頂点から', varyingLabel(v), { kind: 'varying', name: v.name }, v.type);
-  if (worldPos(c)) input('頂点から', '位置 (ワールド)', { kind: 'worldPos' }, 'float3');
-  if (worldPos(c) && hasVar(c, 'gCameraPos')) input('頂点から', '視線', { kind: 'view' }, '面からカメラへの向き (float3)');
+  for (const v of c.varyings) if (v !== svPos(c) && v !== worldVarying(c)) input('頂点から', varyingLabel(v), { kind: 'varying', name: v.name }, withJa(varyingLabel(v), v.type));
+  if (worldPos(c)) input('頂点から', 'World Position', { kind: 'worldPos' }, '位置 (ワールド): float3');
+  if (worldPos(c) && hasVar(c, 'gCameraPos')) input('頂点から', 'View Direction', { kind: 'view' }, '視線: 面からカメラへの向き (float3)');
   const p = svPos(c);
-  if (p) input('頂点から', varyingLabel(p), { kind: 'varying', name: p.name }, p.type);
+  if (p) input('頂点から', varyingLabel(p), { kind: 'varying', name: p.name }, withJa(varyingLabel(p), p.type));
   for (const t of c.decls.textures) input('テクスチャ', t.name, { kind: 'texture', name: t.name }, t.type);
-  input('値', '数値', { kind: 'number', type: 'float' });
-  input('値', '色', { kind: 'color', values: { v: [1, 1, 1, 1] } });
-  input('値', '時間', { kind: 'time' }, '起動してからの秒数');
-  for (const v of c.decls.vars) if (v.name !== 'gTime') input('定数', varLabel(v.name), { kind: 'var', name: v.name }, `${v.cbuffer}.${v.name} (${v.type})`);
+  input('値', 'Number', { kind: 'number', type: 'float' }, '数値');
+  input('値', 'Color', { kind: 'color', values: { v: [1, 1, 1, 1] } }, '色');
+  input('値', 'Time', { kind: 'time' }, '時間: 起動してからの秒数');
+  for (const v of c.decls.vars) if (v.name !== 'gTime') input('定数', varLabel(v.name), { kind: 'var', name: v.name }, withJa(varLabel(v.name), `${v.cbuffer}.${v.name} (${v.type})`));
   for (const [kind, op] of Object.entries(OPS)) out.push({ group: 'calc', section: '計算', label: op.label, hint: op.hint, node: { kind } });
-  out.push({ group: 'shape', section: '組み換え', label: '成分に分ける', hint: 'x / y / z / w (r / g / b / a)', node: { kind: 'split' } });
-  out.push({ group: 'shape', section: '組み換え', label: 'まとめる', hint: '成分を 1 つの値にする', node: { kind: 'combine', type: 'float4', values: { w: [1] } } });
-  out.push({ group: 'shape', section: '組み換え', label: '型の変換', hint: 'float / float3 / uint など', node: { kind: 'convert', type: 'float3' } });
+  out.push({ group: 'shape', section: '組み換え', label: 'Split', hint: '成分に分ける: x / y / z / w (r / g / b / a)', node: { kind: 'split' } });
+  out.push({ group: 'shape', section: '組み換え', label: 'Combine', hint: 'まとめる: 成分を 1 つの値にする', node: { kind: 'combine', type: 'float4', values: { w: [1] } } });
+  out.push({ group: 'shape', section: '組み換え', label: 'Convert', hint: '型の変換: float / float3 / uint など', node: { kind: 'convert', type: 'float3' } });
   return out;
 }
 
@@ -155,18 +159,18 @@ export function groupOf(kind: string): Group {
 }
 export function titleOf(n: ShaderNode, c: ShaderContext): string {
   switch (n.kind) {
-    case 'out': return '出力';
+    case 'out': return 'Output';
     case 'varying': return varyingLabel(c.varyings.find((v) => v.name === n.name) ?? { name: n.name ?? '', type: '', semantic: '', modifier: '' });
-    case 'worldPos': return '位置 (ワールド)';
-    case 'view': return '視線';
-    case 'time': return '時間';
+    case 'worldPos': return 'World Position';
+    case 'view': return 'View Direction';
+    case 'time': return 'Time';
     case 'var': return varLabel(n.name ?? '');
-    case 'texture': return n.name ?? 'テクスチャ';
-    case 'number': return '数値';
-    case 'color': return '色';
-    case 'split': return '成分に分ける';
-    case 'combine': return 'まとめる';
-    case 'convert': return '型の変換';
+    case 'texture': return n.name ?? 'Texture';
+    case 'number': return 'Number';
+    case 'color': return 'Color';
+    case 'split': return 'Split';
+    case 'combine': return 'Combine';
+    case 'convert': return 'Convert';
     default: return OPS[n.kind]?.label ?? n.kind;
   }
 }
@@ -176,15 +180,15 @@ export function inputPins(n: ShaderNode, c: ShaderContext): InPin[] {
     case 'out': return c.decls.outputs.map((o) => pin(o.name, o.name));
     case 'texture': return [pin('uv', 'UV')];
     case 'split':
-    case 'convert': return [pin('x', '値')];
+    case 'convert': return [pin('x', 'In')];
     case 'combine': return ['x', 'y', 'z', 'w'].slice(0, dimOf(n.type ?? 'float4')).map((k) => pin(k, k, 0));
     default: return OPS[n.kind]?.pins ?? [];
   }
 }
 
-const whole = (type: string, id = 'v', label = '値'): OutPin => ({ id, label, type, suffix: '' });
+const whole = (type: string, id = 'v', label = 'Out'): OutPin => ({ id, label, type, suffix: '' });
 const parts = (type: string, letters: string): OutPin[] => [...letters.slice(0, dimOf(type))].map((l) => ({ id: l, label: l, type: baseOf(type), suffix: dimOf(type) === 1 ? '' : `.${l}` }));
-// 色: まとめて、アルファなし、アルファだけ (ほかの成分は「成分に分ける」で取る)
+// 色: まとめて、アルファなし、アルファだけ (ほかの成分は Split で取る)
 const colorPins = (type: string): OutPin[] => {
   const all = whole(type, 'rgba', 'rgba'.slice(0, dimOf(type)));
   if (dimOf(type) !== 4 || baseOf(type) !== 'float') return [all];

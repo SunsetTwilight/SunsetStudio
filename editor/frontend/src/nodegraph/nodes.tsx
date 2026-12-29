@@ -9,7 +9,7 @@
 //    ResourceNode  リソース。左 (in) に書くパス、右 (out) から読むパス
 //    GroupNode     いくつかのノードを畳んだもの (groups.ts)。GateNode はグループの中から見た、外とつながる出入り口
 //    BundleNode    同じノードで描くメッシュの束。開くと一覧が出て、行の〇 (obj:<id>) から 1 つずつ (選んだ行はまとめて) つなげる
-//    MeshNode      シーンのメッシュ。右 (out、スロットごとに slot:<名前>) から、描くパスの「メッシュ」の〇へつながる
+//    MeshNode      シーンのメッシュ。右 (out、スロットごとに slot:<名前>) から、描くパスの「Mesh」の〇へつながる
 //  実行の情報 (GPU 時間、実行しない理由、コンパイルの診断) は data の runtime に入れて渡す。
 // ============================================================
 import { createContext, memo, useContext, useEffect, useState } from 'react';
@@ -238,7 +238,7 @@ export function PassNode({ id, data, selected }: NodeProps & { data: PassFlowDat
             {isSelectableLayer(data.layer) ? (
               <span className="rf-in" title={`このパスで描くメッシュ (描画レイヤー ${data.layer})。メッシュのノードの右からここへつなぐ`}>
                 <Handle type="target" position={Position.Left} id={MESH_HANDLE} className="rf-handle mesh" />
-                メッシュ
+                Mesh
                 <span className="rf-as">{rt.meshes ?? ''}</span>
               </span>
             ) : (
@@ -395,7 +395,7 @@ export const BundleNode = memo(function BundleNode({ id, data, selected }: NodeP
     <div className={cls} title={data.undrawn ? 'どの有効なパスにも描かれないメッシュの束 (ビューポートではピンク)' : undefined}>
       <div className="rf-head" title="右の〇は、束のメッシュすべてを表す" onDoubleClick={() => nodeActions.toggleBundle(id)}>
         <span className="rf-badge type-mesh">M</span>
-        <span className="rf-name">メッシュ {data.members.length}</span>
+        <span className="rf-name">Mesh {data.members.length}</span>
         {data.undrawn && <span className="rf-undrawn">⚠</span>}
         <Handle type="source" position={Position.Right} id="out" className="rf-handle mesh" />
       </div>
@@ -537,7 +537,7 @@ function MeshPortRow({ p }: { p: GroupPort }) {
   if (p.add)
     return (
       <span className="rf-out">
-        <button className="rf-mesh-add nodrag" onClick={() => nodeActions.addMeshPort()} title={'メッシュの〇を足す。右の〇から描画ノードの「メッシュ」へ線を引くと、足すのと同時につなぐ'}>{p.label}</button>
+        <button className="rf-mesh-add nodrag" onClick={() => nodeActions.addMeshPort()} title={'メッシュの〇を足す。右の〇から描画ノードの「Mesh」へ線を引くと、足すのと同時につなぐ'}>{p.label}</button>
         {dot}
       </span>
     );
@@ -564,10 +564,10 @@ export function GateNode({ id, data, selected }: NodeProps & { data: GateNodeDat
   const dir = data.side === 'in' ? 'out' : 'in'; // 入口は中へ渡し、出口は中から受け取る
   useEffect(() => measure(id), [measure, id, ports]);
   return (
-    <div className={`rf-node rf-gate${selected ? ' selected' : ''}`} style={{ width: nodeWidth(GATE_WIDTH, [v[dir], dots]) }} title={data.side === 'in' ? 'グループの外から受け取るもの' : 'グループの外へ渡すもの'}>
+    <div className={`rf-node rf-gate${selected ? ' selected' : ''}`} style={{ width: nodeWidth(GATE_WIDTH, [v[dir], dots]) }} title={data.side === 'in' ? '入口: グループの外から受け取るもの' : '出口: グループの外へ渡すもの'}>
       <EdgeDots side={data.side === 'in' ? 'bottom' : 'top'} dots={dots} width={GATE_WIDTH} on={v[dir]} />
       {dir === 'in' && <EdgeNames side="top" dots={dots} width={GATE_WIDTH} on={v.in} />}
-      <div className="rf-head">{data.side === 'in' ? '入口' : '出口'}</div>
+      <div className="rf-head">{data.side === 'in' ? 'Input' : 'Output'}</div>
       {data.ports.length === 0 && <div className="rf-sub">{data.side === 'in' ? '受け取るものはありません' : '渡すものはありません'}</div>}
       {data.ports.filter((p) => !isFlow(p) || !v.off(dir, p.handle)).map((p) => (
         <div key={p.handle} className="rf-row">
@@ -585,7 +585,7 @@ export function ConstNode({ data, selected }: NodeProps & { data: ConstNodeData 
   return (
     <div className={`rf-node rf-const${selected ? ' selected' : ''}`}>
       <div className="rf-head">
-        <span className="rf-badge type-const">定数</span>
+        <span className="rf-badge type-const">Const</span>
         <span className="rf-name">{data.name}</span>
         <Handle type="source" position={Position.Right} id="out" className="rf-handle const" />
       </div>
@@ -639,7 +639,7 @@ export function StateNode({ data, selected }: NodeProps & { data: StateNodeData 
   return (
     <div className={`rf-node rf-sampler rf-state${selected ? ' selected' : ''}`}>
       <div className="rf-head">
-        <span className="rf-badge type-state">{data.state === 'depth' ? '深度' : '重ね方'}</span>
+        <span className="rf-badge type-state">{data.state === 'depth' ? 'Depth' : 'Blend'}</span>
         <span className="rf-name">{data.name}</span>
         <Handle type="source" position={Position.Right} id="out" className="rf-handle state" />
       </div>

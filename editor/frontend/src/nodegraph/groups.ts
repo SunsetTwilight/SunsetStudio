@@ -65,7 +65,7 @@ export function parseGroupId(id: string): string | null {
   return id.startsWith('group:') && !id.includes('|') ? decodeURIComponent(id.slice(6)) : null;
 }
 const canGroup = (id: string) => /^(pass|const|samp|depth|blend):/.test(id) || (id.startsWith('res:') && !id.startsWith('res:$'));
-const nameOf = (id: string) => (id.startsWith('mesh:') || id.startsWith('bundle:') ? 'メッシュ' : id.startsWith('view:') ? 'View' : id.replace(/^\w+:/, ''));
+const nameOf = (id: string) => (id.startsWith('mesh:') || id.startsWith('bundle:') ? 'Mesh' : id.startsWith('view:') ? 'View' : id.replace(/^\w+:/, ''));
 
 // ---- 読み書き ----
 function exists(g: JsonObject): (id: string) => boolean {
@@ -118,7 +118,7 @@ export function deletable(g: JsonObject, ids: string[]): string[] {
   return [...new Set(ids.flatMap((id) => groups[parseGroupId(id) ?? ''] ?? [id]))].filter((id) => canGroup(id) && !id.startsWith('res:$'));
 }
 
-export function uniqueGroupName(groups: Groups, base = 'グループ'): string {
+export function uniqueGroupName(groups: Groups, base = 'Group'): string {
   if (!groups[base]) return base;
   for (let i = 2; ; ++i) if (!groups[`${base}${i}`]) return `${base}${i}`;
 }
@@ -218,7 +218,7 @@ const kindOf = (node: string, handle: string, write: boolean): PortKind =>
           : 'read';
 
 function portLabel(n: ModelNode | undefined, handle: string): string {
-  if (handle === MESH_HANDLE) return 'メッシュ';
+  if (handle === MESH_HANDLE) return 'Mesh';
   const m = /^(in|hold|out|thru|const|samp|state):(.+)$/.exec(handle);
   if (m && n?.data.kind === 'view') return n.data.rows[Number(m[2])]?.name ?? '';
   if (!m || n?.data.kind !== 'pass') return '';
@@ -291,7 +291,7 @@ export function groupView<M extends EdgeEnds>(model: { nodes: ModelNode[]; edges
       ports.in.push(idle ? { ...row, open: true } : row);
       for (const t of to) edges.push({ id: idle && !id ? `open:in:${row.handle}` : portEdgeId(id, t), source: gin, sourceHandle: row.handle, target: t, targetHandle: MESH_HANDLE, label: '', write: false, kind: idle && !id ? 'open' : 'mesh' });
     }
-    if (drawNodes(current).length > 0) ports.in.push({ handle: `${NEW_PORT}|${MESH_HANDLE}`, label: '＋ メッシュ', owner: '', kind: 'mesh', add: true });
+    if (drawNodes(current).length > 0) ports.in.push({ handle: `${NEW_PORT}|${MESH_HANDLE}`, label: '＋ Mesh', owner: '', kind: 'mesh', add: true });
     for (const e of model.edges) {
       const [s, t] = [inside.has(e.source), inside.has(e.target)];
       if (s && t) edges.push(e);

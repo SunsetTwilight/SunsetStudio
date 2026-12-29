@@ -55,7 +55,7 @@ export function withMeshPorts(g: JsonObject, ports: MeshPorts): JsonObject {
   return { ...g, editor: Object.keys(kept).length > 0 ? { ...editor, meshPorts: kept as unknown as JsonObject } : editor };
 }
 
-export function uniquePortName(list: MeshPort[], base = 'メッシュ'): string {
+export function uniquePortName(list: MeshPort[], base = 'Mesh'): string {
   if (!list.some((p) => p.name === base)) return base;
   for (let i = 2; ; ++i) if (!list.some((p) => p.name === `${base}${i}`)) return `${base}${i}`;
 }

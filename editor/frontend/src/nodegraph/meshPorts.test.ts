@@ -42,18 +42,18 @@ const put = (s: SceneJson, id: string, p: MeshPort, add = false): SceneJson => {
 
 describe('グループの入口のメッシュの〇', () => {
   it('作らなければ、描画ノードごとの既定の〇', () => {
-    expect(look(base, scene).rows).toEqual(['メッシュ>Skin:2', 'メッシュ>Line:0']);
+    expect(look(base, scene).rows).toEqual(['Mesh>Skin:2', 'Mesh>Line:0']);
     expect(look(base, scene, G).v.edges.filter((e) => e.kind === 'mesh').map((e) => parsePortEdge(e.id))).toEqual([{ port: '', pass: 'pass:Skin' }]);
   });
 
   it('同じ描画ノードに 2 つの〇を作れて、メッシュは別々の〇に入る', () => {
     const ports = link([], NEW_PORT, 'pass:Skin');
-    expect(ports.map((p) => p.name)).toEqual(['メッシュ', 'メッシュ2']); // 既定の〇も残る
+    expect(ports.map((p) => p.name)).toEqual(['Mesh', 'Mesh2']); // 既定の〇も残る
     const g = withMeshPorts(base, { [G]: ports });
-    expect(look(g, scene).rows).toEqual(['メッシュ>Skin:2', 'メッシュ2>Skin:0', 'メッシュ>Line:0']);
+    expect(look(g, scene).rows).toEqual(['Mesh>Skin:2', 'Mesh2>Skin:0', 'Mesh>Line:0']);
     const s = put(scene, 'hair', ports[1]);
     expect(s.objects[1].layers).toEqual(['Skin']); // 描くノードは変わらない
-    expect(look(g, s).rows).toEqual(['メッシュ>Skin:1', 'メッシュ2>Skin:1', 'メッシュ>Line:0']);
+    expect(look(g, s).rows).toEqual(['Mesh>Skin:1', 'Mesh2>Skin:1', 'Mesh>Line:0']);
     expect(look(g, s).lines).toEqual([`mesh:body>port:${ports[0].id}|mesh`, `mesh:hair>port:${ports[1].id}|mesh`, 'mesh:rock>mesh']);
     expect(connectMeshes(s, ['hair'], 'out', ['Skin'], slotsOf, false, ports[1])).toHaveProperty('error');
     // つなぎ替え: 元の線を外してから足す
@@ -64,11 +64,11 @@ describe('グループの入口のメッシュの〇', () => {
 
   it('1 つの〇から 2 つの描画ノードへ。外からの線は 1 本のまま', () => {
     const ports = link([], 'pass:Skin', 'pass:Line');
-    expect(ports).toMatchObject([{ name: 'メッシュ', to: ['pass:Skin', 'pass:Line'] }]);
+    expect(ports).toMatchObject([{ name: 'Mesh', to: ['pass:Skin', 'pass:Line'] }]);
     const g = withMeshPorts(base, { [G]: ports });
     const s = put(scene, 'rock', ports[0]);
     expect(s.objects[2].layers).toEqual(['Skin', 'Line']);
-    expect(look(g, s).rows).toEqual(['メッシュ>Skin, Line:1', 'メッシュ>Skin:2']); // Skin だけで描くものは既定の〇に残る
+    expect(look(g, s).rows).toEqual(['Mesh>Skin, Line:1', 'Mesh>Skin:2']); // Skin だけで描くものは既定の〇に残る
     expect(look(g, s).lines.filter((l) => l.startsWith('mesh:rock'))).toHaveLength(1);
     expect(disconnectMeshes(s, look(g, s).v.meshEdges.find((e) => e.source === 'mesh:rock')!.items, slotsOf).objects[2].layers).toEqual([]);
     expect(unlinkPort(ports, ports[0].id, 'pass:Line')[0].to).toEqual(['pass:Skin']);
@@ -95,6 +95,6 @@ describe('グループの入口のメッシュの〇', () => {
     let s: SceneJson = { version: 1, objects: Array.from({ length: 12 }, (_, i) => obj(`c${i}`, ['Skin'])) };
     for (let i = 0; i < 6; ++i) s = put(s, `c${i}`, ports[1]);
     expect(look(g, s).lines).toEqual([`bundle:Skin@${ports[1].id}>port:${ports[1].id}|mesh`, `bundle:Skin@${ports[0].id}>port:${ports[0].id}|mesh`]);
-    expect(look(g, s).rows.slice(0, 2)).toEqual(['メッシュ>Skin:6', 'メッシュ2>Skin:6']);
+    expect(look(g, s).rows.slice(0, 2)).toEqual(['Mesh>Skin:6', 'Mesh2>Skin:6']);
   });
 });

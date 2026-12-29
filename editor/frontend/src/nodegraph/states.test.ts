@@ -74,7 +74,7 @@ describe('深度の設定と重ね方のノード', () => {
     if ('error' in r) throw new Error(r.error);
     const top = groupView(buildModel(r.graph), [], readGroups(r.graph), '');
     const box = top.nodes.find((n) => n.data.kind === 'group')!.data;
-    expect(box.kind === 'group' && box.inputs.filter((p) => p.kind === 'state').map((p) => p.label)).toEqual(['重ね方']);
+    expect(box.kind === 'group' && box.inputs.filter((p) => p.kind === 'state').map((p) => p.label)).toEqual(['Blend State']);
     expect(top.nodes.some((n) => n.id === 'depth:depth')).toBe(false);
     const inside = groupView(buildModel(r.graph), [], readGroups(r.graph), r.name);
     expect(inside.edges.filter((e) => e.kind === 'state')).toHaveLength(2);
