@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { JsonObject } from '../bridge/protocol';
 import { copyNodes, pasteNodes } from './copy';
-import { addToGroup, gateId, groupId, groupNodes, groupPositions, groupView, parseGroupId, readGroups, realEnd, renameGroup, takeOut, ungroup } from './groups';
+import { addToGroup, deletable, gateId, groupId, groupNodes, groupPositions, groupView, parseGroupId, readGroups, realEnd, renameGroup, takeOut, ungroup } from './groups';
 import { buildModel, connect, removeNodes, renamePass, savedPositions, withPositions } from './model';
 
 const draw = (name: string): JsonObject => ({
@@ -118,5 +118,12 @@ describe('ノードのグループ', () => {
     // グループの中に貼り付けるときは、ばらして入れる
     const flat = pasteNodes(graph, clip, [0, 0], false);
     expect([Object.keys(readGroups(flat.graph)).length, flat.ids.length]).toEqual([1, 3]);
+  });
+});
+
+describe('削除できるノード', () => {
+  it('グループは中のノード。メッシュ、画面、エンジンの定数は消せない', () => {
+    const g: JsonObject = { resources: { t: {} }, passes: [{ name: 'A' }, { name: 'B' }], editor: { groups: { G: ['pass:A', 'res:t'] } } };
+    expect(deletable(g, [groupId('G'), 'pass:A', 'pass:B', 'mesh:x', 'bundle:Opaque', 'res:$backbuffer', 'src:builtin:frame', gateId('in', 'G'), 'view:t'])).toEqual(['pass:A', 'res:t', 'pass:B']);
   });
 });

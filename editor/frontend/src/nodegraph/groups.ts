@@ -112,6 +112,12 @@ export function pruneGroups(g: JsonObject): JsonObject {
   return Object.keys(kept).length < Object.keys(saved).length ? withPositions(next, kept) : next;
 }
 
+// 選んだノードのうち、削除できるもの。グループは中のノード全部。メッシュ (シーンの物体)、画面、エンジンの定数、入口と出口は消せない
+export function deletable(g: JsonObject, ids: string[]): string[] {
+  const groups = readGroups(g);
+  return [...new Set(ids.flatMap((id) => groups[parseGroupId(id) ?? ''] ?? [id]))].filter((id) => canGroup(id) && !id.startsWith('res:$'));
+}
+
 export function uniqueGroupName(groups: Groups, base = 'グループ'): string {
   if (!groups[base]) return base;
   for (let i = 2; ; ++i) if (!groups[`${base}${i}`]) return `${base}${i}`;

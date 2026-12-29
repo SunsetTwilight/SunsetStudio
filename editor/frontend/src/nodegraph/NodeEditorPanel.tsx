@@ -5,7 +5,7 @@
 //           線はパスからパスへの流れ (flow.ts)。橙 = 色 / 深度を受け取って重ねる、灰 = シェーダーで読む。ラベルはリソースの名前で、
 //           線を押すとリソースがインスペクターに出る。リソースのノードは、画像、まだ書かれていないもの、画面 ($backbuffer) だけ
 //    編集   ドラッグで移動 (位置はグラフの editor に保存)、ハンドルどうしをつなぐ (入力 / 出力を加える・差し替える)、
-//           Delete / Alt + ドラッグ / 線の右クリック / 入力の〇から引き抜く、で線を切る (cut.ts)、右クリックでパス / リソースを加える、クリックでインスペクターに表示
+//           Delete で選んだノードか線を消す、Alt + ドラッグ / 線の右クリック / 入力の〇から引き抜く、で線を切る (cut.ts)、右クリックでパス / リソースを加える、クリックでインスペクターに表示
 //    結果   ノードを右クリック → そのノードの結果 (リソースならそれ自身、パスなら出力 / 入力のテクスチャ) だけを
 //           ビューポートに表示する (リソースビューアー)、タブに表示する、または別ウィンドウに表示する (preview.open)
 //    シェーダー パスを右クリック → パイプラインを開く、VS / PS / CS を開く (Monaco のタブ)、
@@ -79,7 +79,7 @@ import { copyNodes, pasteNodes, type NodeClip } from './copy';
 import { addViews, bareHeads, cuttable, isViewId, joinViews, keepViews, moveViews, orderViews, pinFreeViews, removeViews, splitViews, viewPositions, withViews } from './views';
 import { pairKey, verticalEdges, verticalHandle, verticalPorts } from './vertical';
 import { NEW_PORT, assignPorts, linkPort, newPortId, parsePortEdge, parsePortNode, readMeshPorts, uniquePortName, unlinkPort, withMeshPorts, type MeshPort } from './meshPorts';
-import { addToGroup, groupId, groupNodes, groupPositions, groupView, isGateId, parseGroupId, pruneGroups, readGroups, realEnd, renameGroup, takeOut, ungroup, type Groups } from './groups';
+import { addToGroup, deletable, groupId, groupNodes, groupPositions, groupView, isGateId, parseGroupId, pruneGroups, readGroups, realEnd, renameGroup, takeOut, ungroup, type Groups } from './groups';
 import { edgesCrossing, type Point } from './cut';
 import { connectHead, connectNewInput, parsePort, setDepthMode, type TypeOf } from './flow';
 import { nodeActions, nodeTypes, VerticalContext, type NodeRuntime } from './nodes';
@@ -791,8 +791,8 @@ function NodeEditor() {
 
   onConnectRef.current = onConnect;
 
-  // Delete / Backspace で消すのは線だけ。ノードを選んでいれば、そのノードにつながる線を消す (ノードと〇は残る)。
-  // ノードを消すのは右クリックのメニューの「ノードを削除」
+  // Delete / Backspace: 選んだノードを消す (deleteNodes)。ここへ来るのは、消せるノードを選んでいないとき。
+  // 線を切る。メッシュや画面のノードを選んでいれば、そのノードにつながる線を切る
   const onBeforeDelete = useCallback(async ({ edges: de }: { nodes: Node[]; edges: Edge[] }) => ({ nodes: [], edges: de }), []);
   const cutEdges = useCallback(
     (list0: string[]) => {
@@ -871,14 +871,19 @@ function NodeEditor() {
     const ids = selectedEdges.has(edge.id) ? edges.filter((x) => selectedEdges.has(x.id)).map((x) => x.id) : [edge.id];
     setEdgeMenu({ x: e.clientX - (rect?.left ?? 0), y: e.clientY - (rect?.top ?? 0), ids });
   };
-  const deleteNode = useCallback(
-    (nodeId: string) => {
-      if (!graph) return;
-      void apply(removeNodes(graph.graph, [nodeId]), `削除: ${nodeId.replace(/^\w+:/, '')}`);
-      studioStore.select(null);
-    },
-    [graph, apply],
-  );
+  // ノードを消す (グループは中のノードごと、View は表示だけ)。消せるものがなければ false
+  const deleteNodes = (ids: string[]): boolean => {
+    if (!graph) return false;
+    const list = deletable(graph.graph, ids);
+    const views = viewNodes(ids);
+    const count = list.length + views.length;
+    if (count === 0) return false;
+    const name = ids.length === 1 ? (parseGroupId(ids[0]) ?? ids[0].replace(/^\w+:/, '')) : `${count} 個のノード`;
+    const rest = views.length > 0 ? removeViews(graph.graph, views) : graph.graph;
+    void apply(list.length > 0 ? removeNodes(rest, list) : rest, list.length > 0 ? `削除: ${name}` : `View を外す (${views.length})`);
+    clearSelection();
+    return true;
+  };
 
   const onNodeClick = useCallback((_: unknown, node: Node) => pickNode(node.id), []);
 
@@ -1218,6 +1223,7 @@ function NodeEditor() {
         if (lines.length > 0) void editScene(disconnectMeshes(cur, lines, slotsOf), `メッシュの線を切る (${lines.length})`);
         return;
       }
+      if (deleteNodes(flow.getNodes().filter((n) => n.selected).map((n) => n.id))) return void flowStore.setState({ nodesSelectionActive: false });
       void flow.deleteElements({ nodes: flow.getNodes().filter((n) => n.selected), edges: flow.getEdges().filter((x) => x.selected) });
       flowStore.setState({ nodesSelectionActive: false });
       return;
@@ -1614,6 +1620,7 @@ function NodeEditor() {
                   <button onClick={run(() => doCopy(targets))}>コピー (Ctrl+C)</button>
                   <button onClick={run(() => doDuplicate(targets))}>複製 (Ctrl+D)</button>
                   <button onClick={run(() => doUngroup(picked))} title="畳むのをやめる。中のノードと線はそのまま残る">グループを解く (Ctrl+Shift+G)</button>
+                  <button className="rf-menu-delete" onClick={run(() => deleteNodes(targets))} title="中のノードごと消す (Ctrl+Z で戻せます)">中のノードごと削除 (Delete)</button>
                 </>
               );
             })()}
@@ -1784,15 +1791,26 @@ function NodeEditor() {
                 )}
               </>
             )}
-            {!nodeMenu.nodeId.startsWith('src:') && <button
+            {edges.some((e) => e.source === nodeMenu.nodeId || e.target === nodeMenu.nodeId) && (
+              <button
+                title="ノードと〇は残して、つながる線だけを切る"
+                onClick={() => {
+                  setNodeMenu(null);
+                  cutEdges(edges.filter((e) => e.source === nodeMenu.nodeId || e.target === nodeMenu.nodeId).map((e) => e.id));
+                }}
+              >
+                線をすべて切る
+              </button>
+            )}
+            {deletable(graph.graph, [nodeMenu.nodeId]).length > 0 && <button
               className="rf-menu-delete"
-              title="ノードを消す (Delete キーで消えるのは線だけです)"
+              title="ノードと、つながる線を消す (Ctrl+Z で戻せます)"
               onClick={() => {
                 setNodeMenu(null);
-                deleteNode(nodeMenu.nodeId);
+                deleteNodes(copyTargets(nodeMenu.nodeId));
               }}
             >
-              ノードを削除
+              {copyTargets(nodeMenu.nodeId).length > 1 ? '選んだノードを削除' : 'ノードを削除'} (Delete)
             </button>}
           </FloatingMenu>
         )}
