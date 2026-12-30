@@ -16,9 +16,10 @@ import { useLasso } from '../nodegraph/lasso';
 import { openAssetTab } from '../state/dock';
 import { fileName } from '../state/assets';
 import { errorText } from '../state/graph';
+import { loadPortTypes, syncPorts } from '../state/portTypes';
 import { listenAll, windowOf } from '../state/windows';
 import { addTime, compileText, loadContext, loadGraphOf, readText, switchToHandwritten, writeText, type LoadedContext } from './files';
-import { generate, graphPathFor, isEdited, isGenerated } from './generate';
+import { generate, graphPathFor, isEdited, isGenerated, usesLights } from './generate';
 import { addNode, canConnect, connect, copyNodes, graphText, linkId, linkTo, OUT, pasteNodes, patchNode, removeItems, setValue, type PinRef, type ShaderClip, type ShaderGraph } from './graph';
 import { evaluate, groupOf, inputPins, menuItems, titleOf, type MenuItem } from './nodes';
 import { ShaderActionsContext, ShaderNodeView, type ShaderActions, type ShaderNodeData } from './nodeViews';
@@ -94,7 +95,10 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
         return setStatus({ kind: 'error', text: `コンパイルできません。ビューポートは前のシェーダーのままです: ${first?.message ?? r.messages}` });
       }
       await writeText(g.shader, text);
+      const lights = usesLights(text) || usesLights(disk.current.hlsl);
       disk.current.hlsl = text;
+      // ライトの定数をパイプラインとパスにつなぎ、外の Light の〇を合わせる
+      if (lights) await syncPorts().then(loadPortTypes);
       setStatus({ kind: 'ok', text: '保存して、ビューポートに反映しました' });
     } catch (e) {
       setStatus({ kind: 'error', text: errorText(e) });

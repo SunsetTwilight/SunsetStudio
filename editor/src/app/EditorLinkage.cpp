@@ -93,6 +93,7 @@ struct FileDecls
 	std::vector<ShaderDecl>  decls;
 	std::vector<TargetDecl>  targets;
 	std::vector<std::string> includes;
+	int                      lightsReg = -1;   // LIGHTS_REGISTER で決めた番号
 	bool                     sun = false;   // gLightDir を使っている (宣言だけではない)
 };
 const FileDecls* readDecls(const std::filesystem::path& root, const std::string& file)
@@ -111,6 +112,7 @@ const FileDecls* readDecls(const std::filesystem::path& root, const std::string&
 	f.targets = parseTargets(text);
 	for (TargetDecl& t : f.targets) t.file = file;
 	f.includes.clear();
+	f.lightsReg = lightsRegister(text);
 	f.sun = false;
 	static const std::regex sunUse(R"re((^|[^\w\s])\s*gLightDir\b)re");   // 宣言は前が型の名前なので、当てはまらない
 	bool inBlock = false;
@@ -174,6 +176,8 @@ PassInfo collectFor(ViewportRenderer& scene, const gfx::rg::PassDesc& pass, bool
 				for (ShaderDecl d : h->decls)
 				{
 					d.shared = !io;
+					if (isLights(d) && f->lightsReg >= 0)
+						d.reg = static_cast<uint32_t>(f->lightsReg);
 					info.decls.push_back(std::move(d));
 				}
 				if (!io || stage == "vs")
@@ -583,7 +587,7 @@ bool syncPass(ViewportRenderer& scene, gfx::rg::PassDesc& pass)
 	// b レジスタ → 定数。つなぐ相手は cbuffer の名前から選び、分からなければ "zero" (未接続。すべて 0)
 	for (const ShaderDecl& d : info.decls)
 	{
-		if (d.cls != 'b' || (drawList && d.section != "graph"))
+		if (d.cls != 'b' || (drawList && d.section != "graph" && !isLights(d)))
 			continue;   // 描画ノードでグラフがつないでいないものは、物体ごとの定数
 		const auto pos = constantPos(l, d.reg, d.space);
 		if (!pos || std::any_of(pass.constants.begin(), pass.constants.end(), [&](const ConstantRef& c) {

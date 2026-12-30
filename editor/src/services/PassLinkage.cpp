@@ -204,6 +204,13 @@ std::optional<TableSlot> tableSlotRegister(const GfxBindingLayoutDesc& l, uint32
 	return std::nullopt;
 }
 
+int lightsRegister(const std::string& text)
+{
+	static const std::regex re(R"((?:^|\n)[ \t]*#[ \t]*define[ \t]+LIGHTS_REGISTER[ \t]+b(\d{1,3})\b)");
+	std::smatch m;
+	return text.find("LIGHTS_REGISTER") != std::string::npos && std::regex_search(text, m, re) ? std::stoi(m[1].str()) : -1;
+}
+
 std::optional<TablePos> tablePosOfRegister(const GfxBindingLayoutDesc& l, const std::vector<uint32_t>& params, char cls, uint32_t reg, uint32_t space)
 {
 	for (uint32_t param : params)

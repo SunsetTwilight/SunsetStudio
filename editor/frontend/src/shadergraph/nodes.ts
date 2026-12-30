@@ -2,6 +2,7 @@
 //  シェーダーのノードの種類。〇の型は、つないだ相手から決まる
 //
 //    入力      頂点からの値、位置、視線、時間、定数の変数、テクスチャ、数値、色
+//    光        外のノードエディターで Light の〇につないだライト (Lighting = 全部の合計、Main Light = 最初の平行光源)
 //    計算      四則、内積、混ぜる、範囲を切る …
 //    組み換え  成分に分ける、まとめる、型の変換
 //  1 つのノードは、HLSL の変数 1 つになる (generate.ts)。
@@ -123,12 +124,38 @@ const svPos = (c: ShaderContext) => c.varyings.find((v) => /^SV_Position$/i.test
 const worldVarying = (c: ShaderContext) => c.varyings.find((v) => v.type === 'float3' && /world.*pos|pos.*w(orld)?$/i.test(v.name));
 const hasVar = (c: ShaderContext, name: string) => c.decls.vars.some((v) => v.name === name);
 
-// ワールドの位置: 頂点から渡されていればそれ、なければ画面の位置と深度から戻す
+// ワールドの位置: 頂点から渡されていればそれ、なければ画面の位置と深度から戻す。全画面のパスの深度は、名前に depth を含むテクスチャから読む
 function worldPos(c: ShaderContext): string | null {
   const w = worldVarying(c);
   if (w) return `i.${w.name}`;
   const p = svPos(c);
-  return c.mesh && p && c.decls.matrices.includes('gInvViewProj') && hasVar(c, 'gViewportSize') ? `worldPosition(i.${p.name})` : null;
+  if (!p || !c.decls.matrices.includes('gInvViewProj') || !hasVar(c, 'gViewportSize')) return null;
+  if (c.mesh) return `worldPosition(i.${p.name})`;
+  const d = c.decls.textures.find((t) => /depth/i.test(t.name) && /^float/.test(t.type));
+  if (!d) return null;
+  const z = `${d.name}.Load(int3(i.${p.name}.xy, 0))${d.type === 'float' ? '' : '.x'}`;
+  return `worldPosition(float4(i.${p.name}.xy, ${z}, 1))`;
+}
+
+// ライトリンクのマスク。描画ノードは物体の gLightMask、全画面のパスは G-Buffer に書いたテクスチャ (名前に lightMask を含む uint) から読む
+function lightMask(c: ShaderContext): string {
+  if (c.mesh) return hasVar(c, 'gLightMask') ? 'gLightMask.x' : '0xFFFFFFFFu';
+  const p = svPos(c);
+  const t = c.decls.textures.find((x) => /lightmask/i.test(x.name) && /^uint/.test(x.type));
+  return p && t ? `${t.name}.Load(int3(i.${p.name}.xy, 0))${t.type === 'uint' ? '' : '.x'}` : '0xFFFFFFFFu';
+}
+
+// 光のノードに渡す法線と位置。つないでいなければ、頂点からの値を使う
+function surfaceOf(c: ShaderContext, input: InputOf): { normal: string; position: string; error?: string } {
+  const n = input('normal');
+  const own = c.varyings.find(isNormal);
+  const p = input('position');
+  const at = p ? convert(p.expr, p.type, 'float3') : worldPos(c);
+  return {
+    normal: n ? convert(n.expr, n.type, 'float3') : own ? `i.${own.name}` : 'float3(0, 1, 0)',
+    position: at ?? '(float3)0',
+    error: !n && !own ? 'Normal に、ワールドの法線をつないでください' : !at ? 'Position に、ワールドの位置をつないでください (全画面のパスは、深度のテクスチャを名前に depth を入れて足すと、自動で求めます)' : undefined,
+  };
 }
 
 // 「＋ ノード」の一覧
@@ -144,6 +171,8 @@ export function menuItems(c: ShaderContext): MenuItem[] {
   input('値', 'Number', { kind: 'number', type: 'float' }, '数値');
   input('値', 'Color', { kind: 'color', values: { v: [1, 1, 1, 1] } }, '色');
   input('値', 'Time', { kind: 'time' }, '時間: 起動してからの秒数');
+  input('光', 'Lighting', { kind: 'lighting' }, 'ライティング: Light の〇につないだライト全部の明るさの合計 (点光源とスポットも)');
+  input('光', 'Main Light', { kind: 'mainLight' }, '主なライト: 最初の平行光源の、面から光への向きと色 (トゥーンなど)');
   for (const v of c.decls.vars) if (v.name !== 'gTime') input('定数', varLabel(v.name), { kind: 'var', name: v.name }, withJa(varLabel(v.name), `${v.cbuffer}.${v.name} (${v.type})`));
   for (const [kind, op] of Object.entries(OPS)) out.push({ group: 'calc', section: '計算', label: op.label, hint: op.hint, node: { kind } });
   out.push({ group: 'shape', section: '組み換え', label: 'Split', hint: '成分に分ける: x / y / z / w (r / g / b / a)', node: { kind: 'split' } });
@@ -164,6 +193,8 @@ export function titleOf(n: ShaderNode, c: ShaderContext): string {
     case 'worldPos': return 'World Position';
     case 'view': return 'View Direction';
     case 'time': return 'Time';
+    case 'lighting': return 'Lighting';
+    case 'mainLight': return 'Main Light';
     case 'var': return varLabel(n.name ?? '');
     case 'texture': return n.name ?? 'Texture';
     case 'number': return 'Number';
@@ -179,6 +210,7 @@ export function inputPins(n: ShaderNode, c: ShaderContext): InPin[] {
   switch (n.kind) {
     case 'out': return c.decls.outputs.map((o) => pin(o.name, o.name));
     case 'texture': return [pin('uv', 'UV')];
+    case 'lighting': return [pin('normal', 'Normal'), pin('position', 'Position'), pin('roughness', 'Roughness', 0.5)];
     case 'split':
     case 'convert': return [pin('x', 'In')];
     case 'combine': return ['x', 'y', 'z', 'w'].slice(0, dimOf(n.type ?? 'float4')).map((k) => pin(k, k, 0));
@@ -212,6 +244,14 @@ export function evaluate(n: ShaderNode, c: ShaderContext, input: InputOf): Evalu
       const w = worldPos(c);
       return w && hasVar(c, 'gCameraPos') ? val('float3', `normalize(gCameraPos.xyz - ${w})`) : lost('float3', [whole('float3')], '視線を求める値 (gCameraPos と位置) がありません');
     }
+    case 'lighting': {
+      const s = surfaceOf(c, input);
+      const r = input('roughness');
+      const rough = r ? convert(r.expr, r.type, 'float') : literalOf(n.values?.roughness ?? [0.5], 'float');
+      return { type: 'NodeLighting', expr: `nodeLighting(${s.position}, ${s.normal}, ${rough}, ${lightMask(c)})`, outs: [{ id: 'diffuse', label: 'Diffuse', type: 'float3', suffix: '.diffuse' }, { id: 'specular', label: 'Specular', type: 'float3', suffix: '.specular' }], error: s.error };
+    }
+    case 'mainLight':
+      return { type: 'NodeMainLight', expr: `nodeMainLight(${lightMask(c)})`, outs: [{ id: 'direction', label: 'Direction', type: 'float3', suffix: '.direction' }, { id: 'color', label: 'Color', type: 'float3', suffix: '.color' }] };
     case 'time':
       return hasVar(c, 'gTime') ? val('float', 'gTime.x') : lost('float', [whole('float')], 'cbuffer Frame に gTime がありません');
     case 'var': {

@@ -22,6 +22,7 @@ export interface ShaderDecls {
   samplers: string[]; // 比較用 (SamplerComparisonState) は入れない
   vars: VarDecl[];
   matrices: string[];
+  cbuffers: { name: string; reg: number }[]; // register(b<番号>) を書いてあるもの
   outStruct: string; // 出力の構造体の名前 (なければ空)
   outputs: ValueDecl[];
 }
@@ -33,14 +34,17 @@ export const includesOf = (text: string): string[] => [...stripComments(text).ma
 const VALUE = /^(float|half|int|uint)([1-4]?)$/;
 const normal = (t: string) => t.replace(/^half/, 'float').replace(/1$/, '');
 
+export const parseCbuffers = (text: string) => [...stripComments(text).matchAll(/\bcbuffer\s+(\w+)\s*:\s*register\s*\(\s*b(\d+)\s*\)/g)].map((m) => ({ name: m[1], reg: Number(m[2]) }));
+
 export function parseDecls(text: string): ShaderDecls {
   const s = stripComments(text);
-  const out: ShaderDecls = { textures: [], samplers: [], vars: [], matrices: [], outStruct: '', outputs: [] };
+  const out: ShaderDecls = { textures: [], samplers: [], vars: [], matrices: [], cbuffers: [], outStruct: '', outputs: [] };
   for (const m of s.matchAll(/\bTexture2D\s*(?:<\s*(\w+)\s*>)?\s+(\w+)\s*(?::[^;]*)?;/g)) {
     const type = normal(m[1] ?? 'float4');
     if (VALUE.test(type)) out.textures.push({ name: m[2], type });
   }
   for (const m of s.matchAll(/\bSamplerState\s+(\w+)\s*(?::[^;]*)?;/g)) out.samplers.push(m[1]);
+  out.cbuffers = parseCbuffers(s);
   for (const cb of s.matchAll(/\bcbuffer\s+(\w+)[^{]*\{([^}]*)\}/g))
     // Lights (generated/lights.hlsli) は配列をたどって使うもので、変数だけでは役に立たない
     if (cb[1] !== 'Lights') for (const m of cb[2].matchAll(/(?:^|;)\s*(?:row_major\s+|column_major\s+)?(\w+)\s+(\w+)\s*(\[[^\]]*\])?\s*(?::[^;]*)?(?=;)/g)) {

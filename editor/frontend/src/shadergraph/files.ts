@@ -11,8 +11,9 @@
 // ============================================================
 import { call } from '../bridge/client';
 import { fileName } from '../state/assets';
-import { addTimeDecl, includesOf, parseDecls, parseVaryings, stripComments } from './decls';
-import { generate, graphPathFor, toHandwritten } from './generate';
+import { addTimeDecl, includesOf, parseCbuffers, parseDecls, parseVaryings, stripComments } from './decls';
+import { generate, graphPathFor, toHandwritten, usesLights } from './generate';
+import { syncPorts } from '../state/portTypes';
 import { graphText, parseGraph, type ShaderGraph } from './graph';
 import { initialGraph } from './initial';
 import type { ShaderContext } from './nodes';
@@ -52,8 +53,11 @@ export async function loadContext(g: ShaderGraph, mesh: boolean): Promise<Loaded
   if (g.io) list.push(...(await readAll(g.io, seen)));
   const vs = g.vs ? await readAll(g.vs, new Set()) : [];
   const join = (l: { text: string }[]) => l.map((x) => x.text).join('\n');
+  const decls = parseDecls(join(list));
+  // 頂点シェーダーも同じレイアウトを使うので、番号が重ならないように一緒に数える
+  decls.cbuffers = [...decls.cbuffers, ...parseCbuffers(join(vs))];
   return {
-    context: { decls: parseDecls(join(list)), varyings: parseVaryings(join(vs)), mesh },
+    context: { decls, varyings: parseVaryings(join(vs)), mesh },
     frameFile: list.find((x) => /\bcbuffer\s+Frame\b/.test(stripComments(x.text)))?.path ?? '',
   };
 }
@@ -117,6 +121,7 @@ export async function createNodeShader(o: NewNodeShader): Promise<string> {
   if (!r.ok) throw new Error(`ノードから作った HLSL をコンパイルできません: ${r.messages}`);
   await writeText(graphPathFor(shader), graphText(g), true);
   await writeText(shader, text);
+  if (usesLights(text)) await syncPorts(); // ライトの定数をパイプラインとパスにつなぐ
   return shader;
 }
 

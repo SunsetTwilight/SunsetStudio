@@ -36,6 +36,11 @@ struct ShaderDecl
 	bool        shared = false; // 共通の #include の宣言 (本体と .io.hlsli 以外)。使うとは限らないので、パイプラインに場所を足さない
 };
 
+// シーンのライトの定数 (generated/lights.hlsli)。描画ノードでも、物体ごとではなくパスごとにつなぐ
+inline bool isLights(const ShaderDecl& d) { return d.cls == 'b' && d.name == "Lights"; }
+// #define LIGHTS_REGISTER b<番号> (generated/lights.hlsli の番号を変える)。なければ -1
+int lightsRegister(const std::string& text);
+
 // ファイルの文字から、register を明示したリソースの宣言を集める (コメントは除く)
 std::vector<ShaderDecl> parseShaderDecls(const std::string& text, const std::string& file);
 

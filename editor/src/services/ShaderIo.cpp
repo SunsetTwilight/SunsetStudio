@@ -294,7 +294,8 @@ bool ensureLayout(GfxBindingLayoutDesc& l, const std::vector<ShaderDecl>& decls,
 	auto fail = [&](const std::string& e) { if (error) *error = e; };
 	for (const ShaderDecl& d : decls)
 	{
-		if (d.file.empty() || d.shared || layoutHas(l, d.cls, d.reg, d.space))
+		// 共通の #include のうち、ライトは使うときだけ include するので、場所を足す
+		if (d.file.empty() || (d.shared && !isLights(d)) || layoutHas(l, d.cls, d.reg, d.space))
 			continue;
 		if (d.cls == 's')
 		{

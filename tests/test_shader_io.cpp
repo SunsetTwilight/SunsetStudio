@@ -84,6 +84,11 @@ TEST_CASE("ShaderIo: パイプラインに場所を足す")
 	d[0].shared = true;
 	GfxBindingLayoutDesc none;
 	CHECK_FALSE(ensureLayout(none, { d[0] }, false, {}));   // 共通の #include の宣言は足さない
+	auto lights = parseShaderDecls("cbuffer Lights : register(b2) { uint4 n; };\n", "lights.hlsli");
+	lights[0].shared = true;
+	lights[0].reg    = 4;
+	REQUIRE(ensureLayout(none, lights, true, {}));   // シーンのライトは、include したシェーダーのパイプラインに足す
+	CHECK(constantPos(none, 4, 0));
 }
 
 TEST_CASE("ShaderIo: 描画ノードでは、グラフのものを物体ごとのテーブルに入れない")

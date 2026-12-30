@@ -4,6 +4,7 @@
 // ============================================================
 #include <doctest/doctest.h>
 #include "services/LightTypes.h"
+#include "services/PassLinkage.h"
 #include "services/Scene.h"
 
 #include <cmath>
@@ -86,6 +87,10 @@ TEST_CASE("ライトの種類: Lighting シェーダーが include する hlsli"
 	CHECK(h.find("case LIGHT_TYPE_spot: return Light_spot(s, b, unpackLight_spot(d));") != std::string::npos);
 	CHECK(h.find("float _unused;") != std::string::npos);   // パラメーターのない種類
 	CHECK(h.find("cbuffer Lights : register(b2)") != std::string::npos);
+	const auto decls = parseShaderDecls(h, "shaders/generated/lights.hlsli");   // #ifdef の片方だけを読む
+	CHECK(std::count_if(decls.begin(), decls.end(), isLights) == 1);
+	CHECK(lightsRegister(h) == -1);
+	CHECK(lightsRegister("// a\n#define LIGHTS_REGISTER b4   // x\n#include \"generated/lights.hlsli\"\n") == 4);
 }
 
 TEST_CASE("シーン: ライトの物体の読み書き")

@@ -51,7 +51,17 @@ export function initialGraph(head: Pick<ShaderGraph, 'shader' | 'io' | 'vs' | 'e
       link(f, [m, 'b']);
       at = [m, 'v'];
     });
-    if (outputs.length === 1 && normal && has('gLightDir')) {
+    const lit = c.varyings.some((v) => /world.*pos/i.test(v.name));
+    if (outputs.length === 1 && normal && lit) {
+      // 手書きの描画ノードと同じ: 0.25 + 0.75 × つないだライト全部の明るさ
+      const s = add(450, 300, { kind: 'lighting' });
+      const l = add(670, 240, { kind: 'lerp', values: { a: [0.25], b: [1] } });
+      link([s, 'diffuse'], [l, 't']);
+      const m = add(900, 120, { kind: 'mul' });
+      link(at, [m, 'a']);
+      link([l, 'v'], [m, 'b']);
+      at = [m, 'v'];
+    } else if (outputs.length === 1 && normal && has('gLightDir')) {
       const d = add(450, 390, { kind: 'dot' });
       link([add(230, 380, { kind: 'varying', name: normal.name }), 'v'], [d, 'a']);
       const flip = add(230, 470, { kind: 'negate' });

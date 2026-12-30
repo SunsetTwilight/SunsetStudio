@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addTimeDecl, includesOf, parseDecls, parseVaryings } from './decls';
-import { generate, graphPathFor, isEdited, isGenerated, toHandwritten } from './generate';
+import { generate, graphPathFor, isEdited, isGenerated, toHandwritten, usesLights } from './generate';
 import { addNode, canConnect, connect, copyNodes, linkId, OUT, parseGraph, pasteNodes, removeItems, setValue, type ShaderGraph, type ShaderNode } from './graph';
 import { initialGraph } from './initial';
 import { inputPins, menuItems, OPS, type ShaderContext } from './nodes';
@@ -131,6 +131,44 @@ describe('HLSL を作る', () => {
     expect(isGenerated(hand)).toBe(false);
     expect(hand.startsWith('#include "common.hlsli"\n#include "a.io.hlsli"')).toBe(true);
     expect(graphPathFor('shaders/a.ps.hlsl')).toBe('shaders/a.graph.json');
+  });
+});
+
+describe('光', () => {
+  const lit = (kind: string, out: string, c: ShaderContext) => generate(connect(build([{ kind }]), ['n1', out], [OUT, 'color']), c);
+  const world: ShaderContext = { ...mesh, varyings: [...mesh.varyings, { name: 'worldPos', type: 'float3', semantic: 'TEXCOORD1', modifier: '' }] };
+  it('Lighting: 使ったときだけ lights.hlsli を読む。b2 が使われていれば空いた番号にする', () => {
+    const r = lit('lighting', 'diffuse', world);
+    expect(lineOf(r.text, 'n1')).toBe('const NodeLighting n1 = nodeLighting(i.worldPos, i.normal, float(0.5), gLightMask.x);');
+    expect(r.text).toContain('o.color = float4(n1.diffuse, 1);');
+    expect(r.text).toMatch(/#define LIGHTS_REGISTER b3 .*\n#include "generated\/lights.hlsli"/);
+    expect(r.info.n1.error).toBeUndefined();
+    expect(usesLights(r.text)).toBe(true);
+    const free = { ...world, decls: { ...world.decls, cbuffers: [{ name: 'Frame', reg: 1 }, { name: 'Lights', reg: 2 }] } };
+    expect(lit('lighting', 'specular', free).text).not.toContain('LIGHTS_REGISTER');
+    expect(usesLights(generate(build([{ kind: 'lighting' }]), world).text)).toBe(false); // 出力につながっていない
+  });
+  it('もとのシェーダーの #include は重ねない。フォルダの中なら ../ でたどる', () => {
+    const g = connect({ ...build([{ kind: 'mainLight' }]), shader: 'shaders/sub/a.ps.hlsl', includes: ['generated/lights.hlsli'] }, ['n1', 'color'], [OUT, 'color']);
+    expect(generate(g, world).text.match(/#include "[^"]*lights.hlsli"/g)).toEqual(['#include "../generated/lights.hlsli"']);
+  });
+  it('全画面: 法線と位置をつなぐように知らせる', () => {
+    const c: ShaderContext = { ...mesh, mesh: false, varyings: mesh.varyings.slice(0, 1) };
+    expect(lit('lighting', 'diffuse', c).info.n1.error).toContain('Normal');
+    // 深度のテクスチャがあれば、位置はそこから求める
+    const d = { ...c, decls: { ...c.decls, textures: [{ name: 'gDepth', type: 'float' }] } };
+    expect(lineOf(lit('lighting', 'diffuse', d).text, 'n1')).toContain('nodeLighting(worldPosition(float4(i.pos.xy, gDepth.Load(int3(i.pos.xy, 0)), 1)), ');
+    // 全画面のパスには物体がないので、gLightMask (b0) は読まない
+    expect(lit('mainLight', 'color', d).text).not.toContain('gLightMask');
+    const k = { ...d, decls: { ...d.decls, textures: [...d.decls.textures, { name: 'gLightMaskTex', type: 'uint' }] } };
+    expect(lineOf(lit('mainLight', 'color', k).text, 'n1')).toBe('const NodeMainLight n1 = nodeMainLight(gLightMaskTex.Load(int3(i.pos.xy, 0)));');
+    expect(menuItems(c).some((m) => m.label === 'World Position')).toBe(false);
+    expect(menuItems(d).some((m) => m.label === 'World Position')).toBe(true);
+  });
+  it('描画ノードの最初の形は、つないだライト全部で照らす', () => {
+    const r = generate(initialGraph(head, world), world);
+    expect(r.text).toContain('nodeLighting(');
+    expect(Object.values(r.info).every((i) => i.used && !i.error)).toBe(true);
   });
 });
 
