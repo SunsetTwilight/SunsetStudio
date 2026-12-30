@@ -869,18 +869,19 @@ input.viewer-range {
 .rf-handle.read { background: #9aa3ad; }
 .rf-handle.new { background: #555b63; }
 .rf-handle.mesh { background: #5fb58a; }
-.rf-handle.const { background: #d9b84a; }
-.rf-handle.light { background: #ff9d57; }
-.rf-edge.light .react-flow__edge-path { stroke: #ff9d57; stroke-width: 1.3; opacity: 0.6; }
+.rf-handle.const { background: #dc8aa2; }
+.rf-handle.light { background: #f2d03c; }
+.rf-edge.light .react-flow__edge-path { stroke: #f2d03c; stroke-width: 1.3; opacity: 0.6; }
 .rf-edge.light.active .react-flow__edge-path { stroke-width: 2.2; opacity: 1; }
 .rf-edge.light.idle .react-flow__edge-path { stroke-dasharray: 4 4; opacity: 0.35; }
-.react-flow__edge.rf-edge.light.selected .react-flow__edge-path { stroke: #ffd36b; stroke-width: 2.4; opacity: 1; }
-.rf-light .rf-head { background: #33291f; }
-.rf-badge.type-light { background: #7a4520; }
+.react-flow__edge.rf-edge.light.selected .react-flow__edge-path { stroke: #fff3b0; stroke-width: 2.4; opacity: 1; }
+.rf-node.rf-light:not(.selected) { border-color: #8f7a1f; }
+.rf-light .rf-head { background: #4a4016; }
+.rf-badge.type-light { background: #f2d03c; color: #2a2408; }
 .rf-swatch { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1px solid #0006; }
 .rf-handle.sampler { background: #a884d8; }
 .rf-handle.state { background: #58b4c9; }
-.rf-edge.const .react-flow__edge-path { stroke: #d9b84a; stroke-width: 1.3; opacity: 0.7; }
+.rf-edge.const .react-flow__edge-path { stroke: #dc8aa2; stroke-width: 1.3; opacity: 0.7; }
 .rf-edge.sampler .react-flow__edge-path { stroke: #a884d8; stroke-width: 1.3; opacity: 0.8; }
 .rf-edge.state .react-flow__edge-path { stroke: #58b4c9; stroke-width: 1.3; opacity: 0.8; }
 .rf-source-row { padding-right: 8px; }
@@ -896,11 +897,11 @@ input.viewer-range {
 .rf-chip.open { color: var(--warning); }
 .rf-add { padding: 0 4px; border: none; background: transparent; color: inherit; font-size: 10px; }
 .rf-add:hover { color: var(--text); }
-.rf-const { width: 230px; background: #35301f; }
+.rf-const { width: 230px; background: #35262b; }
 .rf-builtin { width: 130px; }
 .rf-sampler { width: 200px; background: #2d2638; }
 .rf-const .rf-head, .rf-sampler .rf-head { position: relative; padding-bottom: 5px; }
-.rf-badge.type-const { background: #6b5a22; }
+.rf-badge.type-const { background: #7a3d50; }
 .rf-badge.type-sampler { background: #594377; }
 .rf-badge.type-state { background: #28616f; }
 .rf-state { width: 230px; background: #20323a; }
@@ -1798,6 +1799,8 @@ input.faint {
 .sg-node { width: 190px; }
 .sg-node.sg-out { width: 170px; background: #2b2f3a; border-width: 2px; }
 .sg-node.sg-input { background: #26332c; }
+.sg-node.sg-light { background: #3d3514; }   /* ライト関係 (Lighting / Main Light / Light Direction) */
+.sg-node.sg-light:not(.selected):not(.has-warning) { border-color: #8f7a1f; }
 .sg-node.sg-shape { background: #2f2a38; }
 .sg-node.sg-unused { opacity: 0.6; }
 .sg-node .rf-head { padding-bottom: 5px; }

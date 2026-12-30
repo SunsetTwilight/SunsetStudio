@@ -186,6 +186,9 @@ export function groupOf(kind: string): Group {
   if (OPS[kind]) return 'calc';
   return kind === 'split' || kind === 'combine' || kind === 'convert' ? 'shape' : 'input';
 }
+// ライト関係のノード (黄色で出す)
+export const isLightNode = (n: Pick<ShaderNode, 'kind' | 'name'>) => n.kind === 'lighting' || n.kind === 'mainLight' || (n.kind === 'var' && n.name === 'gLightDir');
+
 export function titleOf(n: ShaderNode, c: ShaderContext): string {
   switch (n.kind) {
     case 'out': return 'Output';

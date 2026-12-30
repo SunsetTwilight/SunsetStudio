@@ -6,7 +6,7 @@ import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { NumberBox } from '../inspector/GraphEditors';
 import { fromHex, toHex } from '../state/scene';
 import type { ShaderNode } from './graph';
-import type { Group, InPin, OutPin } from './nodes';
+import { isLightNode, type Group, type InPin, type OutPin } from './nodes';
 import { dimOf, VALUE_TYPES } from './types';
 
 export interface ShaderNodeData extends Record<string, unknown> {
@@ -34,7 +34,7 @@ const TYPES: Record<string, string[]> = { number: VALUE_TYPES.slice(0, 4), combi
 export function ShaderNodeView({ id, data, selected }: NodeProps & { data: ShaderNodeData }) {
   const act = useContext(ShaderActionsContext);
   const { node, ins, outs } = data;
-  const cls = ['rf-node', 'sg-node', `sg-${data.group}`, selected ? 'selected' : '', data.used ? '' : 'sg-unused', data.error ? 'has-warning' : ''].filter(Boolean).join(' ');
+  const cls = ['rf-node', 'sg-node', `sg-${data.group}`, isLightNode(node) ? 'sg-light' : '', selected ? 'selected' : '', data.used ? '' : 'sg-unused', data.error ? 'has-warning' : ''].filter(Boolean).join(' ');
   const rows = Math.max(ins.length, outs.length);
   const values = node.values?.v ?? (node.kind === 'color' ? [1, 1, 1, 1] : [0]);
   const setAt = (i: number, v: number, n: number) => act.value(id, 'v', Array.from({ length: n }, (_, k) => (k === i ? v : (values[k] ?? 0))));
