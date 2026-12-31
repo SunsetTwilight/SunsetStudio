@@ -297,6 +297,7 @@ namespace Studio
 		using Type = PointerEvent::Type;
 		const std::vector<PointerEvent> events = m_viewport->takePointer();
 		if (events.empty()) {
+			reportGizmo();
 			return;
 		}
 		const GizmoView view = GizmoView::from(m_camera, w, h, m_viewport->dpiScale());
@@ -308,13 +309,7 @@ namespace Studio
 				break;
 			case Type::Move:
 				if (m_scene.gizmoDragging()) {
-					const auto now = std::chrono::steady_clock::now();
-					if (m_scene.gizmoMove(engine, view, x, y, e.ctrl) && m_callbacks.gizmo && now - m_gizmoReport >= std::chrono::milliseconds(33)) {
-						m_gizmoReport = now;
-						if (const SceneObject* o = m_scene.gizmoObject()) {
-							m_callbacks.gizmo(*o, false);
-						}
-					}
+					m_gizmoUnsent = m_scene.gizmoMove(engine, view, x, y, e.ctrl) || m_gizmoUnsent;
 				} else if (m_orbiting) {
 					input.orbitX += x - static_cast<float>(m_pointerX);
 					input.orbitY += y - static_cast<float>(m_pointerY);
@@ -323,6 +318,7 @@ namespace Studio
 			case Type::Up:
 			case Type::Cancel:
 				if (m_scene.gizmoDragging()) {
+					m_gizmoUnsent = false;   // 終わりの値を送るので、途中の値は要らない
 					if (const SceneObject* o = m_scene.gizmoEnd(engine, e.type == Type::Cancel); o && m_callbacks.gizmo) {
 						m_callbacks.gizmo(*o, true);
 					}
@@ -334,6 +330,20 @@ namespace Studio
 			}
 			m_pointerX = e.x;
 			m_pointerY = e.y;
+		}
+		reportGizmo();
+	}
+
+	void RenderThread::reportGizmo()
+	{
+		const auto now = std::chrono::steady_clock::now();
+		if (!m_gizmoUnsent || !m_callbacks.gizmo || now - m_gizmoReport < std::chrono::milliseconds(33)) {
+			return;
+		}
+		m_gizmoUnsent = false;
+		m_gizmoReport = now;
+		if (const SceneObject* o = m_scene.gizmoObject()) {
+			m_callbacks.gizmo(*o, false);
 		}
 	}
 

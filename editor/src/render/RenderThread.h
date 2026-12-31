@@ -149,6 +149,8 @@ namespace Studio
 		void renderFrame(GraphicsEngine& engine);
 		// 左ボタン: ギズモの上から始めたら物体を動かし、それ以外はカメラの回転 (input に足す) とクリックの選択
 		void handlePointer(GraphicsEngine& engine, CameraInput& input, uint32_t w, uint32_t h);
+		// ギズモで動かしている値を UI へ送る (33 ms に 1 回まで。送り残しは、マウスが止まっていても次のフレームで送る)
+		void reportGizmo();
 		void releaseViewport(GraphicsEngine& engine);
 		void pollAssets();
 		void closeScene(GraphicsEngine& engine);
@@ -176,6 +178,7 @@ namespace Studio
 		int             m_pointerX = 0, m_pointerY = 0;   // 左ドラッグの最後の位置
 		bool            m_orbiting = false;               // 左ドラッグで回している
 		std::chrono::steady_clock::time_point m_gizmoReport {};
+		bool m_gizmoUnsent = false;   // まだ送っていない値がある
 		IRenderTarget*  m_offscreen = nullptr;   // ビューポートが見えないときの $backbuffer
 		uint32_t        m_offscreenW = 0, m_offscreenH = 0;
 
