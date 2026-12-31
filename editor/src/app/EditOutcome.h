@@ -6,6 +6,7 @@
 //  どの関数も描画スレッドで呼ぶ。失敗したら、前の内容のままにする。
 // ============================================================
 #include "EditorApp.h"
+#include "GraphPrepare.h"
 
 namespace Studio
 {

@@ -6,7 +6,7 @@
 //    src:<source>  エディターが渡す定数 (frame / lights / object)。ふだんは〇の名札だけで、「定数の線」を押すとノードと線で出す
 //  つながり
 //    定数       パスの constants[番号].source ("const:<名前>"。未接続は "zero" = すべて 0)
-//    サンプラー editor.samplerLinks.<パス>.<s0>。C++ (EditorLinkage の applySettingNodes) がパイプラインの静的サンプラーに反映する
+//    サンプラー editor.samplerLinks.<パス>.<s0>。C++ (GraphPrepare.cpp の applySettingNodes) がパイプラインの静的サンプラーに反映する
 // ============================================================
 import type { JsonObject, JsonValue, NodeResourceVar } from '../bridge/protocol';
 import { asArray, asObject, passesOf } from '../state/graph';

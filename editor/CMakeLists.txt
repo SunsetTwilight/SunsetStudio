@@ -83,6 +83,14 @@ add_executable(SunsetEditor
     src/app/EditorLibrary.cpp
     src/app/EditorProjectFiles.cpp
     src/app/EditorLinkage.cpp
+    src/app/PassInfo.h
+    src/app/PassInfo.cpp
+    src/app/PortSync.h
+    src/app/PortSync.cpp
+    src/app/GraphPrepare.h
+    src/app/GraphPrepare.cpp
+    src/app/LinkageJson.h
+    src/app/LinkageJson.cpp
     src/host/WebHost.h
     src/host/WebHost.cpp
     src/host/FileDialog.h

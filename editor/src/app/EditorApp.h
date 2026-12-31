@@ -77,22 +77,7 @@ struct EditorOptions
 	static EditorOptions fromEnvironment(int argc, char** argv);
 };
 
-// 定義名のない入力 / 出力に既定の名前を入れる (シェーダーの変数名など。EditorLinkage.cpp)
-void fillPortNames(ViewportRenderer& scene, Gfx::Rg::GraphDesc& graph);
-// パスの入力 / 出力 (ノードの〇) を、シェーダーの宣言に合わせて足す。消えた宣言のものは残す (⚠)。変えたら true (EditorLinkage.cpp)
-bool syncPortsWithShaders(ViewportRenderer& scene, Gfx::Rg::GraphDesc& graph);
-
-// グラフの編集と一緒に変えたパイプライン (id → 前 / 後のアセットの JSON)。元に戻すときはグラフと一緒に戻す
-struct PipelineEdits
-{
-	std::map<std::string, std::pair<Json, Json>> items;
-	std::vector<std::string>                     warnings;
-};
-// グラフを切り替える前の準備: シェーダーの宣言に合わせてパイプラインの場所を足し、〇を足し、定数とサンプラーのつながりを反映する (EditorLinkage.cpp)
-void prepareGraph(ViewportRenderer& scene, Gfx::Rg::GraphDesc& graph, PipelineEdits& edits);
-bool setPipelineJson(ViewportRenderer& scene, const std::string& id, const Json& json);
-void revertPipelines(ViewportRenderer& scene, const PipelineEdits& edits);
-UndoStack::Entry graphEntry(const std::string& label, Json before, Json after, const PipelineEdits& edits);
+struct AddPortRequest;   // EditorLinkage.cpp
 
 class EditorApp
 {
@@ -257,6 +242,11 @@ private:
 	// コンパイルのメッセージ (描画スレッド)。shader.compile の最中なら集めて true (ログに出さない)
 	bool captureShaderMessage(int32_t id, const std::string& text);
 	void onShaderStatus(const std::string& enginePath, bool ok, const std::string& text);
+
+	// ---- シェーダーの宣言と〇 (EditorLinkage.cpp、描画スレッド) ----
+	void declarePort(ViewportRenderer& scene, const std::string& pass, const std::string& kind, size_t index, const Bridge::Reply& r);
+	void splitIo(GraphicsEngine& engine, ViewportRenderer& scene, const std::string& pass, const Bridge::Reply& r);
+	void addPort(ViewportRenderer& scene, const AddPortRequest& request, const Bridge::Reply& r);
 
 	// ---- リソースビューアー (EditorViewer.cpp) ----
 	// 書かれた項目だけを settings に入れる。値が不正なら false (error に理由)
