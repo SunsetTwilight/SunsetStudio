@@ -1,13 +1,15 @@
 // ============================================================
 //  新しく作るシェーダーのノードの、最初の形。宣言にあるもので、すぐ見える絵になるように組む
 //    メッシュ   色 = 基本色 × テクスチャ × 物体の色 (照らすのは、出力が 1 つのときだけ)、法線、ライトのマスク
+//               トゥーンなら、明るさを Toon ノードで 2 段に分けて掛ける
 //    全画面     最初の色のテクスチャをそのまま出す
 // ============================================================
 import { addNode, connect, OUT, patchNode, type PinRef, type ShaderGraph, type ShaderNode } from './graph';
-import type { ShaderContext } from './nodes';
+import { canLight, type ShaderContext } from './nodes';
 import { baseOf, dimOf } from './types';
+import { tr } from '../i18n';
 
-export function initialGraph(head: Pick<ShaderGraph, 'shader' | 'io' | 'vs' | 'entry' | 'includes'>, c: ShaderContext): ShaderGraph {
+export function initialGraph(head: Pick<ShaderGraph, 'shader' | 'io' | 'vs' | 'entry' | 'includes'>, c: ShaderContext, toon = false): ShaderGraph {
   let g: ShaderGraph = { version: 1, ...head, nodes: [{ id: OUT, kind: 'out', x: 1120, y: 120 }], links: [] };
   const add = (x: number, y: number, node: Omit<ShaderNode, 'id' | 'x' | 'y'>) => {
     const r = addNode(g, { ...node, x, y });
@@ -52,7 +54,15 @@ export function initialGraph(head: Pick<ShaderGraph, 'shader' | 'io' | 'vs' | 'e
       at = [m, 'v'];
     });
     const lit = c.varyings.some((v) => /world.*pos/i.test(v.name));
-    if (outputs.length === 1 && normal && lit) {
+    if (toon) {
+      if (outputs.length !== 1 || !canLight(c)) throw new Error(tr('toonNotPossible'));
+      const t = add(670, 260, { kind: 'toon' });
+      link([add(450, 300, { kind: 'lighting' }), 'brightness'], [t, 'x']);
+      const m = add(900, 120, { kind: 'mul' });
+      link(at, [m, 'a']);
+      link([t, 'v'], [m, 'b']);
+      at = [m, 'v'];
+    } else if (outputs.length === 1 && normal && lit) {
       // 手書きの描画ノードと同じ: 0.25 + 0.75 × つないだライト全部の明るさ
       const s = add(450, 300, { kind: 'lighting' });
       const l = add(670, 240, { kind: 'lerp', values: { a: [0.25], b: [1] } });

@@ -62,7 +62,7 @@ function lightFunctions(c: ShaderContext): string[] {
   const none = has('gLightDir');
   return [
     '// つないだライト全部の明るさの合計 (拡散と、正規化したブリン・フォンの鏡面)',
-    'struct NodeLighting { float3 diffuse; float3 specular; };',
+    'struct NodeLighting { float3 diffuse; float3 specular; float brightness; };',
     'NodeLighting nodeLighting(float3 position, float3 normal, float roughness, uint mask)',
     '{',
     '\tNodeLighting r = (NodeLighting)0;',
@@ -81,6 +81,7 @@ function lightFunctions(c: ShaderContext): string[] {
     '\t\tr.specular += e * (shininess + 8) / 25.1327 * pow(saturate(dot(s.normal, normalize(ls.direction + s.view))), shininess);',
     '\t}',
     ...(none ? ['\tif (gLightCount.y == 0)', '\t\tr.diffuse = saturate(dot(s.normal, -gLightDir.xyz));'] : []),
+    '\tr.brightness = max(r.diffuse.r, max(r.diffuse.g, r.diffuse.b));',
     '\treturn r;',
     '}',
     '',

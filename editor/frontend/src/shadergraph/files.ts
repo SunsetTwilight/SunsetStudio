@@ -91,6 +91,7 @@ export interface NewNodeShader {
   vs: string;
   name: string;
   mesh: boolean;
+  toon?: boolean; // 最初の形をトゥーンにする
   connect: (path: string) => Promise<void>; // パイプラインを複製して、パスを新しいシェーダーにつなぐ
 }
 export async function createNodeShader(o: NewNodeShader): Promise<string> {
@@ -117,7 +118,7 @@ export async function createNodeShader(o: NewNodeShader): Promise<string> {
   const empty: ShaderGraph = { version: 1, ...head, nodes: [], links: [] };
   const { context } = await loadContext(empty, o.mesh);
   if (!context.decls.outStruct) throw new Error(tr('noOutputStruct', io));
-  const g = initialGraph(head, context);
+  const g = initialGraph(head, context, o.toon);
   const { text } = generate(g, context);
   const r = await compileText(g, text, usage?.profile || undefined);
   if (!r.ok) throw new Error(tr('nodeHlslCompileFailed', r.messages));

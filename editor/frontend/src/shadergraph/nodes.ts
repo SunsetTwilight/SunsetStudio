@@ -74,6 +74,13 @@ export const OPS: Record<string, Op> = {
     expr: ([lo, hi, x]) => `smoothstep(${lo}, ${hi}, ${x})`,
   },
   step: { label: 'Step', hint: 'opStep', group: 'calc', pins: [pin('edge', 'Edge', 0.5), pin('x', 'In', 0)], expr: ([e, x]) => `step(${e}, ${x})` },
+  toon: {
+    label: 'Toon',
+    hint: 'opToon',
+    group: 'calc',
+    pins: [pin('x', 'Light', 1), pin('edge', 'Threshold', 0.4), pin('soft', 'Softness', 0.02), pin('shade', 'Shade', 0.5)],
+    expr: ([x, e, s, d]) => `lerp(${d}, 1, smoothstep(${e} - max(${s}, 0.001), ${e} + max(${s}, 0.001), ${x}))`,
+  },
   dot: { label: 'Dot Product', hint: 'opDot', group: 'calc', pins: AB(0, 0), result: 1, expr: ([a, b]) => `dot(${a}, ${b})` },
   cross: { label: 'Cross Product', hint: 'opCross', group: 'calc', pins: AB(0, 0), fixed: 3, expr: ([a, b]) => `cross(${a}, ${b})` },
   normalize: one('Normalize', 'opNormalize', 'normalize', 1),
@@ -146,18 +153,32 @@ function lightMask(c: ShaderContext): string {
   return p && t ? `${t.name}.Load(int3(i.${p.name}.xy, 0))${t.type === 'uint' ? '' : '.x'}` : '0xFFFFFFFFu';
 }
 
-// 光のノードに渡す法線と位置。つないでいなければ、頂点からの値を使う
+// 面の法線: 頂点からの値。全画面のパスは G-Buffer (名前に normal を含むテクスチャ。[0, 1] で入っている) から読む
+function worldNormal(c: ShaderContext): string | null {
+  const own = c.varyings.find(isNormal);
+  if (own) return `i.${own.name}`;
+  const p = svPos(c);
+  const t = c.mesh ? undefined : c.decls.textures.find((x) => /normal/i.test(x.name) && /^float[34]$/.test(x.type));
+  return p && t ? `(${t.name}.Load(int3(i.${p.name}.xy, 0)).xyz * 2 - 1)` : null;
+}
+
+// 光のノードが照らす面。自動で取る (入力の〇は出さない)。前に Normal などへつないだ線が残っていれば、それを使う
 function surfaceOf(c: ShaderContext, input: InputOf): { normal: string; position: string; error?: string } {
   const n = input('normal');
-  const own = c.varyings.find(isNormal);
+  const own = worldNormal(c);
   const p = input('position');
   const at = p ? convert(p.expr, p.type, 'float3') : worldPos(c);
   return {
-    normal: n ? convert(n.expr, n.type, 'float3') : own ? `i.${own.name}` : 'float3(0, 1, 0)',
+    normal: n ? convert(n.expr, n.type, 'float3') : (own ?? 'float3(0, 1, 0)'),
     position: at ?? '(float3)0',
     error: !n && !own ? tr('needNormal') : !at ? tr('needPosition') : undefined,
   };
 }
+
+// トゥーンを組めるか (照らす面が分かる)
+export const canLight = (c: ShaderContext) => worldNormal(c) !== null && worldPos(c) !== null;
+// Lighting に前からつないである線の〇。線を切ると消える
+export const oldPins = (n: ShaderNode): InPin[] => (n.kind === 'lighting' ? [pin('normal', 'Normal'), pin('position', 'Position'), pin('roughness', 'Roughness')] : []);
 
 // 「＋ ノード」の一覧
 export function menuItems(c: ShaderContext): MenuItem[] {
@@ -214,7 +235,6 @@ export function inputPins(n: ShaderNode, c: ShaderContext): InPin[] {
   switch (n.kind) {
     case 'out': return c.decls.outputs.map((o) => pin(o.name, o.name));
     case 'texture': return [pin('uv', 'UV')];
-    case 'lighting': return [pin('normal', 'Normal'), pin('position', 'Position'), pin('roughness', 'Roughness', 0.5)];
     case 'split':
     case 'convert': return [pin('x', 'In')];
     case 'combine': return ['x', 'y', 'z', 'w'].slice(0, dimOf(n.type ?? 'float4')).map((k) => pin(k, k, 0));
@@ -252,7 +272,7 @@ export function evaluate(n: ShaderNode, c: ShaderContext, input: InputOf): Evalu
       const s = surfaceOf(c, input);
       const r = input('roughness');
       const rough = r ? convert(r.expr, r.type, 'float') : literalOf(n.values?.roughness ?? [0.5], 'float');
-      return { type: 'NodeLighting', expr: `nodeLighting(${s.position}, ${s.normal}, ${rough}, ${lightMask(c)})`, outs: [{ id: 'diffuse', label: 'Diffuse', type: 'float3', suffix: '.diffuse' }, { id: 'specular', label: 'Specular', type: 'float3', suffix: '.specular' }], error: s.error };
+      return { type: 'NodeLighting', expr: `nodeLighting(${s.position}, ${s.normal}, ${rough}, ${lightMask(c)})`, outs: [{ id: 'diffuse', label: 'Diffuse', type: 'float3', suffix: '.diffuse' }, { id: 'specular', label: 'Specular', type: 'float3', suffix: '.specular' }, { id: 'brightness', label: 'Brightness', type: 'float', suffix: '.brightness' }], error: s.error };
     }
     case 'mainLight':
       return { type: 'NodeMainLight', expr: `nodeMainLight(${lightMask(c)})`, outs: [{ id: 'direction', label: 'Direction', type: 'float3', suffix: '.direction' }, { id: 'color', label: 'Color', type: 'float3', suffix: '.color' }] };

@@ -156,18 +156,36 @@ describe('光', () => {
     const g = connect({ ...build([{ kind: 'mainLight' }]), shader: 'shaders/sub/a.ps.hlsl', includes: ['generated/lights.hlsli'] }, ['n1', 'color'], [OUT, 'color']);
     expect(generate(g, world).text.match(/#include "[^"]*lights.hlsli"/g)).toEqual(['#include "../generated/lights.hlsli"']);
   });
-  it('全画面: 法線と位置をつなぐように知らせる', () => {
+  it('全画面: 法線と位置は G-Buffer から取り、なければ知らせる', () => {
     const c: ShaderContext = { ...mesh, mesh: false, varyings: mesh.varyings.slice(0, 1) };
-    expect(lit('lighting', 'diffuse', c).info.n1.error).toContain('Normal');
+    expect(lit('lighting', 'diffuse', c).info.n1.error).toContain('法線');
     // 深度のテクスチャがあれば、位置はそこから求める
     const d = { ...c, decls: { ...c.decls, textures: [{ name: 'gDepth', type: 'float' }] } };
     expect(lineOf(lit('lighting', 'diffuse', d).text, 'n1')).toContain('nodeLighting(worldPosition(float4(i.pos.xy, gDepth.Load(int3(i.pos.xy, 0)), 1)), ');
+    const gb = { ...d, decls: { ...d.decls, textures: [...d.decls.textures, { name: 'gNormal', type: 'float4' }] } };
+    expect(lineOf(lit('lighting', 'diffuse', gb).text, 'n1')).toContain(', (gNormal.Load(int3(i.pos.xy, 0)).xyz * 2 - 1), ');
+    expect(lit('lighting', 'diffuse', gb).info.n1.error).toBeUndefined();
     // 全画面のパスには物体がないので、gLightMask (b0) は読まない
     expect(lit('mainLight', 'color', d).text).not.toContain('gLightMask');
     const k = { ...d, decls: { ...d.decls, textures: [...d.decls.textures, { name: 'gLightMaskTex', type: 'uint' }] } };
     expect(lineOf(lit('mainLight', 'color', k).text, 'n1')).toBe('const NodeMainLight n1 = nodeMainLight(gLightMaskTex.Load(int3(i.pos.xy, 0)));');
     expect(menuItems(c).some((m) => m.label === 'World Position')).toBe(false);
     expect(menuItems(d).some((m) => m.label === 'World Position')).toBe(true);
+  });
+  it('Lighting に入力の〇はない。前からの線は、切るまで使う', () => {
+    expect(inputPins({ id: 'n1', kind: 'lighting', x: 0, y: 0 }, world)).toEqual([]);
+    let g = connect(build([{ kind: 'lighting' }, { kind: 'color' }]), ['n1', 'diffuse'], [OUT, 'color']);
+    g = connect(g, ['n2', 'rgb'], ['n1', 'normal']);
+    expect(lineOf(generate(g, world).text, 'n1')).toContain('nodeLighting(i.worldPos, n2.rgb, ');
+  });
+  it('トゥーン: Lighting の Brightness を 2 段に分けて色に掛ける', () => {
+    const g = initialGraph(head, world, true);
+    const r = generate(g, world);
+    expect(r.text).toMatch(/lerp\(float\(0\.5\), 1, smoothstep\(.*n\d+\.brightness\)\)/);
+    expect(g.links.some((l) => l.to[0] === g.nodes.find((n) => n.kind === 'lighting')!.id)).toBe(false);
+    expect(Object.values(r.info).every((i) => i.used && !i.error)).toBe(true);
+    const flat: ShaderContext = { ...world, varyings: world.varyings.filter((v) => v.name !== 'normal') };
+    expect(() => initialGraph(head, flat, true)).toThrow();
   });
   it('描画ノードの最初の形は、つないだライト全部で照らす', () => {
     const r = generate(initialGraph(head, world), world);

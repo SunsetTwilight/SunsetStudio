@@ -21,7 +21,7 @@ import { listenAll, windowOf } from '../state/windows';
 import { addTime, compileText, loadContext, loadGraphOf, readText, switchToHandwritten, writeText, type LoadedContext } from './files';
 import { generate, graphPathFor, isEdited, isGenerated, usesLights } from './generate';
 import { addNode, canConnect, connect, copyNodes, graphText, linkId, linkTo, OUT, pasteNodes, patchNode, removeItems, setValue, type PinRef, type ShaderClip, type ShaderGraph } from './graph';
-import { evaluate, groupOf, inputPins, menuItems, titleOf, type MenuItem } from './nodes';
+import { evaluate, groupOf, inputPins, menuItems, oldPins, titleOf, type MenuItem } from './nodes';
 import { ShaderActionsContext, ShaderNodeView, type ShaderActions, type ShaderNodeData } from './nodeViews';
 import { msg, useTr } from '../i18n';
 
@@ -248,7 +248,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
     setNodes((prev) => {
       const old = new Map(prev.map((n) => [n.id, n]));
       return graph.nodes.map((n) => {
-        const pins: ShaderNodeData['ins'] = inputPins(n, context).map((p) => ({ ...p, linked: !!linkTo(graph, n.id, p.id), type: made.inTypes[`${n.id}.${p.id}`] }));
+        const pins: ShaderNodeData['ins'] = [...inputPins(n, context), ...oldPins(n).filter((p) => linkTo(graph, n.id, p.id))].map((p) => ({ ...p, linked: !!linkTo(graph, n.id, p.id), type: made.inTypes[`${n.id}.${p.id}`] }));
         if (n.id === OUT) {
           for (const p of pins) p.type = context.decls.outputs.find((o) => o.name === p.id)?.type;
           for (const id of made.lostOutputs) pins.push({ id, label: id, linked: true, lost: true });

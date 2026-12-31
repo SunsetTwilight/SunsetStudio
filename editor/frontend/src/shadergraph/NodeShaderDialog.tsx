@@ -10,14 +10,16 @@ import { useTr } from '../i18n';
 interface Props {
   pass: string;
   shader: string;
-  onCreate: (name: string) => Promise<void>;
+  toon: boolean; // トゥーンを選べる (物体を描き、色の出力が 1 つのパス)
+  onCreate: (name: string, toon: boolean) => Promise<void>;
   onOpenHlsl: () => void;
   onClose: () => void;
 }
 
-export function NodeShaderDialog({ pass, shader, onCreate, onOpenHlsl, onClose }: Props) {
+export function NodeShaderDialog({ pass, shader, toon, onCreate, onOpenHlsl, onClose }: Props) {
   const tr = useTr();
   const [name, setName] = useState('');
+  const [style, setStyle] = useState<'standard' | 'toon'>('standard');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -30,7 +32,7 @@ export function NodeShaderDialog({ pass, shader, onCreate, onOpenHlsl, onClose }
     setBusy(true);
     try {
       setError('');
-      await onCreate(name.trim());
+      await onCreate(name.trim(), toon && style === 'toon');
       onClose();
     } catch (e) {
       setError(errorText(e));
@@ -50,6 +52,15 @@ export function NodeShaderDialog({ pass, shader, onCreate, onOpenHlsl, onClose }
           {tr('name')}
           <input value={name} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && void create()} />
         </label>
+        {toon && (
+          <label className="modal-row">
+            {tr('startingShape')}
+            <select value={style} onChange={(e) => setStyle(e.target.value as typeof style)}>
+              <option value="standard">{tr('startStandard')}</option>
+              <option value="toon">{tr('startToon')}</option>
+            </select>
+          </label>
+        )}
         <div className="muted modal-note">
           {tr('fileToCreate')}{name}{tr('graphJsonPart')}{name}.ps.hlsl, {name}{tr('ioHlsliPart')}{name}.json
         </div>

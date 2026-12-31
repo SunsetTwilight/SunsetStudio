@@ -1636,12 +1636,16 @@ function NodeEditor() {
           <NodeShaderDialog
             pass={nodeShader}
             shader={shaderInfo(nodeShader)!.ps}
-            onCreate={async (name) => {
+            toon={
+              shaderInfo(nodeShader)!.mesh &&
+              ((((graph?.graph.passes ?? []) as JsonObject[]).find((p) => p.name === nodeShader)?.outputs ?? []) as JsonObject[]).filter((o) => String(o.as).startsWith('RTV')).length === 1
+            }
+            onCreate={async (name, toon) => {
               const info = shaderInfo(nodeShader)!;
               const io = portTypes?.passes[nodeShader]?.io ?? '';
               const open = [info.ps, io].find((f) => f && dirtyFiles.has(f));
               if (open) throw new Error(tr('saveFirst', fileName(open)));
-              await createNodeShader({ pass: nodeShader, shader: info.ps, io, vs: info.vs, name, mesh: info.mesh, connect: (path) => connectNewShader(nodeShader, info.pipeline, 'ps', path, false) });
+              await createNodeShader({ pass: nodeShader, shader: info.ps, io, vs: info.vs, name, mesh: info.mesh, toon, connect: (path) => connectNewShader(nodeShader, info.pipeline, 'ps', path, false) });
               void syncPorts().then(loadPortTypes);
               setShaderPass(nodeShader);
             }}

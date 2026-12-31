@@ -69,6 +69,12 @@ export function ShaderNodeView({ id, data, selected }: NodeProps & { data: Shade
           <NumberBox value={values[3] ?? 1} min={0} step={0.1} onCommit={(v) => setAt(3, v, 4)} />
         </div>
       )}
+      {node.kind === 'lighting' && !ins.some((p) => p.id === 'roughness') && (
+        <div className="sg-setting nodrag" title={tr('roughnessTitle')}>
+          <span className="muted">Roughness</span>
+          <NumberBox value={node.values?.roughness?.[0] ?? 0.5} min={0} step={0.1} onCommit={(v) => act.value(id, 'roughness', [v])} />
+        </div>
+      )}
       {node.kind === 'texture' && data.samplers.length > 1 && (
         <div className="sg-setting nodrag">
           <select title={tr('portSampler')} value={node.sampler ?? data.samplers[0]} onChange={(e) => act.patch(id, { sampler: e.target.value })}>
