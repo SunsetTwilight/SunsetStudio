@@ -122,7 +122,7 @@ namespace Studio
 		};
 
 		// 空いているレジスタを選び、宣言を書き足した内容を作る (ファイルには書かない)
-		bool makePort(const PassInfo& info, const Gfx::Rg::GraphDesc& desc, const AddPortRequest& q, NewPort& out, std::string& error)
+		bool makePort(const PassInfo& info, const Gfx::Rg::GraphDesc& desc, const AddPortRequest& q, NewPort& out, Text& error)
 		{
 			std::string all = info.ioText;
 			for (const auto& s : info.stages) { all += "\n" + s.text; }
@@ -134,14 +134,14 @@ namespace Studio
 					++index;
 				}
 				if (index >= GFX_MAX_RENDER_TARGETS) {
-					error = "出力 (SV_Target) は 8 つまでです";
+					error = tr(Msg::OutputLimit);
 					return false;
 				}
 				Gfx::Rg::PassResourceRef ref;
 				ref.res = q.link;
 				const auto next = insertTargetMember(info.ioText, rtvTypeFor(desc, ref), out.name, index, &out.line);
 				if (!next) {
-					error = info.io + " に SV_Target の構造体がありません。`struct PSOut { float4 color : SV_Target0; };` の形で書いて、PS の戻り値にしてください";
+					error = tr(Msg::OutputStructMissing, info.io);
 					return false;
 				}
 				out.text = *next;
@@ -195,18 +195,18 @@ namespace Studio
 	{
 		const PassInfo info = collectPassInfo(scene, pass);
 		if (!info.pass || !info.asset) {
-			return r.error(BridgeError::InvalidParams, info.error.empty() ? "このパスにはシェーダーがありません" : info.error);
+			return r.error(BridgeError::InvalidParams, info.error.empty() ? tr(Msg::PassNoShader) : info.error);
 		}
 		const auto& refs = kind == "output" ? info.pass->outputs : info.pass->inputs;
 		if (index >= refs.size()) {
-			return r.error(BridgeError::InvalidParams, "その入力 / 出力はありません");
+			return r.error(BridgeError::InvalidParams, tr(Msg::PortMissing));
 		}
 		const Gfx::Rg::PassResourceRef& ref = refs[index];
 		// 書き足すステージ: Compute は CS、ほかは PS
 		const std::string stageName = info.asset->compute ? "cs" : "ps";
 		const auto st = std::find_if(info.stages.begin(), info.stages.end(), [&](const StageText& s) { return s.stage == stageName; });
 		if (st == info.stages.end()) {
-			return r.error(BridgeError::InvalidParams, "パイプラインに " + stageName + " のシェーダーがありません");
+			return r.error(BridgeError::InvalidParams, tr(Msg::PipelineStageMissing, stageName));
 		}
 		const std::string target = info.io.empty() ? st->file : info.io;   // 入出力の宣言ファイルがあれば、そこへ書く
 		std::string text = info.io.empty() ? st->text : info.ioText;
@@ -217,25 +217,25 @@ namespace Studio
 		const std::string from = ref.res.empty() ? "未接続" : ref.res;
 		if (kind == "output" && ref.as == Gfx::Rg::Access::RTV) {
 			if (std::any_of(info.targets.begin(), info.targets.end(), [&](const TargetDecl& t) { return t.index == ref.rtvIndex; })) {
-				return r.error(BridgeError::InvalidParams, "SV_Target" + std::to_string(ref.rtvIndex) + " はもう宣言しています");
+				return r.error(BridgeError::InvalidParams, tr(Msg::OutputDeclared, ref.rtvIndex));
 			}
 			name = shaderIdentifierFor(base, text);
 			const auto next = insertTargetMember(text, rtvTypeFor(scene.graph().desc(), ref), name, ref.rtvIndex, &line);
 			if (!next) {
 				return r.error(BridgeError::InvalidParams,
-				               "SV_Target のメンバーを持つ構造体がないので、自動では足せません。PS の戻り値を構造体にしてください (" + target + ")");
+				               tr(Msg::OutputStructNeeded, target));
 			}
 			text = *next;
 		} else {
 			if (!ref.bind.valid()) {
-				return r.error(BridgeError::InvalidParams, "この入力 / 出力は bind (シェーダーの変数) を使いません");
+				return r.error(BridgeError::InvalidParams, tr(Msg::PortNoBind));
 			}
 			const auto slot = tableSlotRegister(info.asset->layout, static_cast<uint32_t>(ref.bind.param), ref.bind.offset);
 			if (!slot) {
-				return r.error(BridgeError::InvalidParams, "bind がパイプラインのテーブルの外です");
+				return r.error(BridgeError::InvalidParams, tr(Msg::BindOutsideTable));
 			}
 			if (findDecl(info, slot->cls, slot->reg, slot->space)) {
-				return r.error(BridgeError::InvalidParams, regName(slot->cls, slot->reg, slot->space) + " はもう宣言しています");
+				return r.error(BridgeError::InvalidParams, tr(Msg::RegisterDeclared, regName(slot->cls, slot->reg, slot->space)));
 			}
 			name = shaderIdentifierFor(base, text);
 			const std::string type = slot->cls == 'u' ? "RWTexture2D<float4>" : srvTypeFor(scene.graph().desc(), ref.res);
@@ -243,9 +243,9 @@ namespace Studio
 			text = insertResourceDecl(text, type + " " + name + " : register(" + reg + ");   // " + from + " (" + pass + " の" +
 			                                (kind == "output" ? "出力" : "入力") + ")", &line);
 		}
-		std::string error;
-		if (!Gfx::Rg::writeTextFileAtomic(scene.assetRoot() / Gfx::Rg::pathFromUtf8(target), text, &error)) {
-			return r.error(BridgeError::Internal, "書けません: " + target + " " + error);
+		Text error;
+		if (!Gfx::Rg::writeTextFileAtomic(scene.assetRoot() / Gfx::Rg::pathFromUtf8(target), text, RawError(error))) {
+			return r.error(BridgeError::Internal, withReason(tr(Msg::WriteFailed, target), error));
 		}
 		log("info", "shader", tr(Msg::ShaderDeclAdded, target, name, line));
 		r.ok({ { "file", target }, { "name", name }, { "line", line } });
@@ -255,13 +255,13 @@ namespace Studio
 	{
 		const PassInfo info = collectPassInfo(scene, pass);
 		if (!info.pass || !info.asset) {
-			return r.error(BridgeError::InvalidParams, info.error.empty() ? "このパスにはシェーダーがありません" : info.error);
+			return r.error(BridgeError::InvalidParams, info.error.empty() ? tr(Msg::PassNoShader) : info.error);
 		}
 		const bool compute = info.asset->compute;
 		const Gfx::Rg::ShaderStageAsset& st = compute ? info.asset->cs : info.asset->ps;
 		const auto stage = std::find_if(info.stages.begin(), info.stages.end(), [&](const StageText& s) { return s.stage == (compute ? "cs" : "ps"); });
 		if (stage == info.stages.end()) {
-			return r.error(BridgeError::InvalidParams, "このパスには PS / CS がありません");
+			return r.error(BridgeError::InvalidParams, tr(Msg::PassNoPsCs));
 		}
 		auto pathOf = [&](const std::string& rel) { return scene.assetRoot() / Gfx::Rg::pathFromUtf8(rel); };
 		std::error_code ec;
@@ -272,18 +272,18 @@ namespace Studio
 				io = st.file.substr(0, st.file.rfind(".hlsl")) + ".io.hlsli";
 			}
 			if (std::filesystem::exists(pathOf(io), ec)) {
-				return r.error(BridgeError::InvalidParams, "すでにあります: " + io);
+				return r.error(BridgeError::InvalidParams, tr(Msg::AlreadyExists, io));
 			}
 		}
 		const IoSplit s = splitShaderIo(stage->text, info.ioText, includeNameOf(io), st.entry, !compute,
 		                                info.pass->content.kind == Gfx::Rg::ContentKind::DrawList, boundRegisters(info));
 		if (!s.ok) {
-			return r.error(BridgeError::InvalidParams, "入出力を分けられません (" + st.file + "): " + s.error);
+			return r.error(BridgeError::InvalidParams, tr(Msg::IoSplitFailed, st.file, s.error));
 		}
 		if (!s.changed) {
 			return r.ok({ { "io", io }, { "shader", st.file }, { "changed", false } });
 		}
-		std::string error;
+		Text error;
 		auto restore = [&] {
 			Gfx::Rg::writeTextFileAtomic(pathOf(st.file), stage->text, nullptr);
 			if (info.io.empty()) {
@@ -294,14 +294,14 @@ namespace Studio
 		};
 		// 今のシェーダーがコンパイルできていないときは、分けたあとの確かめをしない (元からのエラーと区別できない)
 		const bool check = st.defines.empty() && compiles(engine, scene, st, compute, stage->text);
-		if (!Gfx::Rg::writeTextFileAtomic(pathOf(io), s.io, &error)) {
-			return r.error(BridgeError::Internal, "書けません: " + io + " " + error);
+		if (!Gfx::Rg::writeTextFileAtomic(pathOf(io), s.io, RawError(error))) {
+			return r.error(BridgeError::Internal, withReason(tr(Msg::WriteFailed, io), error));
 		}
 		if (check && !compiles(engine, scene, st, compute, s.shader)) {
-			return restore(), r.error(BridgeError::InvalidParams, "分けるとコンパイルできないので、元に戻しました (理由はログ): " + st.file);
+			return restore(), r.error(BridgeError::InvalidParams, tr(Msg::IoSplitReverted, st.file));
 		}
-		if (!Gfx::Rg::writeTextFileAtomic(pathOf(st.file), s.shader, &error)) {
-			return restore(), r.error(BridgeError::Internal, "書けません: " + st.file + " " + error);
+		if (!Gfx::Rg::writeTextFileAtomic(pathOf(st.file), s.shader, RawError(error))) {
+			return restore(), r.error(BridgeError::Internal, withReason(tr(Msg::WriteFailed, st.file), error));
 		}
 		log("info", "shader", tr(Msg::ShaderIoSplit, st.file, io));
 		r.ok({ { "io", io }, { "shader", st.file }, { "changed", true } });
@@ -311,23 +311,23 @@ namespace Studio
 	{
 		const PassInfo info = collectPassInfo(scene, request.pass);
 		if (!info.pass || !info.asset) {
-			return r.error(BridgeError::InvalidParams, info.error.empty() ? "このパスにはシェーダーがありません" : info.error);
+			return r.error(BridgeError::InvalidParams, info.error.empty() ? tr(Msg::PassNoShader) : info.error);
 		}
 		if (info.io.empty()) {
-			return r.error(BridgeError::InvalidParams, "入出力の宣言ファイル (.io.hlsli) がありません");
+			return r.error(BridgeError::InvalidParams, tr(Msg::IoFileMissing));
 		}
 		Gfx::Rg::GraphDesc desc = scene.graph().desc();
 		if (!request.graph.empty() && !Gfx::Rg::graphFromString(request.graph, desc, nullptr)) {
-			return r.error(BridgeError::InvalidParams, "グラフの JSON が不正です");
+			return r.error(BridgeError::InvalidParams, tr(Msg::GraphJsonInvalid));
 		}
 		NewPort port;
-		std::string error;
+		Text error;
 		if (!makePort(info, desc, request, port, error)) {
 			return r.error(BridgeError::InvalidParams, error);
 		}
 		const auto file = scene.assetRoot() / Gfx::Rg::pathFromUtf8(info.io);
-		if (!Gfx::Rg::writeTextFileAtomic(file, port.text, &error)) {
-			return r.error(BridgeError::Internal, "書けません: " + info.io + " " + error);
+		if (!Gfx::Rg::writeTextFileAtomic(file, port.text, RawError(error))) {
+			return r.error(BridgeError::Internal, withReason(tr(Msg::WriteFailed, info.io), error));
 		}
 
 		// 〇を足して、つなぐ
@@ -342,9 +342,9 @@ namespace Studio
 		}
 		Json before = Json::parse(Gfx::Rg::graphToString(scene.graph().desc()));
 		const bool ok = scene.graph().set(std::move(desc), scene.compileOptions());
-		std::string message = "〇を足せません。ファイルは元に戻しました";
+		Text message = tr(Msg::PortAddReverted);
 		for (const auto& m : scene.graph().messages()) {
-			if (m.rfind("error", 0) == 0) { message += "\n" + m; }
+			if (m.rfind("error", 0) == 0) { addLine(message, m); }
 		}
 		scene.graph().clearStatus();
 		if (!ok) {
@@ -369,7 +369,7 @@ namespace Studio
 		b.registerMethod("graph.portTypes", [this](const Json&, Bridge::Reply r) {
 			m_render.postScene([r](GraphicsEngine&, ViewportRenderer* scene) {
 				if (!scene) {
-					return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+					return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 				}
 				r.ok(portTypesJson(*scene));
 			});
@@ -379,7 +379,7 @@ namespace Studio
 		b.registerMethod("graph.syncPorts", [this](const Json&, Bridge::Reply r) {
 			m_render.postScene([this, r](GraphicsEngine&, ViewportRenderer* scene) {
 				if (!scene) {
-					return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+					return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 				}
 				Gfx::Rg::GraphDesc desc = scene->graph().desc();
 				PipelineEdits edits;
@@ -396,7 +396,7 @@ namespace Studio
 				const bool ok = scene->graph().set(std::move(desc), scene->compileOptions());
 				scene->graph().clearStatus();
 				if (!ok) {
-					return revertPipelines(*scene, edits), r.error(BridgeError::InvalidParams, "シェーダーに合わせた入力 / 出力では、グラフをコンパイルできません");
+					return revertPipelines(*scene, edits), r.error(BridgeError::InvalidParams, tr(Msg::GraphSyncNotCompiled));
 				}
 				m_render.notifyGraph();
 				recordEdit(graphEntry("シェーダーに合わせて〇を足す", std::move(before), Json::parse(Gfx::Rg::graphToString(scene->graph().desc())), edits));
@@ -408,7 +408,7 @@ namespace Studio
 			const std::string pass = p.value("pass", std::string());
 			m_render.postScene([r, pass](GraphicsEngine&, ViewportRenderer* scene) {
 				if (!scene) {
-					return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+					return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 				}
 				r.ok(linkageJson(*scene, pass));
 			});
@@ -420,7 +420,7 @@ namespace Studio
 			const size_t      index = p.value("index", 0u);
 			m_render.postScene([this, r, pass, kind, index](GraphicsEngine&, ViewportRenderer* scene) {
 				if (!scene) {
-					return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+					return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 				}
 				declarePort(*scene, pass, kind, index, r);
 			});
@@ -433,7 +433,7 @@ namespace Studio
 			const std::string pass = p.value("pass", std::string());
 			m_render.postScene([this, r, pass](GraphicsEngine& engine, ViewportRenderer* scene) {
 				if (!scene) {
-					return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+					return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 				}
 				splitIo(engine, *scene, pass, r);
 			});
@@ -451,7 +451,7 @@ namespace Studio
 			q.graph = p.contains("graph") && p.at("graph").is_object() ? p.at("graph").dump() : std::string();
 			m_render.postScene([this, r, q](GraphicsEngine&, ViewportRenderer* scene) {
 				if (!scene) {
-					return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+					return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 				}
 				addPort(*scene, q, r);
 			});

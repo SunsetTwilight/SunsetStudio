@@ -102,20 +102,20 @@ namespace Studio
 		});
 	}
 
-	void EditorApp::saveAll(std::function<void(bool ok, const Json& result, const std::string& error)> done)
+	void EditorApp::saveAll(std::function<void(bool ok, const Json& result, const Text& error)> done)
 	{
 		if (!m_project) {
-			return done(false, {}, "プロジェクトを開いていません");
+			return done(false, {}, tr(Msg::ProjectNotOpen));
 		}
 		m_render.postScene([this, done](GraphicsEngine&, ViewportRenderer* scene) {
 			Json saved = Json::array();
-			std::string error;
+			Text error;
 			if (scene) {
 				if (graphDiffers(*scene)) {
 					if (scene->graph().save()) {
 						saved.push_back(scene->graphFile());
 					} else {
-						error += "グラフを保存できません: " + scene->graphFile() + "\n";
+						addLine(error, tr(Msg::GraphSaveFailed, scene->graphFile()));
 					}
 				}
 				for (const auto& id : scene->pipelineFiles()) {
@@ -123,13 +123,13 @@ namespace Studio
 						if (scene->pipelines().save(id)) {
 							saved.push_back(id);
 						} else {
-							error += "パイプラインを保存できません: " + id + "\n";
+							addLine(error, tr(Msg::PipelineSaveFailed, id));
 						}
 					}
 				}
 			}
 			m_host.post([this, done, saved, error]() mutable {
-				auto finish = [this, done, saved](std::string err) {
+				auto finish = [this, done, saved](const Text& err) {
 					for (const auto& s : saved) {
 						log("info", "project", tr(Msg::Saved, s.get<std::string>()));
 					}
@@ -144,9 +144,9 @@ namespace Studio
 				}
 				m_host.bridge().callLocal("scene.save", Json::object(), [this, finish, error, saved](int status, const Json& r) mutable {
 					m_host.post([this, finish, error, status, r, saved]() mutable {
-						std::string err = error;
+						Text err = error;
 						if (status != 0) {
-							err += "シーンを保存できません: " + r.value("message", r.dump()) + "\n";
+							addLine(err, tr(Msg::SceneSaveFailed, r.contains("message") ? Text::fromJson(r["message"]) : Text(r.dump())));
 						}
 						finish(err);
 					});
@@ -162,7 +162,7 @@ namespace Studio
 		b.registerMethod("project.unsaved", [this](const Json&, Bridge::Reply r) { r.ok(unsavedJson()); });
 
 		b.registerMethod("project.saveAll", [this](const Json&, Bridge::Reply r) {
-			saveAll([r](bool ok, const Json& result, const std::string& error) {
+			saveAll([r](bool ok, const Json& result, const Text& error) {
 				if (!ok) {
 					return r.error(BridgeError::Internal, error);
 				}
@@ -183,7 +183,7 @@ namespace Studio
 				m_host.closeWindow();
 				return r.ok({ { "closing", true } });
 			}
-			saveAll([this, r](bool ok, const Json&, const std::string& error) {
+			saveAll([this, r](bool ok, const Json&, const Text& error) {
 				if (!ok) {
 					m_host.cancelClose();
 					return r.error(BridgeError::Internal, error);

@@ -17,7 +17,7 @@ namespace Studio
 		};
 	}
 
-	bool EditorApp::applyViewerPatch(const Json& p, ResourceViewer::Settings& v, std::string& error)
+	bool EditorApp::applyViewerPatch(const Json& p, ResourceViewer::Settings& v, Text& error)
 	{
 		try {
 			if (p.contains("enabled"))     { v.enabled     = p.at("enabled").get<bool>(); }
@@ -41,7 +41,7 @@ namespace Studio
 				v.pinY = pin.is_array() ? pin.at(1).get<int>() : -1;
 			}
 		} catch (const std::exception& e) {
-			error = std::string("値が不正です: ") + e.what();
+			error = tr(Msg::ValueInvalidReason, e.what());
 			return false;
 		}
 		return true;
@@ -58,7 +58,7 @@ namespace Studio
 		b.registerMethod("viewer.get", [this](const Json&, Bridge::Reply r) {
 			m_render.postScene([r](GraphicsEngine&, ViewportRenderer* scene) {
 				if (!scene) {
-					return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+					return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 				}
 				r.ok(viewerJson(scene->viewer().settings()));
 			});
@@ -67,13 +67,13 @@ namespace Studio
 		b.registerMethod("viewer.set", [this](const Json& p, Bridge::Reply r) {
 			m_render.postScene([r, p](GraphicsEngine&, ViewportRenderer* scene) {
 				if (!scene) {
-					return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+					return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 				}
 				if (!scene->viewerOk()) {
-					return r.error(BridgeError::Unavailable, "リソースビューアーを使えません (理由はログ)");
+					return r.error(BridgeError::Unavailable, tr(Msg::ViewerUnavailable));
 				}
 				ResourceViewer::Settings v = scene->viewer().settings();
-				std::string error;
+				Text error;
 				if (!applyViewerPatch(p, v, error)) {
 					return r.error(BridgeError::InvalidParams, error);
 				}

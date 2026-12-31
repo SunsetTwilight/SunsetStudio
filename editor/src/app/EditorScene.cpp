@@ -70,11 +70,11 @@ namespace Studio
 		if (!std::filesystem::exists(file, ec)) {
 			// シーンのファイルがないプロジェクトには、既定のシーンを書く
 			m_scene.data = defaultScene();
-			std::string error;
-			if (Gfx::Rg::writeTextFileAtomic(file, sceneToJson(m_scene.data).dump(2) + "\n", &error)) {
+			Text error;
+			if (Gfx::Rg::writeTextFileAtomic(file, sceneToJson(m_scene.data).dump(2) + "\n", RawError(error))) {
 				log("info", "scene", tr(Msg::SceneCreated, m_scene.file));
 			} else {
-				log("error", "scene", tr(Msg::SceneCreateFailed, m_scene.file, error));
+				log("error", "scene", withReason(tr(Msg::SceneCreateFailed, m_scene.file), error));
 			}
 		} else {
 			std::string text;
@@ -89,18 +89,18 @@ namespace Studio
 					ok = false;
 				}
 			} else {
-				diag.errors.push_back("読めません");
+				diag.errors.push_back(tr(Msg::Unreadable));
 			}
 			if (ok && sceneFromJson(json, m_scene.data, diag)) {
 				for (const auto& w : diag.warnings) {
-					log("warning", "scene", m_scene.file + ": " + w);
+					log("warning", "scene", tr(Msg::Located, m_scene.file, w));
 				}
 			} else {
 				// 読めないシーンは空にして、上書きしない (保存を断る)
 				m_scene.data  = {};
-				m_scene.error = m_scene.file + " を読めません";
+				m_scene.error = tr(Msg::FileUnreadable, m_scene.file);
 				for (const auto& e : diag.errors) {
-					m_scene.error += "\n" + e;
+					addLine(m_scene.error, e);
 				}
 				log("error", "scene", m_scene.error);
 			}
@@ -208,7 +208,7 @@ namespace Studio
 			const auto mode  = gizmoModeFrom(p.value("mode", std::string(toString(m_gizmo.mode))));
 			const auto space = gizmoSpaceFrom(p.value("space", std::string(toString(m_gizmo.space))));
 			if (!mode || !space) {
-				return r.error(BridgeError::InvalidParams, "mode は move / rotate / scale、space は world / local です");
+				return r.error(BridgeError::InvalidParams, tr(Msg::GizmoModeInvalid));
 			}
 			setGizmo({ *mode, *space });
 			r.ok(gizmoJson(m_gizmo));
@@ -216,7 +216,7 @@ namespace Studio
 
 		b.registerMethod("scene.get", [this](const Json&, Bridge::Reply r) {
 			if (!m_project) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 			}
 			r.ok(sceneInfoJson());
 		});
@@ -224,16 +224,16 @@ namespace Studio
 		// シーン全体を置き換える。label は履歴の名前
 		b.registerMethod("scene.set", [this](const Json& p, Bridge::Reply r) {
 			if (!m_project) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 			}
 			if (!m_scene.error.empty()) {
-				return r.error(BridgeError::Unavailable, "シーンのファイルを読めなかったので、編集できません (ファイルを直して開き直してください)");
+				return r.error(BridgeError::Unavailable, tr(Msg::SceneNotEditable));
 			}
 			SceneDesc next;
 			SceneDiagnostics diag;
 			if (!p.contains("scene") || !sceneFromJson(p.at("scene"), next, diag)) {
-				std::string message = "シーンが正しくありません";
-				for (const auto& e : diag.errors) { message += "\n" + e; }
+				Text message = tr(Msg::SceneInvalid);
+				for (const auto& e : diag.errors) { addLine(message, e); }
 				return r.error(BridgeError::InvalidParams, message);
 			}
 			Json before = sceneToJson(m_scene.data);
@@ -255,15 +255,15 @@ namespace Studio
 
 		b.registerMethod("scene.save", [this](const Json&, Bridge::Reply r) {
 			if (!m_project) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 			}
 			if (!m_scene.error.empty()) {
-				return r.error(BridgeError::Unavailable, "シーンのファイルを読めなかったので、上書きしません");
+				return r.error(BridgeError::Unavailable, tr(Msg::SceneNotOverwritten));
 			}
 			const std::filesystem::path file = m_project->assetRoot() / Gfx::Rg::pathFromUtf8(m_scene.file);
-			std::string error;
-			if (!Gfx::Rg::writeTextFileAtomic(file, sceneToJson(m_scene.data).dump(2) + "\n", &error)) {
-				return r.error(BridgeError::Internal, "保存できません: " + m_scene.file + " " + error);
+			Text error;
+			if (!Gfx::Rg::writeTextFileAtomic(file, sceneToJson(m_scene.data).dump(2) + "\n", RawError(error))) {
+				return r.error(BridgeError::Internal, withReason(tr(Msg::SaveFailed, m_scene.file), error));
 			}
 			m_scene.dirty = false;
 			log("info", "scene", tr(Msg::Saved, m_scene.file));
@@ -288,7 +288,7 @@ namespace Studio
 			const uint32_t w = m_viewport.width(), h = m_viewport.height();
 			m_render.postScene([this, r, x, y, w, h](GraphicsEngine&, ViewportRenderer* scene) {
 				if (!scene) {
-					return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+					return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 				}
 				r.ok({ { "id", scene->pick(x, y, w, h, m_render.camera()) } });
 			});
@@ -300,7 +300,7 @@ namespace Studio
 			const std::string id = p.value("id", std::string());
 			m_render.postScene([r, id](GraphicsEngine&, ViewportRenderer* scene) {
 				if (!scene) {
-					return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+					return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 				}
 				r.ok({ { "id", id }, { "nodes", scene->describeNodeResources(id) } });
 			});

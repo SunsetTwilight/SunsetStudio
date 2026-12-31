@@ -101,9 +101,9 @@ namespace Studio
 		// ---- ウィンドウと WebView ----
 		WebHost::Config hostConfig;
 		hostConfig.devTools = m_options.devTools;
-		std::string error;
+		Text error;
 		if (!m_host.create(hostConfig, error)) {
-			std::cerr << "[SunsetEditor] " << error << "\n";
+			std::cerr << "[SunsetEditor] " << error.str() << "\n";
 			return 1;
 		}
 		// タイトルバーは UI が描く (メニューバーを兼ねる)。--native-titlebar なら OS のまま
@@ -112,7 +112,7 @@ namespace Studio
 		}
 		m_viewport.onKey = [this](unsigned key, bool ctrl, bool shift) { return onViewportKey(key, ctrl, shift); };
 		if (!m_viewport.create(m_host.nativeWindow())) {
-			std::cerr << "[SunsetEditor] ビューポートのウィンドウを作れませんでした\n";
+			std::cerr << "[SunsetEditor] " << tr(Msg::ViewportWindowFailed).str() << "\n";
 			return 1;
 		}
 		registerMethods();
@@ -156,7 +156,7 @@ namespace Studio
 			m_host.post([this] { refreshUnsaved(); });   // 編集 / 読み直しで、保存していない変更が変わる
 		};
 		callbacks.assetsReloaded = [this] { m_host.post([this] { refreshUnsaved(); }); };
-		callbacks.viewer = [this](const ResourceViewer::Probe& p, const std::string& status) {
+		callbacks.viewer = [this](const ResourceViewer::Probe& p, const Text& status) {
 			Json j = { { "status", status } };
 			if (p.valid) {
 				j["pixel"] = { { "resource", p.resource }, { "x", p.x }, { "y", p.y }, { "mip", p.mip },
@@ -195,7 +195,7 @@ namespace Studio
 				m_host.post([this, path] { onShaderStatus(path, true, {}); });
 			}
 		};
-		callbacks.previewStatus = [this](uint32_t id, const std::string& status) {
+		callbacks.previewStatus = [this](uint32_t id, const Text& status) {
 			m_host.post([this, id, status] { onPreviewStatus(id, status); });
 		};
 		m_render.start(renderConfig, std::move(callbacks));
@@ -301,10 +301,11 @@ namespace Studio
 		b.registerMethod("app.setLanguage", [this](const Json& p, Bridge::Reply r) {
 			const auto language = languageFromCode(p.value("language", std::string()));
 			if (!language) {
-				return r.error(BridgeError::InvalidParams, "language が正しくありません");
+				return r.error(BridgeError::InvalidParams, tr(Msg::LanguageInvalid));
 			}
 			setCurrentLanguage(*language);
-			std::string error;
+			updateWindowTitles();
+			Text error;
 			if (!m_options.smokeTest && !saveLanguage(settingsFile(), *language, error)) {
 				log("warning", "app", tr(Msg::LanguageSaveFailed, error));
 			}

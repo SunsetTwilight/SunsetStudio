@@ -76,7 +76,7 @@ TEST_CASE("Bridge: エラー")
 
 	f.bridge.handleCall("3", R"(["nope", {}])");
 	CHECK(lastCode() == static_cast<int>(BridgeError::MethodNotFound));
-	CHECK(f.sent.back().value["message"].get<std::string>().find("nope") != std::string::npos);
+	CHECK(Studio::Text::fromJson(f.sent.back().value["message"]).str().find("nope") != std::string::npos);
 
 	f.bridge.handleCall("4", R"(["throws"])");
 	CHECK(lastCode() == static_cast<int>(BridgeError::Internal));

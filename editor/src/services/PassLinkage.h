@@ -12,6 +12,8 @@
 //  GPU も webview も使わない (tests/test_pass_linkage.cpp)。
 // ============================================================
 
+#include "Text.h"
+
 #include "gfx/abi/PipelineState.h"
 
 #include <cstdint>
@@ -60,7 +62,7 @@ namespace Studio
 	enum class ScalarKind { Unknown, Float, Uint, Sint };
 	ScalarKind  shaderScalarKind(const std::string& shaderType);
 	ScalarKind  formatScalarKind(const std::string& format);
-	std::string typeMismatch(const std::string& shaderType, const std::string& format);
+	Text typeMismatch(const std::string& shaderType, const std::string& format);
 
 	// 記述子テーブル (param) の offset 番目が指すレジスタ。テーブルでない / 範囲外なら nullopt
 	struct TableSlot

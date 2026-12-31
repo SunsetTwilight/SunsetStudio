@@ -44,13 +44,13 @@ namespace Studio
 		return root / "shaders" / "generated" / "lights.hlsli";
 	}
 
-	bool LightSystem::init(GraphicsEngine& engine, const fs::path& root, std::string& err)
+	bool LightSystem::init(GraphicsEngine& engine, const fs::path& root, Text& err)
 	{
 		m_root = root;
 		Buffer& all = m_buffers[""];
 		all.cb = engine.createBuffer({ sizeof(LightsConstants), BufferUsage::Uniform });
 		if (!all.cb.valid()) {
-			return err = "ライトの定数バッファを作れません", false;
+			return err = tr(Msg::LightBufferFailed), false;
 		}
 		reloadTypes();
 		return true;
@@ -71,16 +71,16 @@ namespace Studio
 		m_reported.clear();
 	}
 
-	void LightSystem::error(const std::string& text)
+	void LightSystem::error(const Text& text)
 	{
-		if (m_reported.insert(text).second) {
+		if (m_reported.insert(text.json().dump()).second) {
 			m_errors.push_back(text);
 		}
 	}
 
-	std::vector<std::string> LightSystem::takeErrors()
+	std::vector<Text> LightSystem::takeErrors()
 	{
-		std::vector<std::string> out;
+		std::vector<Text> out;
 		out.swap(m_errors);
 		return out;
 	}
@@ -127,16 +127,16 @@ namespace Studio
 			}
 			ok = ok && lightTypeFromJson(id, json, def, diag);
 			for (const auto& w : diag.warnings) {
-				error("lights/" + id + ".light.json: " + w);
+				error(tr(Msg::Located, "lights/" + id + ".light.json", w));
 			}
 			if (!ok) {
 				for (const auto& e : diag.errors) {
-					error("lights/" + id + ".light.json: " + e);
+					error(tr(Msg::Located, "lights/" + id + ".light.json", e));
 				}
 				continue;
 			}
 			if (!fs::exists(dir / (id + ".light.hlsl"), ec)) {
-				error("lights/" + id + ".light.hlsl がないので、種類 '" + id + "' は使いません (Light_" + id + " の関数を書いてください)");
+				error(tr(Msg::LightTypeUnused, id, id, id));
 				continue;
 			}
 			m_types.push_back(std::move(def));
@@ -148,9 +148,9 @@ namespace Studio
 		std::string old;
 		if (!Gfx::Rg::readTextFile(out, old) || old != text) {
 			fs::create_directories(out.parent_path(), ec);
-			std::string err;
-			if (!Gfx::Rg::writeTextFileAtomic(out, text, &err)) {
-				error("shaders/generated/lights.hlsli を書けません: " + err);
+			Text err;
+			if (!Gfx::Rg::writeTextFileAtomic(out, text, RawError(err))) {
+				error(tr(Msg::LightHeaderWriteFailed, err));
 			}
 		}
 		markDirty();
@@ -219,20 +219,20 @@ namespace Studio
 			}
 			const auto it = std::find_if(m_types.begin(), m_types.end(), [&](const LightTypeDef& t) { return t.id == l.type; });
 			if (it == m_types.end()) {
-				error("ライトの種類 '" + l.type + "' がありません (lights/" + l.type + ".light.json)");
+				error(tr(Msg::LightTypeMissing, l.type, l.type));
 				continue;
 			}
 			if (n >= k_MaxLights) {
-				error("ライトは " + std::to_string(k_MaxLights) + " 個までです (それより後のライトは使いません)");
+				error(tr(Msg::LightTooMany, k_MaxLights));
 				break;
 			}
 			LightGpu& g = c->lights[n++];
 			g.position[0]  = l.position.x;  g.position[1]  = l.position.y;  g.position[2]  = l.position.z;  g.position[3]  = 1;
 			g.direction[0] = l.direction.x; g.direction[1] = l.direction.y; g.direction[2] = l.direction.z; g.direction[3] = 0;
-			std::vector<std::string> warnings;
+			std::vector<Text> warnings;
 			const std::vector<float> p = packLightParams(*it, l.params, &warnings);
 			for (const auto& w : warnings) {
-				error("ライト (" + l.type + "): " + w);
+				error(tr(Msg::LightProblem, l.type, w));
 			}
 			std::copy_n(p.begin(), k_LightParamFloats, g.params);
 			g.info[0] = static_cast<uint32_t>(it - m_types.begin());

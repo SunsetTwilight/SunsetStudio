@@ -8,7 +8,7 @@
 namespace Studio
 {
 
-	bool ModelCache::set(GraphicsEngine& engine, const std::string& id, const Sunset::Asset::Model& model, std::string& error)
+	bool ModelCache::set(GraphicsEngine& engine, const std::string& id, const Sunset::Asset::Model& model, Text& error)
 	{
 		remove(engine, id);
 		Gpu gpu;
@@ -44,7 +44,7 @@ namespace Studio
 				if (!mesh.vb.valid() || !mesh.ib.valid()) {
 					gpu.meshes.push_back(mesh);
 					destroy(engine, gpu);
-					error = "メッシュのバッファを作れません: " + m.name;
+					error = tr(Msg::MeshBufferFailed, m.name);
 					return false;
 				}
 			}

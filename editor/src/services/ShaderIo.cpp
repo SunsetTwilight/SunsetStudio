@@ -107,7 +107,7 @@ namespace Studio
 		int  condDepth = 0;
 		auto add = [&](size_t from, size_t to, const std::string& section) {
 			if (condDepth > 0) {
-				out.error = std::to_string(from + 1) + " 行目の宣言が #if の中にあるので、自動では分けられません";
+				out.error = tr(Msg::DeclInsideIf, from + 1);
 			}
 			moved.push_back({ from, to, section });
 		};
@@ -121,7 +121,7 @@ namespace Studio
 				const std::string section = !drawList || graphRegs.count(regKey(d->cls, d->reg)) ? "graph" : "object";
 				int end = static_cast<int>(i);
 				if (d->cls == 'b' && (end = blockEnd(lines, i)) < 0) {
-					return out.error = "cbuffer " + d->name + " の } が見つかりません", out;
+					return out.error = tr(Msg::CbufferUnclosed, d->name), out;
 				}
 				add(i, static_cast<size_t>(end), section);
 				i = static_cast<size_t>(end);
@@ -305,10 +305,10 @@ namespace Studio
 		return s;
 	}
 
-	bool ensureLayout(GfxBindingLayoutDesc& l, const std::vector<ShaderDecl>& decls, bool drawList, const std::set<uint32_t>& graphBound, std::string* error)
+	bool ensureLayout(GfxBindingLayoutDesc& l, const std::vector<ShaderDecl>& decls, bool drawList, const std::set<uint32_t>& graphBound, Text* error)
 	{
 		bool changed = false;
-		auto fail = [&](const std::string& e) { if (error) { *error = e; } };
+		auto fail = [&](const Text& e) { if (error) { *error = e; } };
 		for (const ShaderDecl& d : decls) {
 			// 共通の #include のうち、ライトは使うときだけ include するので、場所を足す
 			if (d.file.empty() || (d.shared && !isLights(d)) || layoutHas(l, d.cls, d.reg, d.space)) {
@@ -316,7 +316,7 @@ namespace Studio
 			}
 			if (d.cls == 's') {
 				if (l.numStaticSamplers >= GFX_MAX_STATIC_SAMPLERS) {
-					fail("静的サンプラーを足せません (数の上限)");
+					fail(tr(Msg::StaticSamplerLimit));
 					continue;
 				}
 				l.staticSamplers[l.numStaticSamplers++] = defaultSampler(d);
@@ -325,7 +325,7 @@ namespace Studio
 			}
 			if (d.cls == 'b') {
 				if (l.numParameters >= GFX_MAX_ROOT_PARAMETERS) {
-					fail("ルートパラメーターを足せません (数の上限)");
+					fail(tr(Msg::RootParameterLimit));
 					continue;
 				}
 				GfxRootParameter& rp = l.parameters[l.numParameters++];
@@ -354,7 +354,7 @@ namespace Studio
 			}
 			if (!done) {
 				if (l.numParameters >= GFX_MAX_ROOT_PARAMETERS || l.numRanges >= GFX_MAX_DESCRIPTOR_RANGES) {
-					fail("テーブルを足せません (数の上限)");
+					fail(tr(Msg::TableLimit));
 					continue;
 				}
 				GfxDescriptorRange& r = l.ranges[l.numRanges];

@@ -36,11 +36,11 @@ namespace Studio
 		// 適用できなければ (ファイルの外部での変更で、もう成り立たないなど) エラーで、履歴はそのまま
 		auto step = [this](bool undo, Bridge::Reply r) {
 			if (m_editBusy) {
-				return r.error(BridgeError::Unavailable, "元に戻す / やり直すを処理しています");
+				return r.error(BridgeError::Unavailable, tr(Msg::UndoBusy));
 			}
 			const UndoStack::Entry* top = undo ? m_undo.peekUndo() : m_undo.peekRedo();
 			if (!top) {
-				return r.error(BridgeError::Unavailable, undo ? "元に戻す編集がありません" : "やり直す編集がありません");
+				return r.error(BridgeError::Unavailable, undo ? tr(Msg::NothingToUndo) : tr(Msg::NothingToRedo));
 			}
 			const UndoStack::Entry entry = *top;
 			const Json target = undo ? entry.before : entry.after;
@@ -48,7 +48,7 @@ namespace Studio
 			m_render.postScene([this, r, entry, target, undo](GraphicsEngine& engine, ViewportRenderer* scene) {
 				EditOutcome o;
 				if (!scene) {
-					o.message = "ビューポートのシーンがありません";
+					o.message = tr(Msg::SceneMissing);
 				} else if (entry.kind == "graph") {
 					o = applyGraphEdit(*scene, target.dump());
 					if (o.ok) { m_render.notifyGraph(); }
@@ -64,7 +64,7 @@ namespace Studio
 					if (ok) {
 						o = applyGraphEdit(*scene, target.at("graph").dump());
 					} else    {
-						o.message = "パイプラインを戻せません (理由はログ)";
+						o.message = tr(Msg::UndoPipelineFailed);
 					}
 					if (o.ok) {
 						m_render.notifyGraph();
@@ -83,10 +83,10 @@ namespace Studio
 						scene->setScene(engine, desc);
 						o.ok = true;
 					} else {
-						o.message = "シーンを戻せません";
+						o.message = tr(Msg::UndoSceneFailed);
 					}
 				} else {
-					o.message = "知らない種類の編集です: " + entry.kind;
+					o.message = tr(Msg::UndoKindUnknown, entry.kind);
 				}
 				m_host.post([this, r, entry, undo, o] {
 					m_editBusy = false;

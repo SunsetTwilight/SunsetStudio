@@ -18,6 +18,7 @@
 #include "sunset/asset/AssetDatabase.h"
 #include "sunset/asset/model/Model.h"
 #include "sunset/asset/texture/Texture.h"
+#include "Text.h"
 
 #include <nlohmann/json.hpp>
 
@@ -29,13 +30,26 @@
 
 namespace Studio
 {
+	// 取り込みや読み込みの結果の文
+	struct AssetDiagnostics
+	{
+		std::vector<Text> errors;
+		std::vector<Text> warnings;
+
+		void add(const Sunset::Asset::Diagnostics& d)
+		{
+			errors.insert(errors.end(), d.errors.begin(), d.errors.end());
+			warnings.insert(warnings.end(), d.warnings.begin(), d.warnings.end());
+		}
+	};
+
 	class ProjectAssets
 	{
 	public:
 		ProjectAssets();
 
 		// projectDir/assets と projectDir/Cache/assets を使う (assets/ がなければ作る)。scan もする
-		void open(const std::filesystem::path& projectDir, Sunset::Asset::Diagnostics& diag);
+		void open(const std::filesystem::path& projectDir, AssetDiagnostics& diag);
 		void close();
 		bool isOpen() const { return !m_root.empty(); }
 
@@ -43,7 +57,7 @@ namespace Studio
 		const std::filesystem::path& cacheDir() const { return m_cache; }
 
 		// assets/ を走査し直す (.meta のないファイルには作る)
-		Sunset::Asset::AssetDatabase::ScanResult rescan(Sunset::Asset::Diagnostics& diag);
+		Sunset::Asset::AssetDatabase::ScanResult rescan(AssetDiagnostics& diag);
 
 		const Sunset::Asset::AssetDatabase& database() const { return *m_db; }
 		const Sunset::Asset::AssetRecord*   find(const std::string& id) const;
@@ -56,10 +70,10 @@ namespace Studio
 			std::string              id;        // 取り込んだアセットの ID
 			std::string              path;      // assets/ からの相対パス
 			std::vector<std::string> copied;    // 一緒にコピーしたファイル (assets/ からの相対パス)
-			std::vector<std::string> warnings;
+			std::vector<Text> warnings;
 		};
-		bool importCopy(const std::filesystem::path& file, ImportResult& result, std::string& error);
-		bool importLink(const std::filesystem::path& file, ImportResult& result, std::string& error);
+		bool importCopy(const std::filesystem::path& file, ImportResult& result, Text& error);
+		bool importLink(const std::filesystem::path& file, ImportResult& result, Text& error);
 
 		// 取り込める拡張子 (".fbx" など。ファイルの選択の絞り込み用)
 		std::vector<std::string> extensions(const std::string& importer = {}) const;
@@ -68,12 +82,12 @@ namespace Studio
 		// 失敗したら nullptr (diag に理由)。どのスレッドから呼んでもよい (同じ ID を同時に読まないこと。取り込みの登録だけを使う)
 		std::shared_ptr<const Sunset::Asset::Model> loadModel(const Sunset::Asset::AssetRecord& record,
 		                                                       const std::filesystem::path& cacheDir,
-		                                                       Sunset::Asset::Diagnostics& diag) const;
+		                                                       AssetDiagnostics& diag) const;
 
 		// テクスチャを読む (loadModel と同じく、どのスレッドから呼んでもよい)
 		std::shared_ptr<const Sunset::Asset::Texture> loadTexture(const Sunset::Asset::AssetRecord& record,
 		                                                           const std::filesystem::path& cacheDir,
-		                                                           Sunset::Asset::Diagnostics& diag) const;
+		                                                           AssetDiagnostics& diag) const;
 
 		// モデルが参照しているファイル (元のファイルからの相対パス) のアセット。なければ nullptr
 		const Sunset::Asset::AssetRecord* findReferenced(const Sunset::Asset::AssetRecord& model, const std::string& relative) const;

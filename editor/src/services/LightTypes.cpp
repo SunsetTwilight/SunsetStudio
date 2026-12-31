@@ -63,42 +63,42 @@ namespace Studio
 		out = {};
 		out.id = id;
 		if (!isValidLightTypeId(id)) {
-			diag.errors.push_back("種類の名前 (ファイル名) は英字か _ で始まり、英数字と _ だけです: " + id);
+			diag.errors.push_back(tr(Msg::LightTypeNameInvalid, id));
 		}
 		if (!json.is_object()) {
-			return diag.errors.push_back("JSON のオブジェクトが必要です"), false;
+			return diag.errors.push_back(tr(Msg::JsonObjectNeeded)), false;
 		}
 		for (const auto& [k, v] : json.items()) {
 			if (k == "version") {
 				if (!v.is_number_integer() || v.get<int>() > k_LightTypeVersion) {
-					diag.errors.push_back("version: このエディターが知らない形式です");
+					diag.errors.push_back(tr(Msg::LightFormatUnknown, "version"));
 				}
 			} else if (k == "label") {
 				if (v.is_string()) {
 					out.label = v.get<std::string>();
 				} else {
-					diag.errors.push_back("label: 文字列が必要です");
+					diag.errors.push_back(tr(Msg::NeedString, "label"));
 				}
 			} else if (k == "shape") {
 				if (v.is_string()) {
 					out.shape = v.get<std::string>();
 				} else {
-					diag.errors.push_back("shape: 文字列が必要です");
+					diag.errors.push_back(tr(Msg::NeedString, "shape"));
 				}
 			} else if (k == "params") {
-				if (!v.is_array()) { diag.errors.push_back("params: 配列が必要です"); continue; }
+				if (!v.is_array()) { diag.errors.push_back(tr(Msg::NeedArray, "params")); continue; }
 				for (size_t i = 0; i < v.size(); ++i) {
 					const Json& p = v[i];
 					const std::string at = "params[" + std::to_string(i) + "]";
-					if (!p.is_object()) { diag.errors.push_back(at + ": オブジェクトが必要です"); continue; }
+					if (!p.is_object()) { diag.errors.push_back(tr(Msg::NeedObject, at)); continue; }
 					LightParamDef d;
 					d.name = p.value("name", std::string());
 					if (!validName(d.name)) {
-						diag.errors.push_back(at + ".name: 英字か _ で始まり、英数字と _ だけです (" + d.name + ")");
+						diag.errors.push_back(tr(Msg::LightParamNameInvalid, at + ".name", d.name));
 						continue;
 					}
 					if (std::any_of(out.params.begin(), out.params.end(), [&](const LightParamDef& x) { return x.name == d.name; })) {
-						diag.errors.push_back(at + ".name: 名前が重なっています (" + d.name + ")");
+						diag.errors.push_back(tr(Msg::LightParamNameDuplicate, at + ".name", d.name));
 						continue;
 					}
 					const std::string type = p.value("type", std::string("float"));
@@ -113,7 +113,7 @@ namespace Studio
 					} else if (type == "color") {
 						d.kind = LightParamDef::Kind::Color;
 					} else {
-						diag.errors.push_back(at + ".type: float / float2 / float3 / float4 / color のどれかです (" + type + ")");
+						diag.errors.push_back(tr(Msg::LightParamTypeInvalid, at + ".type", type));
 						continue;
 					}
 					d.label = p.value("label", std::string());
@@ -127,18 +127,18 @@ namespace Studio
 						} else if (def.is_array() && def.size() == d.components() && std::all_of(def.begin(), def.end(), [](const Json& x) { return x.is_number(); })) {
 							for (size_t c = 0; c < def.size(); ++c) { d.defaults[c] = def[c].get<float>(); }
 						} else {
-							diag.errors.push_back(at + ".default: " + std::to_string(d.components()) + " 個の数が必要です");
+							diag.errors.push_back(tr(Msg::LightParamDefaultCount, at, d.components()));
 						}
 					}
 					for (const auto& [pk, pv] : p.items()) {
 						if (pk != "name" && pk != "type" && pk != "label" && pk != "default" && pk != "min" && pk != "max") {
-							diag.warnings.push_back(at + "." + pk + ": 知らないキーなので無視します");
+							diag.warnings.push_back(tr(Msg::UnknownKey, at + "." + pk));
 						}
 					}
 					out.params.push_back(std::move(d));
 				}
 			} else {
-				diag.warnings.push_back(k + ": 知らないキーなので無視します");
+				diag.warnings.push_back(tr(Msg::UnknownKey, k));
 			}
 		}
 		// 位置を決める (float4 の境目をまたがない)
@@ -152,7 +152,7 @@ namespace Studio
 			cursor += n;
 		}
 		if (cursor > k_LightParamFloats) {
-			diag.errors.push_back("params: 多すぎます (float " + std::to_string(cursor) + " 個分。" + std::to_string(k_LightParamFloats) + " 個まで)");
+			diag.errors.push_back(tr(Msg::LightParamTooMany, "params", cursor, k_LightParamFloats));
 		}
 		if (out.label.empty()) {
 			out.label = id;
@@ -173,7 +173,7 @@ namespace Studio
 		return { { "id", t.id }, { "label", t.label }, { "shape", t.shape }, { "params", std::move(params) } };
 	}
 
-	std::vector<float> packLightParams(const LightTypeDef& t, const Json& values, std::vector<std::string>* warnings)
+	std::vector<float> packLightParams(const LightTypeDef& t, const Json& values, std::vector<Text>* warnings)
 	{
 		std::vector<float> out(k_LightParamFloats, 0.0f);
 		for (const LightParamDef& d : t.params) {
@@ -185,7 +185,7 @@ namespace Studio
 				} else if (x.is_array() && x.size() == d.components() && std::all_of(x.begin(), x.end(), [](const Json& e) { return e.is_number(); })) {
 					for (size_t c = 0; c < x.size(); ++c) { v[c] = x[c].get<float>(); }
 				} else if (warnings) {
-					warnings->push_back(d.name + ": " + std::to_string(d.components()) + " 個の数が必要です (既定値を使います)");
+					warnings->push_back(tr(Msg::LightParamValueCount, d.name, d.components()));
 				}
 			}
 			for (uint32_t c = 0; c < d.components() && d.offset + c < out.size(); ++c) {

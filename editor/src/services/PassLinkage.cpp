@@ -167,14 +167,14 @@ namespace Studio
 		return ScalarKind::Float;   // Unorm / Snorm / Float / 深度 (シェーダーからは小数で読む)
 	}
 
-	std::string typeMismatch(const std::string& shaderType, const std::string& format)
+	Text typeMismatch(const std::string& shaderType, const std::string& format)
 	{
 		const ScalarKind s = shaderScalarKind(shaderType), f = formatScalarKind(format);
 		if (s == ScalarKind::Unknown || f == ScalarKind::Unknown || s == f) {
 			return {};
 		}
-		auto kind = [](ScalarKind k) { return k == ScalarKind::Uint ? "符号なし整数" : k == ScalarKind::Sint ? "符号付き整数" : "小数"; };
-		return "型が合いません: シェーダーは " + shaderType + " (" + kind(s) + ")、" + format + " は" + kind(f) + "のフォーマットです";
+		auto kind = [](ScalarKind k) { return k == ScalarKind::Uint ? tr(Msg::KindUint) : k == ScalarKind::Sint ? tr(Msg::KindSint) : tr(Msg::KindFloat); };
+		return tr(Msg::PortTypeMismatch, shaderType, kind(s), format, kind(f));
 	}
 
 	std::optional<TableSlot> tableSlotRegister(const GfxBindingLayoutDesc& l, uint32_t param, uint32_t offset)

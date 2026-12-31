@@ -45,7 +45,7 @@ float4 main(float4 pos : SV_Position, float3 normal : NORMAL) : SV_Target
 		static_assert(sizeof(OverlayConstants) == 128, "ルート定数は 32 個");
 	} // namespace
 
-	bool UnassignedOverlay::init(GraphicsEngine& engine, std::string& error)
+	bool UnassignedOverlay::init(GraphicsEngine& engine, Text& error)
 	{
 		ShaderDesc vs; vs.stage = ShaderStage::Vertex;   vs.source = k_OverlayVS; vs.sourceName = "UnassignedOverlay.vs";
 		ShaderDesc ps; ps.stage = ShaderStage::Fragment; ps.source = k_OverlayPS; ps.sourceName = "UnassignedOverlay.ps";
@@ -75,7 +75,7 @@ float4 main(float4 pos : SV_Position, float3 normal : NORMAL) : SV_Target
 		pd.debugName                        = "UnassignedOverlay";
 		m_pipe = engine.createPipeline(pd);
 		if (!m_vs.valid() || !m_ps.valid() || !m_layout.valid() || !m_pipe.valid()) {
-			error = "どこにも描かれない物体の印 (ピンク) のパイプラインを作れませんでした";
+			error = tr(Msg::UnassignedPipelineFailed);
 			return false;
 		}
 		return true;

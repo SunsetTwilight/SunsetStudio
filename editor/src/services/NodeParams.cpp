@@ -30,10 +30,10 @@ namespace Studio
 		}
 	}
 
-	std::vector<uint8_t> packCBuffer(const CBufferLayout& layout, const Json& values, std::vector<std::string>* warnings)
+	std::vector<uint8_t> packCBuffer(const CBufferLayout& layout, const Json& values, std::vector<Text>* warnings)
 	{
 		std::vector<uint8_t> out(layout.size, 0);
-		auto warn = [&](const std::string& w) { if (warnings) { warnings->push_back(w); } };
+		auto warn = [&](const Text& w) { if (warnings) { warnings->push_back(w); } };
 		if (!values.is_object()) {
 			return out;
 		}
@@ -56,7 +56,7 @@ namespace Studio
 			}
 			const Json& value = *it;
 			if (var.rows != 1) {
-				warn(var.name + ": 行列はまだ設定できません");
+				warn(tr(Msg::ParamMatrixUnsupported, var.name));
 				continue;
 			}
 			// 値を数の並びにする
@@ -78,14 +78,14 @@ namespace Studio
 				ok = push(value);
 			}
 			if (!ok) {
-				warn(var.name + ": 数か、数の配列が必要です");
+				warn(tr(Msg::NeedNumberOrArray, var.name));
 				continue;
 			}
 			const uint32_t count = std::max(var.elements, 1u);
 			const uint32_t want  = var.columns * count;
 			// 取り込んだ値の float4 を float3 の変数に入れるなど、長いものは先頭を使う (短いものは警告)
 			if (nums.size() < want) {
-				warn(var.name + ": 値の数が足りません (" + std::to_string(nums.size()) + " 個。" + std::to_string(want) + " 個が必要)");
+				warn(tr(Msg::ParamValueCount, var.name, nums.size(), want));
 			}
 			// 配列の要素は 16 バイトごと (HLSL の cbuffer の詰め方)
 			for (uint32_t e = 0; e < count; ++e) {

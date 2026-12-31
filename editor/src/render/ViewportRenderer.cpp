@@ -50,7 +50,7 @@ namespace Studio
 	} // namespace
 
 	bool ViewportRenderer::init(GraphicsEngine& engine, ShaderLibrary& shaders, const std::filesystem::path& assetRoot,
-	                            const std::string& graphFile, std::string& error)
+	                            const std::string& graphFile, Text& error)
 	{
 		m_root      = assetRoot;
 		m_graphFile = graphFile;
@@ -62,7 +62,7 @@ namespace Studio
 
 		// 重ねて描くものやライトは、作れなくてもビューポートは描く (理由はログに出す)
 		auto optional = [&](auto& part, auto&&... args) {
-			std::string reason;
+			Text reason;
 			const bool ok = part.init(engine, args..., reason);
 			if (!ok) { addError(reason); }
 			return ok;
@@ -72,9 +72,9 @@ namespace Studio
 
 		m_graph = std::make_unique<Gfx::Rg::GraphAsset>(assetRoot / Gfx::Rg::pathFromUtf8(graphFile));
 		if (!m_graph->load(m_options)) {
-			error = "ビューポートのグラフ (" + graphFile + ") を読めませんでした";
+			error = tr(Msg::ViewportGraphUnreadable, graphFile);
 			for (const auto& m : m_graph->messages()) {
-				error += "\n" + m;
+				addLine(error, m);
 			}
 			return false;
 		}
@@ -88,7 +88,7 @@ namespace Studio
 		m_vb = engine.createBuffer({ vertices.size() * sizeof(MeshVertex), BufferUsage::Vertex, vertices.data(), sizeof(MeshVertex) });
 		m_ib = engine.createBuffer({ indices.size() * sizeof(uint16_t), BufferUsage::Index, indices.data(), sizeof(uint16_t) });
 		if (!m_frame.init(engine) || !m_vb.valid() || !m_ib.valid()) {
-			error = "ビューポートのバッファを作れませんでした";
+			error = tr(Msg::ViewportBufferFailed);
 			return false;
 		}
 
@@ -158,14 +158,14 @@ namespace Studio
 		return r;
 	}
 
-	void ViewportRenderer::addError(const std::string& message)
+	void ViewportRenderer::addError(const Text& message)
 	{
-		m_errors += (m_errors.empty() ? "" : "\n") + message;
+		addLine(m_errors, message);
 	}
 
-	std::vector<std::string> ViewportRenderer::takeNewErrors()
+	std::vector<Text> ViewportRenderer::takeNewErrors()
 	{
-		std::vector<std::string> out;
+		std::vector<Text> out;
 		if (!m_errors.empty()) {
 			out.push_back(m_errors);
 			m_errors.clear();
@@ -327,7 +327,7 @@ namespace Studio
 	                                std::vector<Json> imported)
 	{
 		if (model) {
-			std::string error;
+			Text error;
 			if (!m_models.set(engine, id, *model, error)) {
 				addError(error);
 			}
@@ -600,11 +600,11 @@ namespace Studio
 
 	void ViewportRenderer::drawPreview(GraphicsEngine& engine, IRenderTarget* rt, uint32_t width, uint32_t height,
 	                                   const ResourceViewer::Settings& settings, ResourceViewer::ViewCache& cache,
-	                                   const OrbitCamera& camera, std::string& status)
+	                                   const OrbitCamera& camera, Text& status)
 	{
 		status.clear();
 		if (!m_viewerOk) {
-			return void(status = "リソースビューアーを使えません (理由はログ)");
+			return void(status = tr(Msg::ViewerUnavailable));
 		}
 		if (!rt || width == 0 || height == 0 || !m_graph || !m_graph->valid()) {
 			return;

@@ -14,6 +14,7 @@
 #include "services/Scene.h"
 
 #include "gfx/core/GraphicsEngine.h"
+#include "services/Text.h"
 
 #include <string>
 #include <vector>
@@ -32,7 +33,7 @@ namespace Studio
 			const LightTypeDef* lightType = nullptr;   // ライトなら、その種類 (範囲を描く)
 		};
 
-		bool init(GraphicsEngine& engine, std::string& error);
+		bool init(GraphicsEngine& engine, Text& error);
 		void shutdown(GraphicsEngine& engine);
 		bool ok() const { return m_ok; }
 

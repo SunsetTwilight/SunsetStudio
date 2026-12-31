@@ -62,7 +62,7 @@ TEST_CASE("ライトの種類: 値を詰める (既定値、範囲、形の違�
 	LightTypeDef t;
 	LightTypeDiagnostics diag;
 	REQUIRE(lightTypeFromJson("spot", k_Spot, t, diag));
-	std::vector<std::string> warnings;
+	std::vector<Text> warnings;
 	const std::vector<float> p = packLightParams(t, { { "intensity", -3 }, { "cone", { 10, 15 } }, { "range", "far" } }, &warnings);
 	REQUIRE(p.size() == k_LightParamFloats);
 	CHECK(p[0] == 1.0f);     // color の既定値
@@ -154,7 +154,7 @@ TEST_CASE("シーン: ライトリンクのマスク")
 	CHECK(l.objectMasks[2] == 2u);   // bg
 	CHECK(l.objectMasks[3] == 0u);   // ライト自身
 	REQUIRE(l.warnings.size() == 1); // missing
-	CHECK(l.warnings[0].find("missing") != std::string::npos);
+	CHECK(l.warnings[0].str().find("missing") != std::string::npos);
 
 	// 33 個目のライトはすべてを照らす (警告)
 	SceneDesc many;

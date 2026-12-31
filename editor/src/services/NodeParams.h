@@ -14,6 +14,8 @@
 //  GPU も webview も使わない (tests/test_node_params.cpp)。
 // ============================================================
 
+#include "Text.h"
+
 #include <nlohmann/json.hpp>
 
 #include <array>
@@ -52,7 +54,7 @@ namespace Studio
 	// values の値を layout のとおりに詰める (書いていない変数は 0、名前に Color を含む float は 1。
 	// ほかの cbuffer の変数とテクスチャは無視する)。
 	// 数 / 配列 / 真偽値を受け付け、型や長さが違えば警告
-	std::vector<uint8_t> packCBuffer(const CBufferLayout& layout, const Json& values, std::vector<std::string>* warnings = nullptr);
+	std::vector<uint8_t> packCBuffer(const CBufferLayout& layout, const Json& values, std::vector<Text>* warnings = nullptr);
 
 	// テクスチャの変数名から、色空間 (sRGB) と、設定していないときの既定のテクスチャ
 	bool isColorTextureName(const std::string& name);

@@ -22,6 +22,7 @@
 #include "gfx/rendergraph/Compiler.h"
 #include "gfx/rendergraph/PipelineLibrary.h"
 #include "sunset/asset/texture/Texture.h"
+#include "services/Text.h"
 
 #include <map>
 #include <memory>
@@ -47,7 +48,7 @@ namespace Studio
 		struct Interface
 		{
 			bool        ok = false;
-			std::string error;     // 調べられない / つなげないルートパラメーターがある (描かない)
+			Text        error;     // 調べられない / つなげないルートパラメーターがある (描かない)
 			struct CBuffer { uint32_t param = 0; CBufferLayout layout; };
 			struct Table   { uint32_t param = 0; uint32_t size = 0; std::vector<Texture> textures; };
 			std::vector<CBuffer> cbuffers;
@@ -83,7 +84,7 @@ namespace Studio
 		uint64_t      generation() const { return m_generation; }
 
 		// シェーダーのステージのリフレクション (使っていない変数は入らない)。読めなければ nullptr (error に理由)
-		std::unique_ptr<GfxShaderReflection> reflectStage(const Gfx::Rg::ShaderStageAsset& st, ShaderStage stage, std::string& error);
+		std::unique_ptr<GfxShaderReflection> reflectStage(const Gfx::Rg::ShaderStageAsset& st, ShaderStage stage, Text& error);
 
 		// UI 用: { ok, error?, cbuffers: [{ name, vars: [{ name, type, columns, elements }] }],
 		//          textures: [{ name, srgb, default: "white" | "flatNormal" }] }
@@ -100,7 +101,7 @@ namespace Studio
 		}
 		std::vector<std::string> takeMissingTextures();
 
-		std::vector<std::string> takeErrors();
+		std::vector<Text>        takeErrors();
 
 	private:
 		struct GpuTexture
@@ -111,7 +112,7 @@ namespace Studio
 		Interface     build(const Gfx::Rg::PassDesc& pass);
 		TextureHandle texture(GraphicsEngine& engine, const std::string& id, bool srgb, bool& missing);
 		TextureHandle makeTexture(GraphicsEngine& engine, const Sunset::Asset::Texture& t, bool srgb, const std::string& name);
-		void          error(const std::string& text);
+		void          error(const Text& text);
 
 		GraphicsEngine*           m_engine    = nullptr;
 		ShaderLibrary*            m_shaders   = nullptr;
@@ -124,7 +125,7 @@ namespace Studio
 		std::set<std::string>             m_missing;
 		std::set<std::string>             m_requested;
 		TextureHandle                     m_white, m_flatNormal;
-		std::vector<std::string>          m_errors;
+		std::vector<Text>                 m_errors;
 		std::set<std::string>             m_reported;
 	};
 } // namespace Studio

@@ -10,10 +10,10 @@ using namespace Studio;
 
 namespace
 {
-	bool hasPrefix(const std::vector<std::string>& v, const char* prefix)
+	bool hasPrefix(const std::vector<Text>& v, const char* prefix)
 	{
 		for (const auto& s : v) {
-			if (s.rfind(prefix, 0) == 0) {
+			if (s.str().rfind(prefix, 0) == 0) {
 				return true;
 			}
 		}

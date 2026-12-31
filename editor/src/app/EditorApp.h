@@ -90,8 +90,8 @@ namespace Studio
 		int run();
 
 	private:
-		using Done       = std::function<void(bool ok, const std::string& error)>;
-		using ResultDone = std::function<void(bool ok, const Json& result, const std::string& error)>;
+		using Done       = std::function<void(bool ok, const Text& error)>;
+		using ResultDone = std::function<void(bool ok, const Json& result, const Text& error)>;
 
 		enum class EngineStatus { Starting, Ready, Failed };
 		enum class SmokeStage { WaitProject, WaitFrames, Inspector, Graph, Viewer, Windows, Shader, WaitAfter, EmptyProject, EmptyFrames, EmptyShaders, Finished };
@@ -121,7 +121,7 @@ namespace Studio
 		{
 			SceneDesc   data;
 			std::string file;
-			std::string error;           // 読めなかった理由 (空でなければ編集 / 保存を断る)
+			Text error;           // 読めなかった理由 (空でなければ編集 / 保存を断る)
 			std::string selection;
 			uint64_t    revision = 0;
 			bool        dirty    = false;
@@ -140,7 +140,7 @@ namespace Studio
 		struct ModelState
 		{
 			std::string       status;   // "loading" / "ready" / "error"
-			std::string       error;
+			Text       error;
 			Json              info;     // ノード / メッシュ / 頂点 / 三角形 / スロットの数
 			uint64_t          ticket = 0;
 			std::vector<Json> imported;   // スロットごとの取り込んだ値 (描画ノードのリソースの既定)
@@ -164,7 +164,7 @@ namespace Studio
 			uint32_t                        id = 0;
 			std::unique_ptr<FloatingWindow> window;
 			ResourceViewer::Settings        settings;
-			std::string                     status;
+			Text                            status;
 			bool                            statusKnown = false;   // 描画スレッドから状態が届いた
 			bool                            closing     = false;
 		};
@@ -236,7 +236,7 @@ namespace Studio
 		void requestModel(const std::string& id);     // 別のスレッドで取り込んで読み、描画スレッドに渡す
 		void requestTexture(const std::string& id);   // 同じく、テクスチャ
 		void onModelLoaded(uint64_t generation, const std::string& id, uint64_t ticket,
-		                   std::shared_ptr<const Sunset::Asset::Model> model, const Sunset::Asset::Diagnostics& diag, double ms);
+		                   std::shared_ptr<const Sunset::Asset::Model> model, const AssetDiagnostics& diag, double ms);
 		// 描画ノードのリソースの既定: モデルのスロットごとの取り込んだ値
 		std::vector<Json> importedSlotValues(const std::string& modelId, const Sunset::Asset::Model& model) const;
 
@@ -252,15 +252,16 @@ namespace Studio
 
 		// ---- リソースビューアー (EditorViewer.cpp) ----
 		// 書かれた項目だけを settings に入れる。値が不正なら false (error に理由)
-		static bool applyViewerPatch(const Json& patch, ResourceViewer::Settings& settings, std::string& error);
+		static bool applyViewerPatch(const Json& patch, ResourceViewer::Settings& settings, Text& error);
 		static Json viewerJson(const ResourceViewer::Settings& settings);
 
 		// ---- 別ウィンドウ (EditorWindows.cpp) ----
 		Json previewsJson() const;
 		void emitPreviews();
+		void updateWindowTitles();   // 言語を変えたとき
 		void closePreview(uint32_t id);
 		void closeAllPreviews();
-		void onPreviewStatus(uint32_t id, const std::string& status);
+		void onPreviewStatus(uint32_t id, const Text& status);
 		// ビューポートを別ウィンドウにする / メインのウィンドウに戻す。x / y はスクリーン座標 (物理ピクセル、< 0 なら OS に任せる)
 		void floatViewport(bool floating, int x, int y, Done done);
 		// 終了の前に、別ウィンドウのスワップチェーンを解放してからウィンドウを壊す

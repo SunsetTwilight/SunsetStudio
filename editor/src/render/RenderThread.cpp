@@ -220,7 +220,7 @@ namespace Studio
 				wd.name        = "Preview";
 				p.swap = engine.createWindow(wd);
 				if (!p.swap) {
-					p.status = "スワップチェーンを作れません: " + engine.lastError();
+					p.status = tr(Msg::SwapChainFailed, engine.lastError());
 					if (m_callbacks.previewStatus) {
 						m_callbacks.previewStatus(p.id, p.status);
 					}
@@ -236,7 +236,7 @@ namespace Studio
 			if (!p.swap->acquireNextBuffer()) {
 				continue;
 			}
-			std::string status;
+			Text        status;
 			m_scene.drawPreview(engine, p.swap->getRenderTarget(), p.w, p.h, p.settings, p.cache, m_camera, status);
 			p.swap->present();
 			if (!p.reported || status != p.status) {
@@ -512,12 +512,12 @@ namespace Studio
 		m_graphRevision = 0;
 	}
 
-	void RenderThread::openProject(std::filesystem::path assetRoot, std::string graphFile, std::function<void(bool, const std::string&)> done)
+	void RenderThread::openProject(std::filesystem::path assetRoot, std::string graphFile, std::function<void(bool, const Text&)> done)
 	{
 		post([this, assetRoot = std::move(assetRoot), graphFile = std::move(graphFile), done = std::move(done)](GraphicsEngine& engine) {
 			closeScene(engine);
 			if (!engine.isInitialized()) {
-				if (done) { done(false, "エンジンが初期化されていません"); }
+				if (done) { done(false, tr(Msg::EngineNotReady)); }
 				return;
 			}
 			m_shaders = std::make_unique<ShaderLibrary>(engine);
@@ -531,7 +531,7 @@ namespace Studio
 						   : tr(Msg::ShaderRebuildFailed, path));
 				}
 			});
-			std::string error;
+			Text error;
 			m_sceneOk = m_scene.init(engine, *m_shaders, assetRoot, graphFile, error);
 			for (const auto& e : m_scene.takeNewErrors()) {
 				if (m_callbacks.log) { m_callbacks.log("error", e); }

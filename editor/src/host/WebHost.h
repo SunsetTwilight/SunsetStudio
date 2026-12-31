@@ -17,6 +17,7 @@
 // ============================================================
 
 #include "Bridge.h"
+#include "services/Text.h"
 
 #include <atomic>
 #include <filesystem>
@@ -44,11 +45,11 @@ namespace Studio
 		WebHost& operator=(const WebHost&) = delete;
 
 		// ウィンドウと WebView を作る。失敗したら false (error に理由。WebView2 ランタイムがないなど)
-		bool create(const Config& config, std::string& error);
+		bool create(const Config& config, Text& error);
 
 		// UI を読み込む。devUrl が空でなければ開発サーバーを開く (http://localhost / 127.0.0.1 のみ)。
 		// 空なら indexHtml を読み込む。どちらもできなければ、案内のページを表示して false を返す
-		bool loadUi(const std::filesystem::path& indexHtml, const std::string& devUrl, std::string& error);
+		bool loadUi(const std::filesystem::path& indexHtml, const std::string& devUrl, Text& error);
 
 		void run();         // ウィンドウが閉じられるか terminate されるまで戻らない
 		void terminate();   // どのスレッドからでもよい

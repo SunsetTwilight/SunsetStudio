@@ -40,16 +40,16 @@ namespace Studio
 		};
 	}
 
-	void EditorApp::openProject(const std::filesystem::path& file, std::function<void(bool, const Json&, const std::string&)> done)
+	void EditorApp::openProject(const std::filesystem::path& file, std::function<void(bool, const Json&, const Text&)> done)
 	{
 		if (m_projectBusy) {
-			return done(false, {}, "ほかのプロジェクトを開いています");
+			return done(false, {}, tr(Msg::ProjectOpening));
 		}
 		Project project;
 		ProjectDiagnostics diag;
 		if (!loadProject(file, project, diag, STUDIO_GFX_VERSION)) {
-			std::string message = "プロジェクトを開けません: " + pathToUtf8(file);
-			for (const auto& e : diag.errors) { message += "\n" + e; }
+			Text message = tr(Msg::ProjectOpenFailed, pathToUtf8(file));
+			for (const auto& e : diag.errors) { addLine(message, e); }
 			return done(false, {}, message);
 		}
 		for (const auto& w : diag.warnings) {
@@ -61,7 +61,7 @@ namespace Studio
 		closeAllPreviews();   // 前のプロジェクトのリソースを表示している
 		m_shaderErrors.clear();
 		m_render.openProject(project.assetRoot(), project.desc.viewportGraph,
-			[this, project, done](bool ok, const std::string& error) {
+			[this, project, done](bool ok, const Text& error) {
 				// 描画スレッドから呼ばれる
 				m_host.post([this, project, done, ok, error] {
 					m_projectBusy = false;
@@ -69,7 +69,7 @@ namespace Studio
 						m_project.reset();
 						m_host.setTitle("SunsetEditor");
 						m_host.emit("project.changed", projectJson());
-						return done(false, {}, "プロジェクトのビューポートを作れません: " + error);
+						return done(false, {}, tr(Msg::ProjectViewportFailed, error));
 					}
 					m_project = project;
 					m_undo.clear();
@@ -88,7 +88,7 @@ namespace Studio
 	{
 		Bridge& b = m_host.bridge();
 		auto reply = [](Bridge::Reply r) {
-			return [r](bool ok, const Json& result, const std::string& error) {
+			return [r](bool ok, const Json& result, const Text& error) {
 				if (ok) {
 					r.ok(result);
 				} else    {
@@ -126,7 +126,7 @@ namespace Studio
 
 		b.registerMethod("project.open", [this, reply](const Json& p, Bridge::Reply r) {
 			const std::filesystem::path file = pathFromUtf8(p.at("file").get<std::string>());
-			openProject(file, [this, r, reply](bool ok, const Json& result, const std::string& error) {
+			openProject(file, [this, r, reply](bool ok, const Json& result, const Text& error) {
 				if (ok) {
 					m_recent.add(*m_project);
 					m_recent.save();
@@ -139,18 +139,18 @@ namespace Studio
 		// 描画スレッドのシーンを閉じてから移し、開き直す (編集の履歴は消える)
 		b.registerMethod("project.migrate", [this, reply](const Json&, Bridge::Reply r) {
 			if (!m_project) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 			}
 			if (m_projectBusy) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いています");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectAlreadyOpen));
 			}
 			if (!m_project->desc.legacyLayout()) {
-				return r.error(BridgeError::InvalidParams, "すでに新しい構成です");
+				return r.error(BridgeError::InvalidParams, tr(Msg::LayoutAlreadyNew));
 			}
 			closeAllPreviews();
 			m_shaderErrors.clear();
 			if (m_windows.viewportFrame) {
-				floatViewport(false, -1, -1, [](bool, const std::string&) {});
+				floatViewport(false, -1, -1, [](bool, const Text&) {});
 			}
 			m_projectBusy = true;
 			m_render.closeProject([this, r, reply] {
@@ -158,7 +158,7 @@ namespace Studio
 					m_projectBusy = false;
 					Project p = *m_project;
 					std::vector<std::string> moved;
-					std::string error;
+					Text error;
 					const bool migrated = migrateProjectLayout(p, moved, error);
 					if (migrated) {
 						std::string list;
@@ -168,7 +168,7 @@ namespace Studio
 						log("error", "project", tr(Msg::LayoutMigrateFailed, error));
 					}
 					// 移せても移せなくても開き直す
-					openProject(p.file, [this, r, reply, migrated, error](bool ok, const Json& result, const std::string& err) {
+					openProject(p.file, [this, r, reply, migrated, error](bool ok, const Json& result, const Text& err) {
 						if (ok) {
 							m_recent.add(*m_project);
 							m_recent.save();
@@ -189,15 +189,15 @@ namespace Studio
 			const std::string           tmpl     = p.value("template", std::string("deferred"));
 			const bool                  remember = p.value("remember", true);
 			if (tmpl.find_first_of("/\\.") != std::string::npos) {
-				return r.error(BridgeError::InvalidParams, "テンプレートの名前が不正です: " + tmpl);
+				return r.error(BridgeError::InvalidParams, tr(Msg::TemplateNameInvalid, tmpl));
 			}
 			Project created;
-			std::string error;
+			Text error;
 			if (!createProject(location, name, m_options.templateRoot / pathFromUtf8(tmpl), STUDIO_GFX_VERSION, created, error)) {
 				return r.error(BridgeError::InvalidParams, error);
 			}
 			log("info", "project", tr(Msg::ProjectCreated, pathToUtf8(created.file)));
-			openProject(created.file, [this, r, reply, remember](bool ok, const Json& result, const std::string& err) {
+			openProject(created.file, [this, r, reply, remember](bool ok, const Json& result, const Text& err) {
 				if (ok && remember) {
 					m_recent.add(*m_project);
 					m_recent.save();
@@ -208,12 +208,12 @@ namespace Studio
 
 		b.registerMethod("project.close", [this](const Json&, Bridge::Reply r) {
 			if (m_projectBusy) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いています");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectAlreadyOpen));
 			}
 			closeAllPreviews();
 			m_shaderErrors.clear();
 			if (m_windows.viewportFrame) {
-				floatViewport(false, -1, -1, [](bool, const std::string&) {});
+				floatViewport(false, -1, -1, [](bool, const Text&) {});
 			}
 			m_render.closeProject([this, r] {
 				m_host.post([this, r] {
@@ -245,13 +245,13 @@ namespace Studio
 		});
 		b.registerMethod("project.layout.set", [this](const Json& p, Bridge::Reply r) {
 			if (!m_project) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 			}
 			std::error_code ec;
 			std::filesystem::create_directories(m_project->savedDir(), ec);
 			std::ofstream f(m_project->layoutFile(), std::ios::binary | std::ios::trunc);
 			if (!f || !(f << p.at("layout").dump(1))) {
-				return r.error(BridgeError::Internal, "書き込めません: " + pathToUtf8(m_project->layoutFile()));
+				return r.error(BridgeError::Internal, tr(Msg::FileWriteFailed, pathToUtf8(m_project->layoutFile())));
 			}
 			r.ok();
 		});

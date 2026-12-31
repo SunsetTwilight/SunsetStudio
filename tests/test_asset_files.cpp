@@ -35,7 +35,7 @@ TEST_CASE("アセットのパス: フォルダの中だけを受け付ける")
 {
 	const fs::path root = fs::path("C:/proj/Assets");
 	fs::path out;
-	std::string error;
+	Text error;
 	CHECK(resolveAssetPath(root, "shaders/a.hlsl", out, error));
 	CHECK(out == fs::path("C:/proj/Assets/shaders/a.hlsl").lexically_normal());
 	CHECK(resolveAssetPath(root, "shaders/../pipelines/b.json", out, error));

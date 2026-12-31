@@ -102,17 +102,17 @@ namespace Studio
 				return finish(13, "テンプレートのプロジェクトの描画でエラーが出た (ログの viewport を見る)");
 			}
 			m_smoke.stage = SmokeStage::Inspector;
-			runInspectorSelfCheck([this, finish](bool ok, const std::string& error) {
+			runInspectorSelfCheck([this, finish](bool ok, const Text& error) {
 				// 返答は描画スレッドから届くので、UI スレッドで続ける
 				m_host.post([this, finish, ok, error] {
 					if (!ok) {
-						return finish(6, "インスペクターの経路の確認に失敗: " + error);
+						return finish(6, "インスペクターの経路の確認に失敗: " + error.str());
 					}
 					m_smoke.stage = SmokeStage::Graph;
-					runGraphSelfCheck([this, finish](bool ok2, const std::string& error2) {
+					runGraphSelfCheck([this, finish](bool ok2, const Text& error2) {
 						m_host.post([this, finish, ok2, error2] {
 							if (!ok2) {
-								return finish(7, "グラフの経路の確認に失敗: " + error2);
+								return finish(7, "グラフの経路の確認に失敗: " + error2.str());
 							}
 							m_smoke.stage = SmokeStage::Viewer;
 							m_smoke.viewerStart = std::chrono::steady_clock::now();
@@ -207,7 +207,7 @@ namespace Studio
 				for (const auto& e : m_windows.previews) {
 					if (e.statusKnown) {
 						if (!e.status.empty()) {
-							return finish(10, "プレビューを表示できない: " + e.settings.resource + ": " + e.status);
+							return finish(10, "プレビューを表示できない: " + e.settings.resource + ": " + e.status.str());
 						}
 						++known;
 					}
@@ -217,9 +217,9 @@ namespace Studio
 				}
 				log("info", "smoke", "preview: gbAlbedo を別ウィンドウに、depth をタブに表示");
 				m_smoke.windowStep = 3;
-				floatViewport(true, -1, -1, [this, finish](bool ok, const std::string& error) {
+				floatViewport(true, -1, -1, [this, finish](bool ok, const Text& error) {
 					if (!ok) {
-						return finish(10, "ビューポートを別ウィンドウにできない: " + error);
+						return finish(10, "ビューポートを別ウィンドウにできない: " + error.str());
 					}
 					m_smoke.frameMark  = m_smoke.framesDrawn;
 					m_smoke.windowStep = 4;
@@ -232,9 +232,9 @@ namespace Studio
 				}
 				log("info", "smoke", "viewport: 別ウィンドウで描画");
 				m_smoke.windowStep = 5;
-				floatViewport(false, -1, -1, [this, finish](bool ok, const std::string& error) {
+				floatViewport(false, -1, -1, [this, finish](bool ok, const Text& error) {
 					if (!ok) {
-						return finish(10, "ビューポートを戻せない: " + error);
+						return finish(10, "ビューポートを戻せない: " + error.str());
 					}
 					closeAllPreviews();
 					m_smoke.windowStep = 6;
@@ -245,10 +245,10 @@ namespace Studio
 					return;
 				}
 				m_smoke.stage = SmokeStage::Shader;
-				runShaderSelfCheck([this, finish](bool ok, const std::string& error) {
+				runShaderSelfCheck([this, finish](bool ok, const Text& error) {
 					m_host.post([this, finish, ok, error] {
 						if (!ok) {
-							return finish(11, "シェーダー編集の経路の確認に失敗: " + error);
+							return finish(11, "シェーダー編集の経路の確認に失敗: " + error.str());
 						}
 						m_smoke.stage     = SmokeStage::WaitAfter;
 						m_smoke.frameMark = m_smoke.framesDrawn;
@@ -287,7 +287,7 @@ namespace Studio
 				return finish(14, "空のプロジェクトの描画でエラーが出た (ログの viewport を見る)");
 			}
 			if (!m_scene.error.empty() || !m_scene.data.objects.empty()) {
-				return finish(14, "空のプロジェクトのシーンが空でない: " + m_scene.error);
+				return finish(14, "空のプロジェクトのシーンが空でない: " + m_scene.error.str());
 			}
 			log("info", "smoke", "project.create: 空のテンプレートから作って開き、エラーなく描けた");
 			finish(0, "");
@@ -298,7 +298,7 @@ namespace Studio
 	}
 
 	// ファイルを順に shader.compile し、最初の失敗で止める (スモークテストの空のプロジェクトの段階)
-	void EditorApp::compileSmokeShaders(std::vector<std::string> paths, std::function<void(bool ok, const std::string& error)> done)
+	void EditorApp::compileSmokeShaders(std::vector<std::string> paths, std::function<void(bool ok, const Text& error)> done)
 	{
 		if (paths.empty()) {
 			return done(true, "");
@@ -317,7 +317,7 @@ namespace Studio
 	//   1. asset.read で composite.ps.hlsl を読み、shader.compile が通ってリフレクション (t0 gScene) が返る
 	//   2. 壊した内容 (保存しない) はエラーになり、メッセージに行番号が付く。ログには出さない
 	//   3. テンプレートのシェーダーとパイプラインを作り、コンパイルが通る
-	void EditorApp::runShaderSelfCheck(std::function<void(bool ok, const std::string& error)> done)
+	void EditorApp::runShaderSelfCheck(std::function<void(bool ok, const Text& error)> done)
 	{
 		Bridge& b = m_host.bridge();
 		b.callLocal("asset.read", { { "path", "shaders/composite.ps.hlsl" } }, [this, done](int s1, const Json& r1) {
@@ -371,7 +371,7 @@ namespace Studio
 
 	// シーンの経路: 既定のシーン (立方体 49 個 + 地面 + 平行光源) が読めて、ビューポートの中央をクリックすると中央の立方体を選び、
 	// scene.set で動かして edit.undo で戻せる
-	void EditorApp::runSceneSelfCheck(std::function<void(bool ok, const std::string& error)> done)
+	void EditorApp::runSceneSelfCheck(std::function<void(bool ok, const Text& error)> done)
 	{
 		Bridge& b = m_host.bridge();
 		b.callLocal("scene.get", Json::object(), [this, done](int s1, const Json& r1) {
@@ -413,7 +413,7 @@ namespace Studio
 	//   1. 正しい変更 (カリングなし + ワイヤーフレーム) が反映される
 	//   2. 不正な値はエラーになる
 	//   3. 元に戻す
-	void EditorApp::runInspectorSelfCheck(std::function<void(bool ok, const std::string& error)> done)
+	void EditorApp::runInspectorSelfCheck(std::function<void(bool ok, const Text& error)> done)
 	{
 		Bridge& b = m_host.bridge();
 		const Json change  = { { "rasterizerState", { { "cullMode", "None" }, { "fillMode", "Wireframe" } } } };
@@ -443,7 +443,7 @@ namespace Studio
 	//   1. Grid のパスを無効にすると、実行するパスから外れる
 	//   2. コンパイルできないグラフ (Composite のパイプラインがない) はエラーで、前のまま
 	//   3. 元に戻す
-	void EditorApp::runGraphSelfCheck(std::function<void(bool ok, const std::string& error)> done)
+	void EditorApp::runGraphSelfCheck(std::function<void(bool ok, const Text& error)> done)
 	{
 		m_host.bridge().callLocal("graph.get", Json::object(), [this, done](int status, const Json& g) {
 			if (status != 0) {

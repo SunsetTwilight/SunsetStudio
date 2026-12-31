@@ -84,6 +84,10 @@ namespace Studio
 		std::string    str(Language language) const;
 		std::string    str() const { return str(currentLanguage()); }
 		nlohmann::json json() const;   // 文字列、または { "id": "Saved", "args": [ … ] }
+		static Text    fromJson(const nlohmann::json& j);   // json() の逆。知らない形は JSON のまま文にする
+		bool           empty() const { return m_index < 0 && m_raw.empty(); }
+		void           clear() { *this = {}; }
+		bool           operator==(const Text&) const = default;
 
 	private:
 		int               m_index = -1;   // テーブルの行。-1 = テーブルにない文 (m_raw)
@@ -97,6 +101,30 @@ namespace Studio
 		static_assert(sizeof...(Args) == ArgCount, "文の {} の数と、渡した値の数が違います");
 		return Text(key.index, std::vector<Text>{ Text(std::forward<Args>(args))... });
 	}
+
+	// エラーを文字列で返す関数 (エンジンや SunsetAsset) に渡す受け皿。呼び出しが終わったとき、文字列があれば to に入れる:
+	//   writeTextFileAtomic(file, text, RawError(error))
+	class RawError
+	{
+	public:
+		explicit RawError(Text& to) : m_to(to) {}
+		~RawError() { if (!m_raw.empty()) { m_to = std::move(m_raw); } }
+		RawError(const RawError&) = delete;
+		RawError& operator=(const RawError&) = delete;
+		operator std::string*() { return &m_raw; }
+		operator std::string&() { return m_raw; }
+
+	private:
+		Text&       m_to;
+		std::string m_raw;
+	};
+
+	// 「文 (理由)」。理由がなければ文だけ
+	Text withReason(Text message, Text reason);
+	// 次の行に足す
+	void addLine(Text& text, Text line);
+	// JSON の中に、そのまま値として書けるようにする (nlohmann::json が呼ぶ)
+	void to_json(nlohmann::json& j, const Text& text);
 
 	// {} に値を入れる
 	std::string formatMessage(std::string_view text, const std::vector<std::string>& args);

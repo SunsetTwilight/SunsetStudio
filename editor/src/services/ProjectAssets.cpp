@@ -67,14 +67,14 @@ namespace Studio
 		m_db = std::make_unique<sa::AssetDatabase>(m_registry);
 	}
 
-	void ProjectAssets::open(const fs::path& projectDir, sa::Diagnostics& diag)
+	void ProjectAssets::open(const fs::path& projectDir, AssetDiagnostics& diag)
 	{
 		m_root  = projectDir / "assets";
 		m_cache = projectDir / "Cache" / "assets";
 		std::error_code ec;
 		fs::create_directories(m_root, ec);
 		if (ec) {
-			diag.error("assets/ を作れません: " + ec.message());
+			diag.errors.push_back(tr(Msg::AssetsFolderFailed, ec.message()));
 		}
 		rescan(diag);
 	}
@@ -86,12 +86,15 @@ namespace Studio
 		m_cache.clear();
 	}
 
-	sa::AssetDatabase::ScanResult ProjectAssets::rescan(sa::Diagnostics& diag)
+	sa::AssetDatabase::ScanResult ProjectAssets::rescan(AssetDiagnostics& diag)
 	{
 		if (!isOpen()) {
 			return {};
 		}
-		return m_db->scan(m_root, diag);
+		sa::Diagnostics d;
+		auto result = m_db->scan(m_root, d);
+		diag.add(d);
+		return result;
 	}
 
 	const sa::AssetRecord* ProjectAssets::find(const std::string& id) const
@@ -135,19 +138,19 @@ namespace Studio
 		return out;
 	}
 
-	bool ProjectAssets::importCopy(const fs::path& file, ImportResult& result, std::string& error)
+	bool ProjectAssets::importCopy(const fs::path& file, ImportResult& result, Text& error)
 	{
 		result = {};
 		if (!isOpen()) {
-			return error = "プロジェクトを開いていません", false;
+			return error = tr(Msg::ProjectNotOpen), false;
 		}
 		std::error_code ec;
 		if (!fs::is_regular_file(file, ec)) {
-			return error = "ファイルがありません: " + sa::pathToUtf8(file), false;
+			return error = tr(Msg::FileMissing, sa::pathToUtf8(file)), false;
 		}
 		const sa::Importer* imp = m_registry.forFile(file);
 		if (!imp) {
-			return error = "取り込めない種類のファイルです: " + sa::pathToUtf8(file.filename()), false;
+			return error = tr(Msg::ImportTypeUnsupported, sa::pathToUtf8(file.filename())), false;
 		}
 
 		// 参照しているファイル (モデルのテクスチャ、glTF の .bin)
@@ -168,19 +171,19 @@ namespace Studio
 		}
 		fs::create_directories(destDir, ec);
 		if (!fs::copy_file(file, dest, fs::copy_options::overwrite_existing, ec)) {
-			return error = "コピーできません: " + sa::pathToUtf8(file) + " (" + ec.message() + ")", false;
+			return error = tr(Msg::CopyFailed, sa::pathToUtf8(file), ec.message()), false;
 		}
 
 		const fs::path srcDir = file.parent_path();
 		for (const std::string& ref : refs) {
 			const fs::path rel = sa::pathFromUtf8(ref).lexically_normal();
 			if (rel.empty() || rel.is_absolute() || rel.has_root_name() || *rel.begin() == "..") {
-				result.warnings.push_back("元のフォルダの外のファイルはコピーしません: " + ref);
+				result.warnings.push_back(tr(Msg::ImportOutsideSkipped, ref));
 				continue;
 			}
 			const fs::path from = srcDir / rel;
 			if (!fs::is_regular_file(from, ec)) {
-				result.warnings.push_back("参照しているファイルがありません: " + ref);
+				result.warnings.push_back(tr(Msg::ImportReferenceMissing, ref));
 				continue;
 			}
 			const fs::path to = destDir / rel;
@@ -189,41 +192,41 @@ namespace Studio
 			}
 			fs::create_directories(to.parent_path(), ec);
 			if (!fs::copy_file(from, to, ec)) {
-				result.warnings.push_back("コピーできません: " + ref + " (" + ec.message() + ")");
+				result.warnings.push_back(tr(Msg::CopyFailed, ref, ec.message()));
 				continue;
 			}
 			result.copied.push_back(sa::genericUtf8(to.lexically_relative(m_root)));
 		}
 
-		sa::Diagnostics diag;
+		AssetDiagnostics diag;
 		rescan(diag);
 		for (auto& w : diag.warnings) { result.warnings.push_back(w); }
 		result.path = sa::genericUtf8(dest.lexically_relative(m_root));
 		const sa::AssetRecord* r = m_db->findByPath(result.path);
 		if (!r) {
-			return error = "取り込んだファイルが一覧にありません: " + result.path, false;
+			return error = tr(Msg::ImportNotListed, result.path), false;
 		}
 		result.id = r->id.toString();
 		return true;
 	}
 
-	bool ProjectAssets::importLink(const fs::path& file, ImportResult& result, std::string& error)
+	bool ProjectAssets::importLink(const fs::path& file, ImportResult& result, Text& error)
 	{
 		result = {};
 		if (!isOpen()) {
-			return error = "プロジェクトを開いていません", false;
+			return error = tr(Msg::ProjectNotOpen), false;
 		}
 		const sa::Importer* imp = m_registry.forFile(file);
 		if (!imp) {
-			return error = "取り込めない種類のファイルです: " + sa::pathToUtf8(file.filename()), false;
+			return error = tr(Msg::ImportTypeUnsupported, sa::pathToUtf8(file.filename())), false;
 		}
 		const auto [stem, ext] = splitName(file, *imp);
 		const std::string metaName = sa::genericUtf8(uniqueName(m_root, stem, ext).lexically_relative(m_root));
 		sa::Guid id;
-		if (!m_db->linkExternal(file, metaName, id, error)) {
+		if (!m_db->linkExternal(file, metaName, id, RawError(error))) {
 			return false;
 		}
-		sa::Diagnostics diag;
+		AssetDiagnostics diag;
 		rescan(diag);
 		for (auto& w : diag.warnings) { result.warnings.push_back(w); }
 		result.id   = id.toString();
@@ -231,38 +234,44 @@ namespace Studio
 		return true;
 	}
 
-	std::shared_ptr<const sa::Model> ProjectAssets::loadModel(const sa::AssetRecord& record, const fs::path& cacheDir, sa::Diagnostics& diag) const
+	std::shared_ptr<const sa::Model> ProjectAssets::loadModel(const sa::AssetRecord& record, const fs::path& cacheDir, AssetDiagnostics& diag) const
 	{
 		if (record.meta.importer != "model") {
-			return diag.error(record.path + ": モデルではありません (" + record.meta.importer + ")"), nullptr;
+			return diag.errors.push_back(tr(Msg::RecordNotModel, record.path, record.meta.importer)), nullptr;
 		}
 		// import はデータベースの表を使わないので、別の入れ物で呼ぶ (UI スレッドの scan と同時でもよい)
 		const sa::AssetDatabase db(m_registry);
 		fs::path artifact;
-		if (!db.import(record, cacheDir, artifact, diag)) {
+		sa::Diagnostics d;
+		const bool imported = db.import(record, cacheDir, artifact, d);
+		diag.add(d);
+		if (!imported) {
 			return nullptr;
 		}
 		auto model = std::make_shared<sa::Model>();
-		std::string error;
-		if (!sa::loadModel(artifact, *model, &error)) {
-			return diag.error(record.path + ": キャッシュを読めません: " + error), nullptr;
+		Text error;
+		if (!sa::loadModel(artifact, *model, RawError(error))) {
+			return diag.errors.push_back(tr(Msg::CacheUnreadable, record.path, error)), nullptr;
 		}
 		return model;
 	}
-	std::shared_ptr<const sa::Texture> ProjectAssets::loadTexture(const sa::AssetRecord& record, const fs::path& cacheDir, sa::Diagnostics& diag) const
+	std::shared_ptr<const sa::Texture> ProjectAssets::loadTexture(const sa::AssetRecord& record, const fs::path& cacheDir, AssetDiagnostics& diag) const
 	{
 		if (record.meta.importer != "texture") {
-			return diag.error(record.path + ": テクスチャではありません (" + record.meta.importer + ")"), nullptr;
+			return diag.errors.push_back(tr(Msg::RecordNotTexture, record.path, record.meta.importer)), nullptr;
 		}
 		const sa::AssetDatabase db(m_registry);
 		fs::path artifact;
-		if (!db.import(record, cacheDir, artifact, diag)) {
+		sa::Diagnostics d;
+		const bool imported = db.import(record, cacheDir, artifact, d);
+		diag.add(d);
+		if (!imported) {
 			return nullptr;
 		}
 		auto texture = std::make_shared<sa::Texture>();
-		std::string error;
-		if (!sa::loadTexture(artifact, *texture, &error)) {
-			return diag.error(record.path + ": キャッシュを読めません: " + error), nullptr;
+		Text error;
+		if (!sa::loadTexture(artifact, *texture, RawError(error))) {
+			return diag.errors.push_back(tr(Msg::CacheUnreadable, record.path, error)), nullptr;
 		}
 		return texture;
 	}

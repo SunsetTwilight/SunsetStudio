@@ -11,6 +11,7 @@
 #include "OrbitCamera.h"
 
 #include "gfx/core/GraphicsEngine.h"
+#include "services/Text.h"
 
 #include <string>
 #include <vector>
@@ -29,7 +30,7 @@ namespace Studio
 			Mat4         world;
 		};
 
-		bool init(GraphicsEngine& engine, std::string& error);
+		bool init(GraphicsEngine& engine, Text& error);
 		void shutdown(GraphicsEngine& engine);
 
 		// rt (w x h) に meshes を描く。meshes が空なら何もしない

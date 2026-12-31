@@ -51,7 +51,7 @@ namespace Studio
 		struct InitResult
 		{
 			bool        ok = false;
-			std::string error;
+			Text error;
 			std::string adapter;
 			GraphicsAPI api = GraphicsAPI::Auto;
 		};
@@ -77,7 +77,7 @@ namespace Studio
 			std::function<void(const std::string& level, const Text& text)>       log;       // ビューポートの状態など
 			std::function<void(uint64_t revision)>                                       graphChanged;   // グラフが切り替わった (読み直し / 編集)
 			// リソースビューアー: カーソルの下のピクセルの値 (probe.valid = false なら値はない) と、表示できない理由 (約 10 回 / 秒)
-			std::function<void(const ResourceViewer::Probe& probe, const std::string& status)> viewer;
+			std::function<void(const ResourceViewer::Probe& probe, const Text& status)> viewer;
 			// ビューポートのクリックで選んだ物体 (空なら何もないところ)
 			std::function<void(const std::string& id)> picked;
 			// ギズモで物体を動かしている (done = false。約 30 回 / 秒)、離した (done = true)、取り消した (値は始める前)
@@ -87,7 +87,7 @@ namespace Studio
 			// 描画ノードのリソースが使うテクスチャで、まだ届いていないもの (アセットの ID)
 			std::function<void(const std::vector<std::string>& ids)> texturesNeeded;
 			// プレビューの表示できない理由が変わった (空なら表示できている)
-			std::function<void(uint32_t id, const std::string& status)> previewStatus;
+			std::function<void(uint32_t id, const Text& status)> previewStatus;
 			// パイプライン / グラフのファイルを読み直した (保存していない変更を調べ直す)
 			std::function<void()> assetsReloaded;
 		};
@@ -111,7 +111,7 @@ namespace Studio
 
 		// プロジェクトのアセットでシーンを作り直す (前のシーンとシェーダーは破棄する)。
 		// done は描画スレッドから呼ばれる (ok = false なら error に理由。シーンはない状態になる)
-		void openProject(std::filesystem::path assetRoot, std::string graphFile, std::function<void(bool ok, const std::string& error)> done);
+		void openProject(std::filesystem::path assetRoot, std::string graphFile, std::function<void(bool ok, const Text& error)> done);
 		// シーンを破棄する (プロジェクトを閉じる)。done は描画スレッドから呼ばれる
 		void closeProject(std::function<void()> done);
 
@@ -191,7 +191,7 @@ namespace Studio
 			uint32_t                  w = 0, h = 0;
 			ResourceViewer::Settings  settings;
 			ResourceViewer::ViewCache cache;
-			std::string               status;
+			Text                      status;
 			bool                      reported = false;
 		};
 		std::vector<Preview> m_previews;

@@ -25,18 +25,18 @@ namespace Studio
 		}
 	} // namespace
 
-	bool resolveAssetPath(const fs::path& root, const std::string& rel, fs::path& out, std::string& error)
+	bool resolveAssetPath(const fs::path& root, const std::string& rel, fs::path& out, Text& error)
 	{
 		if (rel.empty()) {
-			return error = "パスがありません", false;
+			return error = tr(Msg::PathEmpty), false;
 		}
 		const fs::path r = fromUtf8(rel);
 		if (r.is_absolute() || r.has_root_name() || r.has_root_directory()) {
-			return error = "アセットのフォルダからの相対パスにしてください: " + rel, false;
+			return error = tr(Msg::PathNotRelative, rel), false;
 		}
 		const fs::path normal = r.lexically_normal();
 		if (normal.empty() || *normal.begin() == "..") {
-			return error = "アセットのフォルダの外は扱えません: " + rel, false;
+			return error = tr(Msg::PathOutside, rel), false;
 		}
 		out = (root / normal).lexically_normal();
 		return true;
@@ -55,7 +55,7 @@ namespace Studio
 	{
 		std::vector<std::string> out;
 		fs::path base;
-		std::string error;
+		Text error;
 		if (!resolveAssetPath(root, dir.empty() ? "." : dir, base, error)) {
 			return out;
 		}

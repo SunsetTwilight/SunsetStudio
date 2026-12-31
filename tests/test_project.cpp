@@ -29,10 +29,10 @@ namespace
 		std::ofstream(p, std::ios::binary) << text;
 	}
 
-	bool hasPrefix(const std::vector<std::string>& v, const char* prefix)
+	bool hasPrefix(const std::vector<Text>& v, const char* prefix)
 	{
 		for (const auto& s : v) {
-			if (s.rfind(prefix, 0) == 0) {
+			if (s.str().rfind(prefix, 0) == 0) {
 				return true;
 			}
 		}
@@ -94,7 +94,7 @@ TEST_CASE("プロジェクト: テンプレートから作って開く")
 	writeText(tmpl / "shaders" / "a.hlsl", "// a");
 
 	Project p;
-	std::string error;
+	Text error;
 	REQUIRE_MESSAGE(createProject(root / "projects", "MyGame", tmpl, "0.3", p, error), error);
 	CHECK(p.file == (root / "projects" / "MyGame" / "MyGame.sunsetproj").lexically_normal());
 	CHECK(p.assetRoot() == p.dir());   // version 2: 直下に並べる
@@ -155,7 +155,7 @@ TEST_CASE("プロジェクト: 空のテンプレート (背景だけのグラ�
 	REQUIRE(fs::is_directory(tmpl));
 
 	Project p;
-	std::string error;
+	Text error;
 	REQUIRE_MESSAGE(createProject(root, "Empty", tmpl, "0.3", p, error), error);
 	Project opened;
 	ProjectDiagnostics diag;
@@ -276,7 +276,7 @@ TEST_CASE("プロジェクト: version 1 (Assets/) を開いて、新しい構�
 	CHECK(p.assetRoot() == (root / "Old" / "Assets").lexically_normal());
 
 	std::vector<std::string> moved;
-	std::string error;
+	Text error;
 	REQUIRE_MESSAGE(migrateProjectLayout(p, moved, error), error);
 	std::sort(moved.begin(), moved.end());
 	CHECK(moved == std::vector<std::string>{ "graphs", "shaders" });
@@ -314,9 +314,9 @@ TEST_CASE("プロジェクト: 直下に同じ名前があれば、何も動か�
 	ProjectDiagnostics diag;
 	REQUIRE(loadProject(file, p, diag));
 	std::vector<std::string> moved;
-	std::string error;
+	Text error;
 	CHECK_FALSE(migrateProjectLayout(p, moved, error));
-	CHECK(error.find("shaders") != std::string::npos);
+	CHECK(error.str().find("shaders") != std::string::npos);
 	CHECK(moved.empty());
 	CHECK(p.desc.legacyLayout());
 	CHECK(fs::exists(root / "Old" / "Assets" / "graphs" / "viewport.json"));

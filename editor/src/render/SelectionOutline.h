@@ -12,6 +12,7 @@
 #include "OrbitCamera.h"
 
 #include "gfx/core/GraphicsEngine.h"
+#include "services/Text.h"
 
 #include <string>
 
@@ -20,7 +21,7 @@ namespace Studio
 	class SelectionOutline
 	{
 	public:
-		bool init(GraphicsEngine& engine, std::string& error);
+		bool init(GraphicsEngine& engine, Text& error);
 		void shutdown(GraphicsEngine& engine);
 
 		// rt (w x h) に、viewProj × world の箱の辺を描く。color が nullptr なら橙 (選択の色)

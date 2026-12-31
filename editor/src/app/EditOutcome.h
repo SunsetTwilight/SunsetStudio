@@ -7,6 +7,7 @@
 // ============================================================
 #include "EditorApp.h"
 #include "GraphPrepare.h"
+#include "services/Text.h"
 
 namespace Studio
 {
@@ -15,10 +16,10 @@ namespace Studio
 	{
 		bool                     ok   = false;
 		BridgeError              code = BridgeError::InvalidParams;
-		std::string              message;
+		Text              message;
 		Json                     result;
 		Json                     before, after;   // 履歴に入れる内容
-		std::vector<std::string> warnings;
+		std::vector<Text> warnings;
 		PipelineEdits            pipelines;       // グラフと一緒に変えたパイプライン
 	};
 

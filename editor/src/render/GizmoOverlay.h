@@ -13,6 +13,7 @@
 #include "services/Gizmo.h"
 
 #include "gfx/core/GraphicsEngine.h"
+#include "services/Text.h"
 
 #include <string>
 #include <vector>
@@ -22,7 +23,7 @@ namespace Studio
 	class GizmoOverlay
 	{
 	public:
-		bool init(GraphicsEngine& engine, std::string& error);
+		bool init(GraphicsEngine& engine, Text& error);
 		void shutdown(GraphicsEngine& engine);
 		// 1 フレームに 1 回だけ呼ぶ (定数バッファは 1 つ)
 		void record(GraphicsEngine& engine, ICommandBuffer* cb, IRenderTarget* rt, uint32_t w, uint32_t h, const std::vector<GizmoShape>& shapes);

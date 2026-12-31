@@ -6,6 +6,7 @@
 // ============================================================
 #include "render/ViewportRenderer.h"
 #include "services/UndoStack.h"
+#include "services/Text.h"
 
 #include <map>
 #include <string>
@@ -21,7 +22,7 @@ namespace Studio
 	struct PipelineEdits
 	{
 		std::map<std::string, std::pair<Json, Json>> items;
-		std::vector<std::string>                     warnings;
+		std::vector<Text> warnings;
 	};
 
 	// グラフを切り替える前の準備: シェーダーの宣言に合わせてパイプラインの場所を足し、〇を足し、定数とサンプラーのつながりを反映する

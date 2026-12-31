@@ -22,13 +22,10 @@ namespace Studio
 {
 	namespace
 	{
-		std::string previewTitle(const ResourceViewer::Settings& s, const std::string& status)
+		std::string previewTitle(const ResourceViewer::Settings& s, const Text& status)
 		{
-			std::string t = ResourceViewer::label(s) + " - プレビュー - SunsetEditor";
-			if (!status.empty()) {
-				t = ResourceViewer::label(s) + " (表示できません: " + status + ") - プレビュー - SunsetEditor";
-			}
-			return t;
+			const Text label = ResourceViewer::label(s);
+			return (status.empty() ? tr(Msg::PreviewTitle, label) : tr(Msg::PreviewTitleFailed, label, status)).str();
 		}
 
 		// JS のスクリーン座標 (CSS px) を物理ピクセルにする。なければ -1
@@ -61,6 +58,18 @@ namespace Studio
 		m_host.emit("preview.changed", previewsJson());
 	}
 
+	void EditorApp::updateWindowTitles()
+	{
+		for (const PreviewEntry& e : m_windows.previews) {
+			if (!e.closing && !e.window->isChild()) {
+				e.window->setTitle(previewTitle(e.settings, e.status));
+			}
+		}
+		if (m_windows.viewportFrame) {
+			m_windows.viewportFrame->setTitle(tr(Msg::ViewportWindowTitle).str());
+		}
+	}
+
 	void EditorApp::closePreview(uint32_t id)
 	{
 		const auto it = std::find_if(m_windows.previews.begin(), m_windows.previews.end(), [id](const PreviewEntry& e) { return e.id == id; });
@@ -88,7 +97,7 @@ namespace Studio
 		}
 	}
 
-	void EditorApp::onPreviewStatus(uint32_t id, const std::string& status)
+	void EditorApp::onPreviewStatus(uint32_t id, const Text& status)
 	{
 		const auto it = std::find_if(m_windows.previews.begin(), m_windows.previews.end(), [id](const PreviewEntry& e) { return e.id == id; });
 		if (it == m_windows.previews.end() || it->closing) {
@@ -106,10 +115,10 @@ namespace Studio
 		checkSmokeTest();
 	}
 
-	void EditorApp::floatViewport(bool floating, int x, int y, std::function<void(bool, const std::string&)> done)
+	void EditorApp::floatViewport(bool floating, int x, int y, std::function<void(bool, const Text&)> done)
 	{
 		if (m_windows.viewportBusy) {
-			return done(false, "ビューポートを移しています");
+			return done(false, tr(Msg::ViewportMoving));
 		}
 		if (floating == static_cast<bool>(m_windows.viewportFrame)) {
 			if (m_windows.viewportFrame) {
@@ -134,12 +143,12 @@ namespace Studio
 						m_viewport.setRect(0, 0, static_cast<int>(w), static_cast<int>(h), w > 0 && h > 0);
 						m_render.wake();
 					};
-					cb.close = [this] { floatViewport(false, -1, -1, [](bool, const std::string&) {}); };
+					cb.close = [this] { floatViewport(false, -1, -1, [](bool, const Text&) {}); };
 					const int w = lastW >= 64 ? static_cast<int>(lastW) : 960;
 					const int h = lastH >= 64 ? static_cast<int>(lastH) : 600;
-					if (!frame->create(m_host.nativeWindow(), "ビューポート - SunsetEditor", x, y, w, h, std::move(cb))) {
+					if (!frame->create(m_host.nativeWindow(), tr(Msg::ViewportWindowTitle).str(), x, y, w, h, std::move(cb))) {
 						m_host.emit("viewport.changed", { { "floating", false } });
-						return done(false, "ウィンドウを作れません");
+						return done(false, tr(Msg::WindowCreateFailed));
 					}
 					m_viewport.reparent(frame->nativeHandle());
 					m_windows.viewportFrame = std::move(frame);
@@ -204,13 +213,13 @@ namespace Studio
 		});
 		b.registerMethod("window.startResize", [this](const Json& p, Bridge::Reply r) {
 			if (!m_host.startResize(p.value("edge", std::string()))) {
-				return r.error(BridgeError::InvalidParams, "edge は top / topleft / topright です (最大化しているときは使えません)");
+				return r.error(BridgeError::InvalidParams, tr(Msg::ResizeEdgeInvalid));
 			}
 			r.ok(Json::object());
 		});
 		b.registerMethod("window.devTools", [this](const Json&, Bridge::Reply r) {
 			if (!m_host.openDevTools()) {
-				return r.error(BridgeError::Unavailable, "開発者ツールは使えません (--devtools か STUDIO_DEVTOOLS=1 で起動してください)");
+				return r.error(BridgeError::Unavailable, tr(Msg::DevToolsUnavailable));
 			}
 			r.ok(Json::object());
 		});
@@ -218,22 +227,22 @@ namespace Studio
 		// リソースを別ウィンドウに表示する。同じリソースのウィンドウがあれば、設定を変えて前に出す
 		b.registerMethod("preview.open", [this](const Json& p, Bridge::Reply r) {
 			if (!m_project) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 			}
 			ResourceViewer::Settings s;
 			s.enabled = true;
-			std::string error;
+			Text error;
 			if (!applyViewerPatch(p, s, error)) {
 				return r.error(BridgeError::InvalidParams, error);
 			}
 			if (s.resource.empty()) {
-				return r.error(BridgeError::InvalidParams, "resource がありません");
+				return r.error(BridgeError::InvalidParams, tr(Msg::ResourceParamMissing));
 			}
 			s.enabled = true;
 			s.pinX = s.pinY = -1;
 			const std::string mode = p.value("mode", "window");
 			if (mode != "window" && mode != "panel") {
-				return r.error(BridgeError::InvalidParams, "mode は window か panel です");
+				return r.error(BridgeError::InvalidParams, tr(Msg::PreviewModeInvalid));
 			}
 			const bool panel = mode == "panel";
 			// 別ウィンドウは同じリソースなら 1 つにする (タブはパネルごとに別)
@@ -265,7 +274,7 @@ namespace Studio
 			const bool created = panel ? entry.window->createChild(m_host.nativeWindow(), std::move(cb))
 			                           : entry.window->create(m_host.nativeWindow(), previewTitle(s, {}), x, y, w, h, std::move(cb));
 			if (!created) {
-				return r.error(BridgeError::Internal, "プレビューのウィンドウを作れません");
+				return r.error(BridgeError::Internal, tr(Msg::PreviewWindowFailed));
 			}
 			m_render.addPreview(id, entry.window.get(), s);
 			m_windows.previews.push_back(std::move(entry));
@@ -279,10 +288,10 @@ namespace Studio
 			const uint32_t id = p.value("id", 0u);
 			const auto it = std::find_if(m_windows.previews.begin(), m_windows.previews.end(), [id](const PreviewEntry& e) { return e.id == id && !e.closing; });
 			if (it == m_windows.previews.end()) {
-				return r.error(BridgeError::InvalidParams, "そのプレビューはありません");
+				return r.error(BridgeError::InvalidParams, tr(Msg::PreviewNotFound));
 			}
 			ResourceViewer::Settings s = it->settings;
-			std::string error;
+			Text error;
 			if (!applyViewerPatch(p, s, error)) {
 				return r.error(BridgeError::InvalidParams, error);
 			}
@@ -299,7 +308,7 @@ namespace Studio
 			const uint32_t id = p.value("id", 0u);
 			const auto it = std::find_if(m_windows.previews.begin(), m_windows.previews.end(), [id](const PreviewEntry& e) { return e.id == id && !e.closing; });
 			if (it == m_windows.previews.end() || !it->window->isChild()) {
-				return r.error(BridgeError::InvalidParams, "そのタブのプレビューはありません");
+				return r.error(BridgeError::InvalidParams, tr(Msg::PreviewTabNotFound));
 			}
 			try {
 				const double dpr = p.value("dpr", 1.0);
@@ -310,7 +319,7 @@ namespace Studio
 				const int y2 = static_cast<int>(std::lround((fy + p.at("height").get<double>()) * dpr));
 				it->window->setRect(x, y, std::max(0, x2 - x), std::max(0, y2 - y), p.value("visible", true));
 			} catch (const std::exception& e) {
-				return r.error(BridgeError::InvalidParams, std::string("値が不正です: ") + e.what());
+				return r.error(BridgeError::InvalidParams, tr(Msg::ValueInvalidReason, e.what()));
 			}
 			m_render.wake();
 			r.ok(Json::object());
@@ -331,7 +340,7 @@ namespace Studio
 			const bool floating = p.value("floating", true);
 			int x = -1, y = -1;
 			screenPoint(p, x, y);
-			floatViewport(floating, x, y, [this, r](bool ok, const std::string& error) {
+			floatViewport(floating, x, y, [this, r](bool ok, const Text& error) {
 				if (!ok) {
 					return r.error(BridgeError::Unavailable, error);
 				}

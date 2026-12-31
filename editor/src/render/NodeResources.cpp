@@ -88,16 +88,16 @@ namespace Studio
 		m_engine = nullptr;
 	}
 
-	void NodeResources::error(const std::string& text)
+	void NodeResources::error(const Text& text)
 	{
-		if (m_reported.insert(text).second) {
+		if (m_reported.insert(text.json().dump()).second) {
 			m_errors.push_back(text);
 		}
 	}
 
-	std::vector<std::string> NodeResources::takeErrors()
+	std::vector<Text> NodeResources::takeErrors()
 	{
-		std::vector<std::string> out;
+		std::vector<Text> out;
 		out.swap(m_errors);
 		return out;
 	}
@@ -114,7 +114,7 @@ namespace Studio
 		if (it == m_interfaces.end()) {
 			it = m_interfaces.emplace(key, build(pass)).first;
 			if (!it->second.ok) {
-				error("描画ノード " + pass.name + ": " + it->second.error);
+				error(tr(Msg::DrawNodeProblem, pass.name, it->second.error));
 			}
 		}
 		return it->second;
@@ -125,7 +125,7 @@ namespace Studio
 		Interface itf;
 		const Gfx::Rg::PipelineAsset* asset = m_pipelines->asset(pass.pipeline);
 		if (!asset) {
-			return itf.error = "パイプライン '" + pass.pipeline + "' を読めません", itf;
+			return itf.error = tr(Msg::PipelineLoadFailed, pass.pipeline), itf;
 		}
 		const GfxBindingLayoutDesc& layout = asset->layout;
 
@@ -183,8 +183,7 @@ namespace Studio
 					at = start + dr.numDescriptors;
 				}
 				if (!ok) {
-					return itf.error = "パイプライン '" + pass.pipeline + "' のルートパラメーター " + std::to_string(i) +
-					                   " (SRV 以外か上限なしのテーブル) は、物体ごとにはまだつなげません", itf;
+					return itf.error = tr(Msg::ParamTableUnsupported, pass.pipeline, i), itf;
 				}
 				table.size = at;
 				for (const auto& r : refls) {
@@ -207,8 +206,7 @@ namespace Studio
 				std::sort(table.textures.begin(), table.textures.end(), [](const Texture& a, const Texture& b) { return a.slot < b.slot; });
 				itf.tables.push_back(std::move(table));
 			} else {
-				return itf.error = "パイプライン '" + pass.pipeline + "' のルートパラメーター " + std::to_string(i) +
-				                   " (ルート定数 / ルートの SRV・UAV) は、物体ごとにはまだつなげません", itf;
+				return itf.error = tr(Msg::ParamRootUnsupported, pass.pipeline, i), itf;
 			}
 		}
 		itf.ok = true;
@@ -226,7 +224,7 @@ namespace Studio
 		l.size = 16;
 		if (const Gfx::Rg::PipelineAsset* a = m_pipelines->asset(pass.pipeline)) {
 			std::vector<std::unique_ptr<GfxShaderReflection>> refls;
-			std::string err;
+			Text err;
 			const std::pair<const Gfx::Rg::ShaderStageAsset*, ShaderStage> stages[] = {
 				{ &a->vs, ShaderStage::Vertex }, { &a->ps, ShaderStage::Fragment }, { &a->cs, ShaderStage::Compute } };
 			for (const auto& [st, stage] : stages) {
@@ -241,7 +239,7 @@ namespace Studio
 		return m_layouts[key] = l;
 	}
 
-	std::unique_ptr<GfxShaderReflection> NodeResources::reflectStage(const Gfx::Rg::ShaderStageAsset& st, ShaderStage stage, std::string& error)
+	std::unique_ptr<GfxShaderReflection> NodeResources::reflectStage(const Gfx::Rg::ShaderStageAsset& st, ShaderStage stage, Text& error)
 	{
 		ShaderLibrary::Options opts;
 		opts.entryPoint = st.entry;
@@ -249,11 +247,11 @@ namespace Studio
 		opts.defines    = st.defines;
 		const ShaderHandle h = m_shaders->load(Gfx::Rg::pathFromUtf8(st.file), stage, opts);
 		if (!h.valid()) {
-			return error = "シェーダー '" + st.file + "': " + m_shaders->lastError(), nullptr;
+			return error = tr(Msg::ShaderProblem, st.file, m_shaders->lastError()), nullptr;
 		}
 		auto r = std::make_unique<GfxShaderReflection>();
 		if (!m_engine->getShaderReflection(h, *r)) {
-			return error = "シェーダー '" + st.file + "' のリフレクションを取れません", nullptr;
+			return error = tr(Msg::ShaderReflectionFailed, st.file), nullptr;
 		}
 		return r;
 	}

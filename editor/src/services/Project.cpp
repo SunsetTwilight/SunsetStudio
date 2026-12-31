@@ -57,7 +57,7 @@ namespace Studio
 	{
 		const size_t errorsBefore = diag.errors.size();
 		if (!json.is_object()) {
-			diag.errors.push_back("(root): オブジェクトが必要です");
+			diag.errors.push_back(tr(Msg::NeedObject, "(root)"));
 			return false;
 		}
 		ProjectDesc d;
@@ -67,17 +67,17 @@ namespace Studio
 			if (v.is_string()) {
 				dst = v.get<std::string>();
 			} else {
-				diag.errors.push_back(path + ": 文字列が必要です");
+				diag.errors.push_back(tr(Msg::NeedString, path));
 			}
 		};
 		for (const auto& [key, v] : json.items()) {
 			if (key == "version") {
 				if (!v.is_number_integer()) {
-					diag.errors.push_back("version: 整数が必要です");
+					diag.errors.push_back(tr(Msg::NeedInteger, "version"));
 				} else {
 					d.version = v.get<int>();
 					if (d.version > k_ProjectVersion) {
-						diag.warnings.push_back("version: 新しい形式のプロジェクトです。知らない項目は無視します");
+						diag.warnings.push_back(tr(Msg::ProjectNewerFormat, "version"));
 					}
 				}
 			} else if (key == "name")   {
@@ -88,39 +88,39 @@ namespace Studio
 				str(v, "assets", d.assets);
 				hasAssets = true;
 			} else if (key == "viewport") {
-				if (!v.is_object()) { diag.errors.push_back("viewport: オブジェクトが必要です"); continue; }
+				if (!v.is_object()) { diag.errors.push_back(tr(Msg::NeedObject, "viewport")); continue; }
 				for (const auto& [k2, v2] : v.items()) {
 					if (k2 == "graph") {
 						str(v2, "viewport.graph", d.viewportGraph);
 					} else if (k2 == "scene") {
 						str(v2, "viewport.scene", d.viewportScene);
 					} else {
-						diag.warnings.push_back("viewport." + k2 + ": 知らないキーなので無視します");
+						diag.warnings.push_back(tr(Msg::UnknownKey, "viewport." + k2));
 					}
 				}
 			} else {
-				diag.warnings.push_back(key + ": 知らないキーなので無視します");
+				diag.warnings.push_back(tr(Msg::UnknownKey, key));
 			}
 		}
 		if (d.version >= 2) {
 			if (hasAssets && d.assets != ".") {
-				diag.warnings.push_back("assets: version 2 ではプロジェクトのフォルダが起点なので無視します");
+				diag.warnings.push_back(tr(Msg::ProjectAssetsIgnored, "assets"));
 			}
 			d.assets = ".";
 		} else if (!hasAssets) {
 			d.assets = "Assets";
 		}
 		if (d.assets.empty()) {
-			diag.errors.push_back("assets: アセットのフォルダが空です");
+			diag.errors.push_back(tr(Msg::ProjectAssetsEmpty, "assets"));
 		}
 		if (pathFromUtf8(d.assets).is_absolute()) {
-			diag.errors.push_back("assets: プロジェクトファイルからの相対パスにしてください");
+			diag.errors.push_back(tr(Msg::ProjectPathNotRelative, "assets"));
 		}
 		if (d.viewportGraph.empty()) {
-			diag.errors.push_back("viewport.graph: ビューポートのグラフが空です");
+			diag.errors.push_back(tr(Msg::ProjectGraphEmpty, "viewport.graph"));
 		}
 		if (d.viewportScene.empty()) {
-			diag.errors.push_back("viewport.scene: シーンが空です");
+			diag.errors.push_back(tr(Msg::ProjectSceneEmpty, "viewport.scene"));
 		}
 		if (diag.errors.size() != errorsBefore) {
 			return false;
@@ -154,7 +154,7 @@ namespace Studio
 		}
 	} // namespace
 
-	bool writeTextAtomic(const fs::path& p, const std::string& text, std::string& error)
+	bool writeTextAtomic(const fs::path& p, const std::string& text, Text& error)
 	{
 		std::error_code ec;
 		if (p.has_parent_path()) {
@@ -165,14 +165,14 @@ namespace Studio
 		{
 			std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
 			if (!f || !(f << text)) {
-				error = "書き込めません: " + pathToUtf8(tmp);
+				error = tr(Msg::FileWriteFailed, pathToUtf8(tmp));
 				return false;
 			}
 		}
 		fs::rename(tmp, p, ec);
 		if (ec) {
 			fs::remove(tmp, ec);
-			error = "置き換えに失敗しました: " + pathToUtf8(p);
+			error = tr(Msg::FileReplaceFailed, pathToUtf8(p));
 			return false;
 		}
 		return true;
@@ -182,7 +182,7 @@ namespace Studio
 	{
 		std::string text;
 		if (!Gfx::Rg::readTextFile(file, text)) {
-			diag.errors.push_back("プロジェクトファイルを読めません: " + pathToUtf8(file));
+			diag.errors.push_back(tr(Msg::ProjectFileUnreadable, pathToUtf8(file)));
 			return false;
 		}
 		Json json;
@@ -200,7 +200,7 @@ namespace Studio
 			desc.name = pathToUtf8(file.stem());
 		}
 		if (!currentEngine.empty() && !desc.engine.empty() && compareVersion(desc.engine, currentEngine) > 0) {
-			diag.warnings.push_back("engine: プロジェクトはエンジン " + desc.engine + " で作られています (このエディターは " + currentEngine + ")");
+			diag.warnings.push_back(tr(Msg::ProjectEngineDiffers, "engine", desc.engine, currentEngine));
 		}
 
 		Project p;
@@ -208,29 +208,29 @@ namespace Studio
 		p.desc = std::move(desc);
 		std::error_code ec;
 		if (!fs::is_directory(p.assetRoot(), ec)) {
-			diag.errors.push_back("assets: フォルダがありません: " + pathToUtf8(p.assetRoot()));
+			diag.errors.push_back(tr(Msg::ProjectFolderMissing, "assets", pathToUtf8(p.assetRoot())));
 			return false;
 		}
 		out = std::move(p);
 		return true;
 	}
 
-	bool saveProject(const Project& project, std::string& error)
+	bool saveProject(const Project& project, Text& error)
 	{
 		return writeTextAtomic(project.file, projectToJson(project.desc).dump(2) + "\n", error);
 	}
 
-	bool migrateProjectLayout(Project& project, std::vector<std::string>& moved, std::string& error)
+	bool migrateProjectLayout(Project& project, std::vector<std::string>& moved, Text& error)
 	{
 		moved.clear();
 		if (!project.desc.legacyLayout()) {
-			return error = "すでに新しい構成です", false;
+			return error = tr(Msg::LayoutAlreadyNew), false;
 		}
 		std::error_code ec;
 		const fs::path src = project.assetRoot();
 		const fs::path dst = project.dir();
 		if (src == dst || !fs::is_directory(src, ec)) {
-			return error = "アセットのフォルダがありません: " + pathToUtf8(src), false;
+			return error = tr(Msg::AssetFolderMissing, pathToUtf8(src)), false;
 		}
 
 		// 先に、直下に同じ名前のものがないかを全部確かめる (何も動かさずに失敗する)
@@ -244,11 +244,12 @@ namespace Studio
 			}
 		}
 		if (ec) {
-			return error = "アセットのフォルダを読めません: " + ec.message(), false;
+			return error = tr(Msg::AssetFolderUnreadable, ec.message()), false;
 		}
 		if (!conflicts.empty()) {
-			error = "プロジェクトの直下に同じ名前のものがあるので移せません:";
-			for (const auto& c : conflicts) { error += " " + c; }
+			std::string names;
+			for (const auto& c : conflicts) { names += (names.empty() ? "" : " ") + c; }
+			error = tr(Msg::LayoutNameConflict, names);
 			return false;
 		}
 
@@ -258,7 +259,7 @@ namespace Studio
 			const fs::path to = dst / from.filename();
 			fs::rename(from, to, ec);
 			if (ec) {
-				error = "移せません: " + pathToUtf8(from.filename()) + " (" + ec.message() + ")";
+				error = tr(Msg::LayoutMoveFailed, pathToUtf8(from.filename()), ec.message());
 				for (auto it = done.rbegin(); it != done.rend(); ++it) {
 					std::error_code ec2;
 					fs::rename(dst / it->filename(), *it, ec2);
@@ -270,7 +271,7 @@ namespace Studio
 		}
 		fs::remove(src, ec);   // 空になった Assets/ (Windows では assets/ と同じ名前になるので、先に消す)
 		if (ec) {
-			return error = "Assets/ を消せません (中身は移しました): " + ec.message(), false;
+			return error = tr(Msg::LayoutCleanupFailed, ec.message()), false;
 		}
 		for (const char* d : { "scenes", "graphs", "lights", "pipelines", "shaders", "assets" }) {
 			fs::create_directories(dst / d, ec);
@@ -290,62 +291,62 @@ namespace Studio
 		if (ignore.find("Cache/") == std::string::npos) {
 			if (!ignore.empty() && ignore.back() != '\n') { ignore += "\n"; }
 			ignore += ignore.find("Saved/") == std::string::npos ? k_GitIgnore : "Cache/\n";
-			std::string e2;
+			Text e2;
 			writeTextAtomic(dst / ".gitignore", ignore, e2);
 		}
 		project = std::move(updated);
 		return true;
 	}
 
-	bool isValidProjectName(const std::string& name, std::string* why)
+	bool isValidProjectName(const std::string& name, Text* why)
 	{
-		auto fail = [&](const char* w) { if (why) { *why = w; } return false; };
-		if (name.empty())        { return fail("名前が空です"); }
-		if (name.size() > 100)   { return fail("名前が長すぎます (100 バイトまで)"); }
+		auto fail = [&](const Text& w) { if (why) { *why = w; } return false; };
+		if (name.empty())        { return fail(tr(Msg::NameEmpty)); }
+		if (name.size() > 100)   { return fail(tr(Msg::NameTooLong)); }
 		if (name.front() == ' ' || name.back() == ' ' || name.back() == '.') {
-			return fail("名前の先頭と末尾に空白、末尾に . は使えません");
+			return fail(tr(Msg::NameEdgeInvalid));
 		}
 		for (unsigned char c : name) {
 			if (c < 0x20 || std::string_view("<>:\"/\\|?*").find(static_cast<char>(c)) != std::string_view::npos) {
-				return fail("名前に < > : \" / \\ | ? * と制御文字は使えません");
+				return fail(tr(Msg::NameCharInvalid));
 			}
 		}
 		static const char* reserved[] = { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "LPT1", "LPT2", "LPT3" };
 		for (const char* r : reserved) {
 			if (_stricmp(name.c_str(), r) == 0) {
-				return fail("Windows で予約された名前は使えません");
+				return fail(tr(Msg::NameReserved));
 			}
 		}
 		return true;
 	}
 
 	bool createProject(const fs::path& parentDir, const std::string& name, const fs::path& templateDir,
-	                   const std::string& engineVersion, Project& out, std::string& error)
+	                   const std::string& engineVersion, Project& out, Text& error)
 	{
-		std::string why;
+		Text why;
 		if (!isValidProjectName(name, &why)) {
-			error = "プロジェクトの名前: " + why;
+			error = tr(Msg::ProjectNameInvalid, why);
 			return false;
 		}
 		std::error_code ec;
 		if (!fs::is_directory(templateDir, ec)) {
-			error = "テンプレートがありません: " + pathToUtf8(templateDir);
+			error = tr(Msg::TemplateMissing, pathToUtf8(templateDir));
 			return false;
 		}
 		const fs::path dir = fs::absolute(parentDir / pathFromUtf8(name)).lexically_normal();
 		if (fs::exists(dir, ec) && !fs::is_empty(dir, ec)) {
-			error = "フォルダがすでにあり、空ではありません: " + pathToUtf8(dir);
+			error = tr(Msg::FolderNotEmpty, pathToUtf8(dir));
 			return false;
 		}
 		fs::create_directories(dir / "Saved", ec);
 		if (ec) {
-			error = "フォルダを作れません: " + pathToUtf8(dir) + " (" + ec.message() + ")";
+			error = tr(Msg::FolderCreateFailed, pathToUtf8(dir), ec.message());
 			return false;
 		}
 		// テンプレートの中身 (graphs/ pipelines/ shaders/ など) を、そのままプロジェクトの直下に置く (version 2)
 		fs::copy(templateDir, dir, fs::copy_options::recursive, ec);
 		if (ec) {
-			error = "テンプレートをコピーできません: " + ec.message();
+			error = tr(Msg::TemplateCopyFailed, ec.message());
 			return false;
 		}
 		for (const char* d : { "scenes", "graphs", "lights", "pipelines", "shaders", "assets" }) {
@@ -418,7 +419,7 @@ namespace Studio
 		for (const auto& e : m_entries) {
 			list.push_back({ { "file", pathToUtf8(e.file) }, { "name", e.name } });
 		}
-		std::string error;
+		Text error;
 		return writeTextAtomic(m_file, Json{ { "version", 1 }, { "projects", list } }.dump(2) + "\n", error);
 	}
 

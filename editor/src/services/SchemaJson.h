@@ -14,6 +14,7 @@
 // ============================================================
 
 #include "gfx/schema/GfxJson.h"
+#include "Text.h"
 
 #include <nlohmann/json.hpp>
 
@@ -36,8 +37,8 @@ namespace Studio
 	struct ApplyResult
 	{
 		bool                     ok = false;
-		std::vector<std::string> errors;     // "rasterizerState.cullMode: ..." の形
-		std::vector<std::string> warnings;
+		std::vector<Text> errors;     // "rasterizerState.cullMode: ..." の形
+		std::vector<Text> warnings;
 	};
 	// 失敗しても obj は変えない (成功したときだけ書き込む)
 	ApplyResult applyJson(const GfxStructInfo* si, const Json& json, void* obj);

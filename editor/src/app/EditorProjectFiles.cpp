@@ -73,7 +73,7 @@ namespace Studio
 		// ライトの種類: lights/*.light.json。関数のファイル (.light.hlsl) がなければ error
 		b.registerMethod("light.types", [this](const Json&, Bridge::Reply r) {
 			if (!m_project) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 			}
 			const std::filesystem::path dir = m_project->assetRoot() / "lights";
 			Json types = Json::array();
@@ -96,9 +96,9 @@ namespace Studio
 				Json t = ok ? lightTypeToJson(def) : Json{ { "id", id }, { "label", id }, { "params", Json::array() } };
 				std::error_code ec;
 				if (!ok) {
-					t["error"] = diag.errors.empty() ? std::string("読めません") : diag.errors.front();
+					t["error"] = diag.errors.empty() ? tr(Msg::Unreadable) : diag.errors.front();
 				} else if (!std::filesystem::exists(dir / pathFromUtf8(id + ".light.hlsl"), ec)) {
-					t["error"] = "lights/" + id + ".light.hlsl (Light_" + id + " の関数) がありません";
+					t["error"] = tr(Msg::LightFunctionMissing, id, id);
 				}
 				types.push_back(std::move(t));
 			}
@@ -108,11 +108,11 @@ namespace Studio
 		// 古い形式のマテリアルを使うプロジェクトを移す (書いたファイルはホットリロードで描画に反映される)
 		b.registerMethod("project.migrateMaterials", [this](const Json&, Bridge::Reply r) {
 			if (!m_project) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 			}
 			const MaterialMigrationPlan plan = planMaterialRemoval(m_project->assetRoot(), m_project->desc.viewportGraph, m_options.templateRoot);
 			std::vector<std::string> written;
-			std::string error;
+			Text error;
 			const bool ok = applyMaterialRemoval(m_project->assetRoot(), plan, written, error);
 			std::string list;
 			for (const auto& w : written) { list += (list.empty() ? "" : ", ") + w; }

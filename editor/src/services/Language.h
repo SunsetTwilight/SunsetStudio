@@ -13,6 +13,8 @@
 
 namespace Studio
 {
+	class Text;
+
 	enum class Language { Japanese, English };
 
 	struct LanguageInfo
@@ -31,5 +33,5 @@ namespace Studio
 	// アプリの設定 (settings.json) の language。ファイルがない、壊れているときは日本語
 	std::filesystem::path settingsFile();   // %LOCALAPPDATA%/SunsetStudio/settings.json
 	Language loadLanguage(const std::filesystem::path& file);
-	bool     saveLanguage(const std::filesystem::path& file, Language language, std::string& error);   // ほかの項目は残す
+	bool     saveLanguage(const std::filesystem::path& file, Language language, Text& error);   // ほかの項目は残す
 } // namespace Studio

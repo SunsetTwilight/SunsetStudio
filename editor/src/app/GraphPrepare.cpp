@@ -32,7 +32,7 @@ namespace Studio
 		{
 			Json before = assetJson(*scene.pipelines().asset(id));
 			if (!scene.pipelines().set(id, next)) {
-				return edits.warnings.push_back(id + ": シェーダーの宣言に合わせてパイプラインを変えられませんでした (理由はログ)"), false;
+				return edits.warnings.push_back(tr(Msg::PipelineSyncFailed, id)), false;
 			}
 			scene.invalidateResources();
 			const auto it = edits.items.find(id);
@@ -133,9 +133,9 @@ namespace Studio
 				for (int k = 2; std::filesystem::exists(scene.assetRoot() / Gfx::Rg::pathFromUtf8(id), ec); ++k) {
 					id = stem + std::to_string(k) + ".json";
 				}
-				std::string error;
-				if (!Gfx::Rg::writeTextFileAtomic(scene.assetRoot() / Gfx::Rg::pathFromUtf8(id), assetJson(next).dump(2) + "\n", &error)) {
-					edits.warnings.push_back("パイプラインを分けられません: " + id + " " + error);
+				Text error;
+				if (!Gfx::Rg::writeTextFileAtomic(scene.assetRoot() / Gfx::Rg::pathFromUtf8(id), assetJson(next).dump(2) + "\n", RawError(error))) {
+					edits.warnings.push_back(withReason(tr(Msg::PipelineSplitFailed, id), error));
 					continue;
 				}
 				pass.pipeline = id;
@@ -152,9 +152,9 @@ namespace Studio
 	bool setPipelineJson(ViewportRenderer& scene, const std::string& id, const Json& json)
 	{
 		GfxJson gj;
-		std::string error;
+		Text error;
 		Gfx::Rg::PipelineAsset next;
-		if (!gfxJsonParse(json.dump(), gj, &error) || !Gfx::Rg::pipelineAssetFromJson(gj, next) || !scene.pipelines().set(id, next)) {
+		if (!gfxJsonParse(json.dump(), gj, RawError(error)) || !Gfx::Rg::pipelineAssetFromJson(gj, next) || !scene.pipelines().set(id, next)) {
 			return false;
 		}
 		scene.invalidateResources();
@@ -194,12 +194,12 @@ namespace Studio
 				continue;
 			}
 			Gfx::Rg::PipelineAsset next = *info.asset;
-			std::string error;
+			Text error;
 			if (ensureLayout(next.layout, info.decls, pass.content.kind == Gfx::Rg::ContentKind::DrawList, info.graphBound, &error)) {
 				commitPipeline(scene, pass.pipeline, next, edits);
 			}
 			if (!error.empty()) {
-				edits.warnings.push_back(pass.pipeline + ": " + error);
+				edits.warnings.push_back(tr(Msg::Located, pass.pipeline, error));
 			}
 		}
 		// 2. 〇

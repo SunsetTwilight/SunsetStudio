@@ -49,7 +49,7 @@ namespace Studio
 			for (size_t at = next.find(from); at != std::string::npos; at = next.find(from, at + to.size())) {
 				next.replace(at, from.size(), to);
 			}
-			plan.changes.push_back({ graphFile, next, std::string("影のパスを ") + k_NewShadowPipeline + " で描く (" + graphFile + ")" });
+			plan.changes.push_back({ graphFile, next, tr(Msg::MigrateShadowPass, k_NewShadowPipeline, graphFile) });
 			// 影のファイル (なければテンプレートから)
 			std::error_code ec;
 			for (const char* rel : { "pipelines/shadow.json", "shaders/shadow.vs.hlsl", "shaders/shadow.ps.hlsl", "shaders/common.hlsli" }) {
@@ -58,7 +58,7 @@ namespace Studio
 				}
 				std::string text;
 				if (Gfx::Rg::readTextFile(templateRoot / "deferred" / fs::path(std::u8string(rel, rel + std::char_traits<char>::length(rel))), text)) {
-					plan.changes.push_back({ rel, text, std::string("テンプレートから足す: ") + rel });
+					plan.changes.push_back({ rel, text, tr(Msg::MigrateAddFile, rel) });
 				}
 			}
 		}
@@ -66,7 +66,7 @@ namespace Studio
 		return plan;
 	}
 
-	bool applyMaterialRemoval(const fs::path& root, const MaterialMigrationPlan& plan, std::vector<std::string>& written, std::string& error)
+	bool applyMaterialRemoval(const fs::path& root, const MaterialMigrationPlan& plan, std::vector<std::string>& written, Text& error)
 	{
 		for (const auto& c : plan.changes) {
 			const fs::path file = pathOf(root, c.file);
@@ -74,7 +74,7 @@ namespace Studio
 			fs::create_directories(file.parent_path(), ec);
 			std::ofstream f(file, std::ios::binary | std::ios::trunc);
 			if (!f || !(f << c.text)) {
-				error = "書けません: " + c.file;
+				error = tr(Msg::WriteFailed, c.file);
 				return false;
 			}
 			written.push_back(c.file);

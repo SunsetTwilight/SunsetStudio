@@ -11,6 +11,8 @@
 //  GPU も webview も使わない (tests/test_material_migration.cpp)。
 // ============================================================
 
+#include "Text.h"
+
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -23,10 +25,10 @@ namespace Studio
 		{
 			std::string file;   // アセットのパス ("pipelines/shadow.json")
 			std::string text;   // 書く中身
-			std::string what;   // 画面に出す説明
+			Text        what;   // 画面に出す説明
 		};
 		std::vector<Change>      changes;
-		std::vector<std::string> manual;   // 手で直すもの (説明。今はない)
+		std::vector<Text>        manual;   // 手で直すもの (説明。今はない)
 		bool needed() const { return !changes.empty(); }
 	};
 
@@ -37,5 +39,5 @@ namespace Studio
 
 	// 書く。書いたファイルを written に入れる。失敗したら false (error に理由。途中まで書いたものはそのまま)
 	bool applyMaterialRemoval(const std::filesystem::path& root, const MaterialMigrationPlan& plan,
-	                          std::vector<std::string>& written, std::string& error);
+	                          std::vector<std::string>& written, Text& error);
 } // namespace Studio

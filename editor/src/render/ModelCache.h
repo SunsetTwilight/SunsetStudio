@@ -14,6 +14,7 @@
 
 #include "gfx/core/GraphicsEngine.h"
 #include "sunset/asset/model/Model.h"
+#include "services/Text.h"
 
 #include <string>
 #include <unordered_map>
@@ -55,7 +56,7 @@ namespace Studio
 		};
 
 		// id のモデルを (作り直して) 入れる。バッファを作れなければ false (error に理由)
-		bool set(GraphicsEngine& engine, const std::string& id, const Sunset::Asset::Model& model, std::string& error);
+		bool set(GraphicsEngine& engine, const std::string& id, const Sunset::Asset::Model& model, Text& error);
 		void remove(GraphicsEngine& engine, const std::string& id);
 		void clear(GraphicsEngine& engine);
 		const Gpu* find(const std::string& id) const;

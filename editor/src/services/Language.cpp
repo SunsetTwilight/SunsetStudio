@@ -58,7 +58,7 @@ namespace Studio
 		return languageFromCode(it->get<std::string>()).value_or(Language::Japanese);
 	}
 
-	bool saveLanguage(const std::filesystem::path& file, Language language, std::string& error)
+	bool saveLanguage(const std::filesystem::path& file, Language language, Text& error)
 	{
 		Json j = readSettings(file);
 		j[k_LanguageKey] = languageCode(language);

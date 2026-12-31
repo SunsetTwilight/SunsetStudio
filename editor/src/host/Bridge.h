@@ -17,6 +17,8 @@
 //  ・Reply を返さずにすべてのコピーが破棄されたら、内部エラーとして返す (JS の Promise が残らない)。
 // ============================================================
 
+#include "services/Text.h"
+
 #include <nlohmann/json.hpp>
 
 #include <functional>
@@ -50,8 +52,8 @@ namespace Studio
 		{
 		public:
 			void ok(Json result = Json::object()) const;
-			void error(BridgeError code, const std::string& message) const;
-			void error(int code, const std::string& message) const;
+			void error(BridgeError code, const Text& message) const;
+			void error(int code, const Text& message) const;
 			bool done() const;
 
 		private:

@@ -13,6 +13,7 @@
 // ============================================================
 
 #include "services/PassLinkage.h"
+#include "Text.h"
 
 #include <set>
 #include <string>
@@ -28,7 +29,7 @@ namespace Studio
 	{
 		bool        ok = false;
 		bool        changed = false;   // 移すものがあった
-		std::string error;
+		Text error;
 		std::string shader;            // 本体の新しい中身
 		std::string io;                // .io.hlsli の新しい中身
 	};
@@ -50,7 +51,7 @@ namespace Studio
 
 	// 宣言 (本体と .io.hlsli のもの。ほかの #include は共通の宣言なので見ない) の場所を足す。変えたら true。足せなければ error
 	bool ensureLayout(GfxBindingLayoutDesc& layout, const std::vector<ShaderDecl>& decls, bool drawList, const std::set<uint32_t>& graphBound,
-	                  std::string* error = nullptr);
+	                  Text* error = nullptr);
 
 	// 未接続のサンプラー: Linear / Wrap (SamplerComparisonState なら比較、範囲の外は 1)
 	GfxStaticSamplerDesc defaultSampler(const ShaderDecl& decl);

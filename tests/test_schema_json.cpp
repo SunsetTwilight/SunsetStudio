@@ -80,8 +80,8 @@ TEST_CASE("applyJson: 不正な値はエラー (フィールドのパス付き) 
 	CHECK_FALSE(r.ok);
 	REQUIRE(r.errors.size() == 2);
 	// nlohmann::json のオブジェクトはキーの順に並ぶので、順番には頼らない
-	const bool hasCull = r.errors[0].rfind("rasterizerState.cullMode:", 0) == 0
-	                  || r.errors[1].rfind("rasterizerState.cullMode:", 0) == 0;
+	const bool hasCull = r.errors[0].str().rfind("rasterizerState.cullMode:", 0) == 0
+	                  || r.errors[1].str().rfind("rasterizerState.cullMode:", 0) == 0;
 	CHECK(hasCull);
 	CHECK(desc.rasterizerState.cullMode == GfxCullMode::Back);   // 変わっていない
 

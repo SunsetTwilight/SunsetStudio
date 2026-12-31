@@ -52,13 +52,13 @@ TEST_CASE("ライブラリ: OBJ をコピーで取り込み、.mtl とテクス�
 	writeText(src / "tex" / "red.tga", tga());
 
 	ProjectAssets lib;
-	Sunset::Asset::Diagnostics diag;
+	AssetDiagnostics diag;
 	lib.open(project, diag);
 	REQUIRE(lib.isOpen());
 	CHECK(fs::is_directory(project / "assets"));
 
 	ProjectAssets::ImportResult r;
-	std::string error;
+	Text error;
 	REQUIRE_MESSAGE(lib.importCopy(src / "box.obj", r, error), error);
 	CHECK(r.path == "box/box.obj");
 	CHECK(contains(r.copied, "box/box.mtl"));
@@ -86,7 +86,7 @@ TEST_CASE("ライブラリ: OBJ をコピーで取り込み、.mtl とテクス�
 	const Sunset::Asset::AssetRecord* rec = lib.find(r.id);
 	REQUIRE(rec);
 	const auto model = lib.loadModel(*rec, lib.cacheDir(), diag);
-	const std::string firstError = diag.errors.empty() ? std::string() : diag.errors[0];
+	const std::string firstError = diag.errors.empty() ? std::string() : diag.errors[0].str();
 	REQUIRE_MESSAGE(model, firstError);
 	REQUIRE(model->slots.size() == 1);
 	CHECK(model->slots[0].baseColor[0] == doctest::Approx(1.0f));
@@ -99,9 +99,9 @@ TEST_CASE("ライブラリ: OBJ をコピーで取り込み、.mtl とテクス�
 	// テクスチャはモデルとして読めない
 	const Sunset::Asset::AssetRecord* texRec = lib.database().findByPath("box/tex/red.tga");
 	REQUIRE(texRec);
-	Sunset::Asset::Diagnostics texDiag;
+	AssetDiagnostics texDiag;
 	CHECK_FALSE(lib.loadModel(*texRec, lib.cacheDir(), texDiag));
-	CHECK_FALSE(texDiag.ok());
+	CHECK_FALSE(texDiag.errors.empty());
 
 	// 閉じて開き直しても同じ ID (.meta から)
 	lib.close();
@@ -120,10 +120,10 @@ TEST_CASE("ライブラリ: 外部のファイルを参照する (コピーし�
 	const fs::path src = freshDir("studio_lib_ext_src"), project = freshDir("studio_lib_ext_project");
 	writeText(src / "tri.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
 	ProjectAssets lib;
-	Sunset::Asset::Diagnostics diag;
+	AssetDiagnostics diag;
 	lib.open(project, diag);
 	ProjectAssets::ImportResult r;
-	std::string error;
+	Text error;
 	REQUIRE_MESSAGE(lib.importLink(src / "tri.obj", r, error), error);
 	CHECK(r.path == "tri.obj");
 	CHECK_FALSE(fs::exists(project / "assets" / "tri.obj"));
@@ -162,5 +162,5 @@ TEST_CASE("ライブラリ: シーンは asset:<ID> のモデルを受け付け�
 	SceneDiagnostics diag;
 	REQUIRE(sceneFromJson(j, scene, diag));
 	REQUIRE(diag.warnings.size() == 1);   // 知らない形は x だけ
-	CHECK(diag.warnings[0].rfind("objects[1].model", 0) == 0);
+	CHECK(diag.warnings[0].str().rfind("objects[1].model", 0) == 0);
 }

@@ -9,6 +9,8 @@
 //  GPU も webview も使わない (単体テストする)。
 // ============================================================
 
+#include "Text.h"
+
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -16,7 +18,7 @@
 namespace Studio
 {
 	// rel をアセットのフォルダ root の中の絶対パスにする。外を指していれば false (error に理由)
-	bool resolveAssetPath(const std::filesystem::path& root, const std::string& rel, std::filesystem::path& out, std::string& error);
+	bool resolveAssetPath(const std::filesystem::path& root, const std::string& rel, std::filesystem::path& out, Text& error);
 
 	// abs が root の中ならアセットのパス ("shaders/x.hlsl")、外なら空
 	std::string assetRelativePath(const std::filesystem::path& root, const std::filesystem::path& abs);

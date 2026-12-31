@@ -82,18 +82,18 @@ namespace Studio
 				}
 			}
 			// シェーダーにない (宣言を消した): RTV の SV_Target、bind の届く先の変数
-			std::string missing;
+			Text        missing;
 			if (info.asset && !info.stages.empty()) {
 				if (output && r.as == Gfx::Rg::Access::RTV) {
 					if (std::none_of(info.targets.begin(), info.targets.end(), [&](const TargetDecl& t) { return t.index == r.rtvIndex; })) {
-						missing = "シェーダーに SV_Target" + std::to_string(r.rtvIndex) + " がありません";
+						missing = tr(Msg::OutputNotDeclared, r.rtvIndex);
 					}
 				} else if (r.bind.valid()) {
 					const auto slot = tableSlotRegister(info.asset->layout, static_cast<uint32_t>(r.bind.param), r.bind.offset);
 					if (!slot) {
-						missing = "bind がパイプラインのテーブルの外です";
+						missing = tr(Msg::BindOutsideTable);
 					} else if (!findDecl(info, slot->cls, slot->reg, slot->space)) {
-						missing = "シェーダーに " + regName(slot->cls, slot->reg, slot->space) + " の宣言がありません";
+						missing = tr(Msg::RegisterNotDeclared, regName(slot->cls, slot->reg, slot->space));
 					}
 				}
 			}
@@ -101,7 +101,7 @@ namespace Studio
 			const std::string format = refFormat(scene, *info.pass, r, index, output);
 			if (!type.empty())   { x["type"]   = type; }
 			if (!format.empty()) { x["format"] = format; }
-			if (const std::string mm = typeMismatch(type, format); !mm.empty()) {
+			if (const Text mm = typeMismatch(type, format); !mm.empty()) {
 				x["mismatch"] = mm;
 			}
 			return x;
@@ -161,7 +161,7 @@ namespace Studio
 					const ShaderDecl* d  = findDecl(info, 'b', reg, space);
 					Json x = { { "index", i }, { "name", d ? d->name : regName('b', reg, space) }, { "register", regName('b', reg, space) } };
 					if (!d) {
-						x["missing"] = "シェーダーに " + regName('b', reg, space) + " の宣言がありません";
+						x["missing"] = tr(Msg::RegisterNotDeclared, regName('b', reg, space));
 					}
 					constants.push_back(std::move(x));
 				}

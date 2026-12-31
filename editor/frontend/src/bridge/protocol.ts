@@ -24,7 +24,7 @@ export interface AppInfo {
 
 export type LogLevel = 'error' | 'warning' | 'info';
 
-// 言語で変わる文。文字列はそのままの文、オブジェクトはテーブル (C++ の services/Messages.def) の ID と値
+// 言語で変わる文 (ログの行。ほかの文は client.ts が文字列にして渡す)。文字列はそのままの文、オブジェクトはテーブル (C++ の services/Messages.def) の ID と値
 export type Text = string | { id: string; args: Text[] };
 
 export interface TextTable {

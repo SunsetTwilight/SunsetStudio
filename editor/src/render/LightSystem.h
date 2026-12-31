@@ -14,6 +14,7 @@
 #include "services/LightTypes.h"
 
 #include "gfx/core/GraphicsEngine.h"
+#include "services/Text.h"
 
 #include <algorithm>
 #include <chrono>
@@ -42,7 +43,7 @@ namespace Studio
 		};
 
 		// root はプロジェクトのフォルダ。種類を読んで hlsli を書く
-		bool init(GraphicsEngine& engine, const std::filesystem::path& root, std::string& error);
+		bool init(GraphicsEngine& engine, const std::filesystem::path& root, Text& error);
 		void shutdown(GraphicsEngine& engine);
 
 		// 種類のファイルの変更を見る (毎フレーム呼んでよい)。変わったら true
@@ -56,13 +57,13 @@ namespace Studio
 
 		const std::vector<LightTypeDef>& types() const { return m_types; }
 		const LightTypeDef*              type(const std::string& id) const;
-		std::vector<std::string>         takeErrors();
+		std::vector<Text>                takeErrors();
 
 		static std::filesystem::path generatedPath(const std::filesystem::path& root);
 
 	private:
 		void reloadTypes();
-		void error(const std::string& text);
+		void error(const Text& text);
 
 		std::filesystem::path                                    m_root;
 		std::vector<LightTypeDef>                                m_types;
@@ -73,7 +74,7 @@ namespace Studio
 		struct Buffer { BufferHandle cb; bool dirty = true; };
 		std::map<std::string, Buffer>                            m_buffers;   // パスの名前 ("" = すべてのライト)
 		void markDirty() { for (auto& [name, b] : m_buffers) { b.dirty = true; } }
-		std::vector<std::string>                                 m_errors;
+		std::vector<Text>                                        m_errors;
 		std::set<std::string>                                    m_reported;
 		std::chrono::steady_clock::time_point                    m_lastPoll {};
 	};

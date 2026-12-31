@@ -20,6 +20,8 @@
 //  ・ライトの向きは物体のローカルの -Z (glTF と同じ)。位置は物体の位置
 // ============================================================
 
+#include "Text.h"
+
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
@@ -56,8 +58,8 @@ namespace Studio
 
 	struct LightTypeDiagnostics
 	{
-		std::vector<std::string> errors;
-		std::vector<std::string> warnings;
+		std::vector<Text> errors;
+		std::vector<Text> warnings;
 	};
 
 	bool isValidLightTypeId(const std::string& id);
@@ -67,7 +69,7 @@ namespace Studio
 	Json lightTypeToJson(const LightTypeDef& t);
 
 	// ライトの値 (名前 → 数 / 配列) を 16 個の float に詰める。書いていない / 形が違うものは既定値
-	std::vector<float> packLightParams(const LightTypeDef& t, const Json& values, std::vector<std::string>* warnings = nullptr);
+	std::vector<float> packLightParams(const LightTypeDef& t, const Json& values, std::vector<Text>* warnings = nullptr);
 
 	// Lighting シェーダーが include する hlsli (cbuffer Lights: ライトの数、影の値 (gShadowInfo / gShadowParams /
 	// gShadowViewProj)、ライトの配列)。types は名前の順に並べたもの (番号 = 並びの位置)。

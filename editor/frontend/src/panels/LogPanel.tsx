@@ -2,8 +2,8 @@
 //  ログのパネル: エンジンのデバッグメッセージ (シェーダーのエラー、D3D12 の検証) とアプリのメッセージ
 // ============================================================
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { call } from '../bridge/client';
 import type { LogLevel } from '../bridge/protocol';
+import { switchLanguage } from '../state/language';
 import { studioStore, useStudio } from '../state/store';
 import { textOf } from '../state/text';
 
@@ -68,11 +68,7 @@ export function LogPanel() {
             className="log-language"
             title="ログの言語"
             value={texts.language}
-            onChange={(e) => {
-              call('app.setLanguage', { language: e.target.value })
-                .then((r) => studioStore.setLanguage(r.language))
-                .catch(() => {});
-            }}
+            onChange={(e) => void switchLanguage(e.target.value).catch(() => {})}
           >
             {texts.languages.map((l) => (
               <option key={l.code} value={l.code}>

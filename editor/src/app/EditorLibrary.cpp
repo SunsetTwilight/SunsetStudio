@@ -68,7 +68,7 @@ namespace Studio
 		m_library.textures.clear();
 		m_library.assets.close();
 		if (m_project) {
-			sa::Diagnostics diag;
+			AssetDiagnostics diag;
 			m_library.assets.open(m_project->dir(), diag);
 			for (const auto& w : diag.warnings) { log("warning", "library", w); }
 			for (const auto& e : diag.errors)   { log("error", "library", e); }
@@ -109,8 +109,8 @@ namespace Studio
 		const sa::AssetRecord* rec = m_library.assets.find(id);
 		if (!rec || rec->missing || rec->meta.importer != "model") {
 			st.status = "error";
-			st.error  = !rec ? "アセットがありません (assets/ に .meta がない)" : rec->missing ? "元のファイルがありません: " + rec->path
-			                                                                        : "モデルではありません: " + rec->path;
+			st.error  = !rec ? tr(Msg::AssetMetaMissing) : rec->missing ? tr(Msg::AssetSourceMissing, rec->path)
+			                                                                        : tr(Msg::AssetNotModel, rec->path);
 			log("warning", "library", tr(Msg::ModelProblem, id, st.error));
 			m_render.postScene([id](GraphicsEngine& engine, ViewportRenderer* scene) {
 				if (scene) { scene->setModel(engine, id, nullptr); }
@@ -123,7 +123,7 @@ namespace Studio
 		const uint64_t generation = m_library.generation;
 		m_libraryWorker.post([this, rec = *rec, cache = m_library.assets.cacheDir(), generation, id, ticket] {
 			const auto start = std::chrono::steady_clock::now();
-			sa::Diagnostics diag;
+			AssetDiagnostics diag;
 			std::shared_ptr<const sa::Model> model = m_library.assets.loadModel(rec, cache, diag);
 			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 			m_host.post([this, generation, id, ticket, model, diag, ms] { onModelLoaded(generation, id, ticket, model, diag, ms); });
@@ -132,7 +132,7 @@ namespace Studio
 	}
 
 	void EditorApp::onModelLoaded(uint64_t generation, const std::string& id, uint64_t ticket,
-	                              std::shared_ptr<const sa::Model> model, const sa::Diagnostics& diag, double ms)
+	                              std::shared_ptr<const sa::Model> model, const AssetDiagnostics& diag, double ms)
 	{
 		if (generation != m_library.generation) {
 			return;   // 前のプロジェクトの結果
@@ -146,7 +146,7 @@ namespace Studio
 		if (!model) {
 			st.status = "error";
 			st.error.clear();
-			for (const auto& e : diag.errors) { st.error += (st.error.empty() ? "" : "\n") + e; }
+			for (const auto& e : diag.errors) { addLine(st.error, e); }
 			log("error", "library", tr(Msg::ModelLoadFailed, st.error));
 		} else {
 			st.status = "ready";
@@ -213,7 +213,7 @@ namespace Studio
 		st.status = "loading";
 		const uint64_t generation = m_library.generation;
 		m_libraryWorker.post([this, rec = *rec, cache = m_library.assets.cacheDir(), generation, id, ticket] {
-			sa::Diagnostics diag;
+			AssetDiagnostics diag;
 			std::shared_ptr<const sa::Texture> texture = m_library.assets.loadTexture(rec, cache, diag);
 			m_host.post([this, generation, id, ticket, texture, diag] {
 				if (generation != m_library.generation) {
@@ -239,18 +239,18 @@ namespace Studio
 
 		b.registerMethod("library.list", [this](const Json&, Bridge::Reply r) {
 			if (!m_project) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 			}
 			r.ok(libraryJson());
 		});
 
 		b.registerMethod("library.import", [this](const Json& p, Bridge::Reply r) {
 			if (!m_project || !m_library.assets.isOpen()) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 			}
 			const std::string mode = p.value("mode", std::string("copy"));
 			if (mode != "copy" && mode != "link") {
-				return r.error(BridgeError::InvalidParams, "mode は copy か link です");
+				return r.error(BridgeError::InvalidParams, tr(Msg::ImportModeInvalid));
 			}
 			std::filesystem::path file;
 			if (p.contains("file") && p.at("file").is_string()) {
@@ -263,10 +263,10 @@ namespace Studio
 				file = *picked;
 			}
 			ProjectAssets::ImportResult result;
-			std::string error;
+			Text error;
 			const bool ok = mode == "copy" ? m_library.assets.importCopy(file, result, error) : m_library.assets.importLink(file, result, error);
 			if (!ok) {
-				return r.error(BridgeError::InvalidParams, "取り込めません: " + error);
+				return r.error(BridgeError::InvalidParams, tr(Msg::ImportFailed, error));
 			}
 			for (const auto& w : result.warnings) {
 				log("warning", "library", w);
@@ -284,14 +284,14 @@ namespace Studio
 		// ノードとインスペクターに出す小さな画像 (長い辺が 128 まで)
 		b.registerMethod("library.thumbnail", [this](const Json& p, Bridge::Reply r) {
 			if (!m_project || !m_library.assets.isOpen()) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 			}
 			const sa::AssetRecord* rec = m_library.assets.find(p.value("id", std::string()));
 			if (!rec || rec->missing || rec->meta.importer != "texture") {
-				return r.error(BridgeError::InvalidParams, "画像のアセットがありません");
+				return r.error(BridgeError::InvalidParams, tr(Msg::ImageAssetMissing));
 			}
 			m_libraryWorker.post([this, r, rec = *rec, cache = m_library.assets.cacheDir()] {
-				sa::Diagnostics diag;
+				AssetDiagnostics diag;
 				const std::shared_ptr<const sa::Texture> t = m_library.assets.loadTexture(rec, cache, diag);
 				Json out;
 				if (t && t->width > 0 && t->height > 0 && t->rgba.size() >= size_t(t->width) * t->height * 4) {
@@ -320,7 +320,7 @@ namespace Studio
 				}
 				m_host.post([r, out] {
 					if (out.is_null()) {
-						return r.error(BridgeError::Internal, "画像を読めません");
+						return r.error(BridgeError::Internal, tr(Msg::ImageUnreadable));
 					}
 					r.ok(out);
 				});
@@ -329,9 +329,9 @@ namespace Studio
 
 		b.registerMethod("library.refresh", [this](const Json&, Bridge::Reply r) {
 			if (!m_project || !m_library.assets.isOpen()) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 			}
-			sa::Diagnostics diag;
+			AssetDiagnostics diag;
 			const auto scan = m_library.assets.rescan(diag);
 			for (const auto& w : diag.warnings) { log("warning", "library", w); }
 			for (const auto& e : diag.errors)   { log("error", "library", e); }
@@ -365,11 +365,11 @@ namespace Studio
 
 		b.registerMethod("library.load", [this](const Json& p, Bridge::Reply r) {
 			if (!m_project || !m_library.assets.isOpen()) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 			}
 			const std::string id = p.value("id", std::string());
 			if (!m_library.assets.find(id)) {
-				return r.error(BridgeError::InvalidParams, "アセットがありません: " + id);
+				return r.error(BridgeError::InvalidParams, tr(Msg::AssetIdMissing, id));
 			}
 			auto it = m_library.models.find(id);
 			if (it == m_library.models.end() || it->second.status == "error") {
@@ -380,12 +380,12 @@ namespace Studio
 
 		b.registerMethod("library.reimport", [this](const Json& p, Bridge::Reply r) {
 			if (!m_project || !m_library.assets.isOpen()) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 			}
 			const std::string id = p.value("id", std::string());
 			const sa::AssetRecord* rec = m_library.assets.find(id);
 			if (!rec) {
-				return r.error(BridgeError::InvalidParams, "アセットがありません: " + id);
+				return r.error(BridgeError::InvalidParams, tr(Msg::AssetIdMissing, id));
 			}
 			std::error_code ec;
 			std::filesystem::remove(sa::AssetDatabase::artifactPath(m_library.assets.cacheDir(), rec->id), ec);

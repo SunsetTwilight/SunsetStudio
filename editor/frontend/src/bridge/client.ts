@@ -5,7 +5,11 @@
 //    on(name, handler)    ← window.__studio_event (C++ が webview_eval で呼ぶ)
 //
 //  ブラウザで直接開いた場合 (npm run dev をブラウザで見る) は接続されていないので、call は失敗する。
+//  C++ は、エラーの理由などの文を「ID と値」で送ってくる。ここで今の言語の文字列にするので、受け取る側は string として
+//  扱える。ログだけは、出したあとも言語を切り替えられるように ID と値のまま渡す (LogPanel が文にする)。
 // ============================================================
+import { studioStore } from '../state/store';
+import { localize } from '../state/text';
 import type { Events, Methods } from './protocol';
 
 declare global {
@@ -38,19 +42,33 @@ export async function call<M extends keyof Methods>(
     throw new StudioError(-32000, 'エディターに接続されていません (ブラウザで直接開いています)');
   }
   try {
-    return (await fn(method, params ?? {})) as Methods[M]['result'];
+    return translate(await fn(method, params ?? {})) as Methods[M]['result'];
   } catch (e) {
-    const err = e as { code?: number; message?: string } | undefined;
+    const err = translate(e) as { code?: number; message?: string } | undefined;
     throw new StudioError(err?.code ?? -32603, err?.message ?? String(e));
   }
+}
+
+function translate(value: unknown): unknown {
+  return localize(value, studioStore.get().texts);
 }
 
 type Listener = (payload: unknown) => void;
 const listeners = new Map<string, Set<Listener>>();
 
-function dispatch(name: string, payload: unknown): void {
+// 状態が変わったときにしか届かないイベント。言語を切り替えたら、最後に届いたものをもう一度配る
+const STATUS_EVENTS = ['viewer.pixel', 'preview.changed'];
+const lastStatus = new Map<string, unknown>();
+
+export function redispatchStatus(): void {
+  for (const [name, payload] of [...lastStatus]) dispatch(name, payload);
+}
+
+function dispatch(name: string, raw: unknown): void {
+  if (STATUS_EVENTS.includes(name)) lastStatus.set(name, raw);
   const set = listeners.get(name);
   if (!set) return;
+  const payload = name === 'log' ? raw : translate(raw);
   for (const fn of [...set]) {
     try {
       fn(payload);

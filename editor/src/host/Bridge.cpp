@@ -30,7 +30,7 @@ namespace Studio
 			// 返答しないまま破棄された (ハンドラーの実装漏れ)
 			if (!sent.load()) {
 				send(1, Json{ { "code", static_cast<int>(BridgeError::Internal) },
-				              { "message", "メソッド '" + method + "' が返答しませんでした" } });
+				              { "message", tr(Msg::CallNoReply, method) } });
 			}
 		}
 	};
@@ -40,12 +40,12 @@ namespace Studio
 		m_state->send(0, result);
 	}
 
-	void Bridge::Reply::error(BridgeError code, const std::string& message) const
+	void Bridge::Reply::error(BridgeError code, const Text& message) const
 	{
 		error(static_cast<int>(code), message);
 	}
 
-	void Bridge::Reply::error(int code, const std::string& message) const
+	void Bridge::Reply::error(int code, const Text& message) const
 	{
 		m_state->send(1, Json{ { "code", code }, { "message", message } });
 	}
@@ -102,7 +102,7 @@ namespace Studio
 		// ---- 引数: ["method", params?] ----
 		Json args = Json::parse(argsJson, nullptr, false);
 		if (args.is_discarded() || !args.is_array() || args.empty() || !args[0].is_string()) {
-			reply.error(BridgeError::InvalidRequest, "呼び出しの形式が不正です (studio.call(method, params) で呼んでください)");
+			reply.error(BridgeError::InvalidRequest, tr(Msg::CallFormatInvalid));
 			return;
 		}
 		state->method = args[0].get<std::string>();
@@ -117,7 +117,7 @@ namespace Studio
 			}
 		}
 		if (!handler) {
-			reply.error(BridgeError::MethodNotFound, "メソッド '" + state->method + "' はありません");
+			reply.error(BridgeError::MethodNotFound, tr(Msg::CallMethodUnknown, state->method));
 			return;
 		}
 
@@ -125,7 +125,7 @@ namespace Studio
 			handler(params, reply);
 		} catch (const Json::exception& e) {
 			// params の型の間違い (params.at("x").get<int>() など)
-			reply.error(BridgeError::InvalidParams, std::string("params が不正です: ") + e.what());
+			reply.error(BridgeError::InvalidParams, tr(Msg::CallParamsInvalid, e.what()));
 		} catch (const std::exception& e) {
 			reply.error(BridgeError::Internal, e.what());
 		}

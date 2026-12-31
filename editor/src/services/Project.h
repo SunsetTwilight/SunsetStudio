@@ -18,6 +18,8 @@
 //  migrateProjectLayout で Assets/ の中身を直下へ移すと version 2 になる。
 // ============================================================
 
+#include "Text.h"
+
 #include <nlohmann/json.hpp>
 
 #include <filesystem>
@@ -57,8 +59,8 @@ namespace Studio
 
 	struct ProjectDiagnostics
 	{
-		std::vector<std::string> errors;
-		std::vector<std::string> warnings;
+		std::vector<Text> errors;
+		std::vector<Text> warnings;
 	};
 
 	// UTF-8 の文字列とパスの変換
@@ -71,23 +73,23 @@ namespace Studio
 	// ファイルの読み書き。読めない / 形が違えば false (diag に理由)。
 	// currentEngine を渡すと、プロジェクトの engine のほうが新しければ警告する
 	bool loadProject(const std::filesystem::path& file, Project& out, ProjectDiagnostics& diag, const std::string& currentEngine = {});
-	bool saveProject(const Project& project, std::string& error);
+	bool saveProject(const Project& project, Text& error);
 
 	// テンプレートのフォルダ (中身がそのまま Assets/ になる) から、dir/<name>/<name>.sunsetproj を作る。
 	// dir/<name> がすでにあって空でなければ失敗する
 	bool createProject(const std::filesystem::path& parentDir, const std::string& name, const std::filesystem::path& templateDir,
-	                   const std::string& engineVersion, Project& out, std::string& error);
+	                   const std::string& engineVersion, Project& out, Text& error);
 
 	// version 1 (Assets/) のプロジェクトを version 2 に移す: Assets/ の中身をプロジェクトの直下へ移し、
 	// Assets/ を消して、プロジェクトファイルを書き直す。直下に同じ名前のものがあれば、何も動かさずに失敗する。
 	// moved に移したもの (名前) を入れる。途中で失敗したら、移したものを戻す
-	bool migrateProjectLayout(Project& project, std::vector<std::string>& moved, std::string& error);
+	bool migrateProjectLayout(Project& project, std::vector<std::string>& moved, Text& error);
 
 	// プロジェクトの名前として使えるか (ファイル名に使えない文字、空、長すぎる)
-	bool isValidProjectName(const std::string& name, std::string* why = nullptr);
+	bool isValidProjectName(const std::string& name, Text* why = nullptr);
 
 	// 一時ファイルに書いてから置き換える (途中で止まっても、元のファイルは壊れない)。フォルダがなければ作る
-	bool writeTextAtomic(const std::filesystem::path& file, const std::string& text, std::string& error);
+	bool writeTextAtomic(const std::filesystem::path& file, const std::string& text, Text& error);
 
 	// 最近のプロジェクト (新しい順、最大 maxCount 件)。保存先は file (%LOCALAPPDATA%/SunsetStudio/recent.json)
 	class RecentProjects

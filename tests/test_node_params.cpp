@@ -35,7 +35,7 @@ namespace
 
 TEST_CASE("描画ノードのリソース: cbuffer に詰める (書いていない変数は 0、ほかの変数とテクスチャは無視)")
 {
-	std::vector<std::string> warnings;
+	std::vector<Text> warnings;
 	const auto b = packCBuffer(params(), { { "baseColor", { 1, 0.5, 0.25, 1 } }, { "mode", 3 }, { "tiling", { 2, 4 } },
 	                                       { "baseColorMap", "asset:0123456789abcdef0123456789abcdef" }, { "other", 1 } }, &warnings);
 	REQUIRE(b.size() == 48);

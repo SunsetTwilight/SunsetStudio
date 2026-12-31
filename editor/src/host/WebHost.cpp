@@ -39,17 +39,17 @@ namespace Studio
 		const char*    k_UiUrl   = "https://ui.sunset-studio.example/index.html";
 
 		// webview が作った WebView2 に、UI のフォルダを仮想ホストとして割り当てる
-		bool mapUiFolder(webview_t w, const std::filesystem::path& folder, std::string& error)
+		bool mapUiFolder(webview_t w, const std::filesystem::path& folder, Text& error)
 		{
 			using Microsoft::WRL::ComPtr;
 			auto* controller = static_cast<ICoreWebView2Controller*>(webview_get_native_handle(w, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
 			ComPtr<ICoreWebView2> core;
 			ComPtr<ICoreWebView2_3> core3;
 			if (!controller || FAILED(controller->get_CoreWebView2(&core)) || !core || FAILED(core.As(&core3))) {
-				return error = "WebView2 の仮想ホストを使えません (WebView2 ランタイムが古い可能性があります)", false;
+				return error = tr(Msg::VirtualHostUnavailable), false;
 			}
 			if (FAILED(core3->SetVirtualHostNameToFolderMapping(k_UiHostW, folder.c_str(), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS))) {
-				return error = "UI のフォルダを仮想ホストに割り当てられません: " + folder.string(), false;
+				return error = tr(Msg::VirtualHostMapFailed, folder.string()), false;
 			}
 			return true;
 		}
@@ -79,11 +79,11 @@ namespace Studio
 			return out;
 		}
 
-		std::string fallbackPage(const std::string& message)
+		std::string fallbackPage(const Text& message)
 		{
 			return R"(<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>SunsetEditor</title>
 <style>body{font:14px system-ui,sans-serif;background:#1e1f22;color:#dfe1e5;margin:40px}code{background:#2b2d30;padding:2px 6px;border-radius:4px}</style>
-</head><body><h2>UI を読み込めませんでした</h2><p>)" + htmlEscape(message) + R"(</p>
+</head><body><h2>UI を読み込めませんでした</h2><p>)" + htmlEscape(message.str()) + R"(</p>
 <p>UI をビルドするには CMake のオプション <code>STUDIO_BUILD_UI=ON</code> (既定) で構成し直すか、
 <code>editor/frontend</code> で <code>npm run dev</code> を実行して、環境変数 <code>STUDIO_UI_DEV_URL=http://localhost:5173</code> を設定してください。</p>
 </body></html>)";
@@ -108,12 +108,11 @@ namespace Studio
 		}
 	}
 
-	bool WebHost::create(const Config& config, std::string& error)
+	bool WebHost::create(const Config& config, Text& error)
 	{
 		webview_t w = webview_create(config.devTools ? 1 : 0, nullptr);
 		if (!w) {
-			error = "WebView を作成できませんでした。Microsoft Edge WebView2 ランタイムがインストールされているか確認してください "
-			        "(https://developer.microsoft.com/microsoft-edge/webview2/)";
+			error = tr(Msg::WebViewCreateFailed);
 			return false;
 		}
 		m_webview  = w;
@@ -129,11 +128,11 @@ namespace Studio
 		return true;
 	}
 
-	bool WebHost::loadUi(const std::filesystem::path& indexHtml, const std::string& devUrl, std::string& error)
+	bool WebHost::loadUi(const std::filesystem::path& indexHtml, const std::string& devUrl, Text& error)
 	{
 		if (!devUrl.empty()) {
 			if (!isLocalDevUrl(devUrl)) {
-				error = "STUDIO_UI_DEV_URL は http://localhost か http://127.0.0.1 の URL だけを指定できます: " + devUrl;
+				error = tr(Msg::UiDevUrlInvalid, devUrl);
 				webview_set_html(wv(m_webview), fallbackPage(error).c_str());
 				return false;
 			}
@@ -143,13 +142,13 @@ namespace Studio
 
 		std::error_code ec;
 		if (!std::filesystem::is_regular_file(indexHtml, ec)) {
-			error = "UI のファイルが見つかりません: " + indexHtml.string();
+			error = tr(Msg::UiFileMissing, indexHtml.string());
 			webview_set_html(wv(m_webview), fallbackPage(error).c_str());
 			return false;
 		}
 		// UI のフォルダを https://ui.sunset-studio.example/ として配り、index.html を開く。
 		// (NavigateToString = webview_set_html は 2 MB までなので、Monaco を含む UI は渡せない)
-		std::string mapError;
+		Text mapError;
 		if (mapUiFolder(wv(m_webview), indexHtml.parent_path(), mapError)) {
 			webview_navigate(wv(m_webview), k_UiUrl);
 			return true;
@@ -161,7 +160,7 @@ namespace Studio
 			webview_set_html(wv(m_webview), html.c_str());
 			return true;
 		}
-		error = mapError + " (WebView2 ランタイムを更新してください)";
+		error = tr(Msg::WebViewUpdateNeeded, mapError);
 		webview_set_html(wv(m_webview), fallbackPage(error).c_str());
 		return false;
 	}

@@ -33,7 +33,7 @@ namespace Studio
 		}
 	} // namespace
 
-	bool ViewportGizmo::init(GraphicsEngine& engine, std::string& error)
+	bool ViewportGizmo::init(GraphicsEngine& engine, Text& error)
 	{
 		m_ok = m_overlay.init(engine, error);
 		return m_ok;

@@ -38,6 +38,32 @@ TEST_CASE("文: ID と値で持ち、読むときの言語の文になる")
 	CHECK(Text("raw").json() == "raw");
 }
 
+TEST_CASE("エラーの文: 行、理由、JSON との行き来")
+{
+	setCurrentLanguage(Language::English);
+	Text e;
+	CHECK(e.empty());
+	addLine(e, tr(Msg::GraphSaveFailed, "a"));
+	addLine(e, tr(Msg::NeedString, "objects[0].id"));
+	CHECK(e.str() == "Could not save the graph: a\nobjects[0].id: a string is required");
+	CHECK(withReason(tr(Msg::WriteFailed, "a"), "denied").str() == "Could not write: a (denied)");
+	CHECK(withReason(tr(Msg::WriteFailed, "a"), {}) == tr(Msg::WriteFailed, "a"));
+
+	CHECK(Text::fromJson(e.json()) == e);
+	CHECK(Text::fromJson("そのまま") == Text("そのまま"));
+	const nlohmann::json j = { { "errors", std::vector<Text>{ e, "x" } } };
+	CHECK(j["errors"][0]["id"] == "TwoLines");
+	CHECK(j["errors"][1] == "x");
+
+	// 文字列でエラーを返す関数: 文字列が入ったときだけ書き換える
+	auto fail = [](const char* text, std::string* error) { *error = text; };
+	fail("", RawError(e));
+	CHECK(e.str().find("graph") != std::string::npos);
+	fail("disk full", RawError(e));
+	CHECK(e == Text("disk full"));
+	setCurrentLanguage(Language::Japanese);
+}
+
 TEST_CASE("文: 値の入れ方")
 {
 	CHECK(formatMessage("line {1} of {0}", { "a", "3" }) == "line 3 of a");
@@ -64,7 +90,7 @@ TEST_CASE("言語: 設定に保存し、ほかの項目は残す")
 	fs::remove_all(dir, ec);
 
 	CHECK(loadLanguage(file) == Language::Japanese);   // ファイルがない
-	std::string error;
+	Text error;
 	CHECK(saveLanguage(file, Language::English, error));
 	CHECK(loadLanguage(file) == Language::English);
 

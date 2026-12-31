@@ -91,7 +91,7 @@ TEST_CASE("マテリアルの移行: 影のパスを pipelines/shadow.json に�
 	CHECK(plan.manual.empty());
 
 	std::vector<std::string> written;
-	std::string error;
+	Text error;
 	REQUIRE(applyMaterialRemoval(root, plan, written, error));
 	CHECK(written.size() == 4);
 	const std::string graph = read(root / "graphs/viewport.json");

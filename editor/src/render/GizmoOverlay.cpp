@@ -68,7 +68,7 @@ float4 main(V2P i) : SV_Target
 		static_assert(sizeof(GpuPrim) == 32);
 	} // namespace
 
-	bool GizmoOverlay::init(GraphicsEngine& engine, std::string& error)
+	bool GizmoOverlay::init(GraphicsEngine& engine, Text& error)
 	{
 		const std::string vsText = std::string(k_GizmoHlsl) + k_GizmoVS, psText = std::string(k_GizmoHlsl) + k_GizmoPS;
 		ShaderDesc vs; vs.stage = ShaderStage::Vertex;   vs.source = vsText.c_str(); vs.sourceName = "GizmoOverlay.vs";
@@ -102,7 +102,7 @@ float4 main(V2P i) : SV_Target
 		pd.debugName                        = "GizmoOverlay";
 		m_pipe = engine.createPipeline(pd);
 		if (!m_vs.valid() || !m_ps.valid() || !m_layout.valid() || !m_pipe.valid() || !m_cb.valid()) {
-			error = "ギズモのパイプラインを作れませんでした";
+			error = tr(Msg::GizmoPipelineFailed);
 			return false;
 		}
 		return true;

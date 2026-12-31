@@ -123,10 +123,10 @@ namespace Studio
 		// プロジェクトのアセットのフォルダの中の絶対パス (UI スレッド)
 		auto resolve = [this](const Json& p, Bridge::Reply& r, std::filesystem::path& out, std::string& rel) {
 			if (!m_project) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません"), false;
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen)), false;
 			}
 			rel = p.value("path", std::string());
-			std::string error;
+			Text error;
 			if (!resolveAssetPath(m_project->assetRoot(), rel, out, error)) {
 				return r.error(BridgeError::InvalidParams, error), false;
 			}
@@ -136,7 +136,7 @@ namespace Studio
 
 		b.registerMethod("asset.list", [this](const Json& p, Bridge::Reply r) {
 			if (!m_project) {
-				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+				return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 			}
 			std::vector<std::string> exts;
 			if (p.contains("extensions") && p.at("extensions").is_array()) {
@@ -157,7 +157,7 @@ namespace Studio
 			}
 			std::string text;
 			if (!Gfx::Rg::readTextFile(file, text)) {
-				return r.error(BridgeError::InvalidParams, "ファイルを読めません: " + rel);
+				return r.error(BridgeError::InvalidParams, tr(Msg::FileReadFailed, rel));
 			}
 			r.ok({ { "path", rel }, { "text", text } });
 		});
@@ -170,16 +170,16 @@ namespace Studio
 				return;
 			}
 			if (!p.contains("text") || !p.at("text").is_string()) {
-				return r.error(BridgeError::InvalidParams, "text がありません");
+				return r.error(BridgeError::InvalidParams, tr(Msg::TextParamMissing));
 			}
 			std::error_code ec;
 			if (p.value("create", false) && std::filesystem::exists(file, ec)) {
-				return r.error(BridgeError::InvalidParams, "すでにあります: " + rel);
+				return r.error(BridgeError::InvalidParams, tr(Msg::AlreadyExists, rel));
 			}
 			std::filesystem::create_directories(file.parent_path(), ec);
-			std::string error;
-			if (!Gfx::Rg::writeTextFileAtomic(file, p.at("text").get<std::string>(), &error)) {
-				return r.error(BridgeError::Internal, "保存できません: " + rel + (error.empty() ? "" : " (" + error + ")"));
+			Text error;
+			if (!Gfx::Rg::writeTextFileAtomic(file, p.at("text").get<std::string>(), RawError(error))) {
+				return r.error(BridgeError::Internal, withReason(tr(Msg::SaveFailed, rel), error));
 			}
 			log("info", "asset", tr(Msg::Saved, rel));
 			m_render.wake();
@@ -205,14 +205,14 @@ namespace Studio
 			}
 			std::string text;
 			if (!assetTemplateText(p.value("template", std::string()), p.value("shader", std::string()), text, p.value("vs", std::string()))) {
-				return r.error(BridgeError::InvalidParams, "テンプレートがありません: " + p.value("template", std::string()));
+				return r.error(BridgeError::InvalidParams, tr(Msg::TemplateMissing, p.value("template", std::string())));
 			}
 			std::error_code ec;
 			if (std::filesystem::exists(file, ec)) {
-				return r.error(BridgeError::InvalidParams, "すでにあります: " + rel);
+				return r.error(BridgeError::InvalidParams, tr(Msg::AlreadyExists, rel));
 			}
 			std::filesystem::create_directories(file.parent_path(), ec);
-			std::string error;
+			Text error;
 			// PS / CS は、入出力の宣言を <名前>.io.hlsli に分けて作る (ノードの〇の軸。services/ShaderIo.h)
 			std::string io;
 			const AssetTemplate* tmpl = findAssetTemplate(p.value("template", std::string()));
@@ -221,14 +221,14 @@ namespace Studio
 				const auto ioFile = m_project->assetRoot() / Gfx::Rg::pathFromUtf8(io);
 				const bool mesh   = tmpl->id == "shader.draw.ps" || tmpl->id == "shader.raster.ps";
 				const IoSplit s   = splitShaderIo(text, "", io.substr(io.rfind('/') + 1), "main", tmpl->stage == "ps", mesh, { "b0", "b1", "b2" });
-				if (s.ok && !std::filesystem::exists(ioFile, ec) && Gfx::Rg::writeTextFileAtomic(ioFile, s.io, &error)) {
+				if (s.ok && !std::filesystem::exists(ioFile, ec) && Gfx::Rg::writeTextFileAtomic(ioFile, s.io, RawError(error))) {
 					text = s.shader;
 				} else {
 					io.clear();
 				}
 			}
-			if (!Gfx::Rg::writeTextFileAtomic(file, text, &error)) {
-				return r.error(BridgeError::Internal, "作れません: " + rel + (error.empty() ? "" : " (" + error + ")"));
+			if (!Gfx::Rg::writeTextFileAtomic(file, text, RawError(error))) {
+				return r.error(BridgeError::Internal, withReason(tr(Msg::CreateFailed, rel), error));
 			}
 			log("info", "asset", tr(Msg::Created, rel));
 			r.ok({ { "path", rel }, { "text", text }, { "io", io } });
@@ -244,7 +244,7 @@ namespace Studio
 			const std::string app  = p.value("app", std::string("default"));
 			const int         line = p.value("line", 0);
 			std::thread([r, file, app, line] {
-				std::string error;
+				Text error;
 				const bool ok = app == "vscode" ? openInVSCode(file, line, error) : openWithDefaultApp(file, error);
 				if (ok) {
 					r.ok({ { "opened", true } });
@@ -265,18 +265,18 @@ namespace Studio
 			if (p.contains("text") && p.at("text").is_string()) {
 				text = p.at("text").get<std::string>();
 			} else if (!Gfx::Rg::readTextFile(file, text)) {
-				return r.error(BridgeError::InvalidParams, "ファイルを読めません: " + rel);
+				return r.error(BridgeError::InvalidParams, tr(Msg::FileReadFailed, rel));
 			}
 			std::string stage = p.value("stage", guessShaderStage(rel));
 			if (stage != "vs" && stage != "ps" && stage != "cs") {
-				return r.error(BridgeError::InvalidParams, "ステージ (vs / ps / cs) が分かりません: " + rel);
+				return r.error(BridgeError::InvalidParams, tr(Msg::ShaderStageUnknown, rel));
 			}
 			const std::string entry   = p.value("entry", std::string("main"));
 			const std::string profile = p.value("profile", std::string());
 			const std::filesystem::path shadersDir = m_project->assetRoot() / "shaders";
 			m_render.post([r, rel, file, text, stage, entry, profile, shadersDir](GraphicsEngine& engine) {
 				if (!engine.isInitialized()) {
-					return r.error(BridgeError::Unavailable, "エンジンが初期化されていません");
+					return r.error(BridgeError::Unavailable, tr(Msg::EngineNotReady));
 				}
 				const std::string sourceName = pathToUtf8(file);
 				const std::string dir1 = pathToUtf8(file.parent_path()), dir2 = pathToUtf8(shadersDir);
@@ -310,7 +310,7 @@ namespace Studio
 			const std::string path = p.value("path", std::string());
 			m_render.postScene([r, path](GraphicsEngine&, ViewportRenderer* scene) {
 				if (!scene) {
-					return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+					return r.error(BridgeError::Unavailable, tr(Msg::ProjectNotOpen));
 				}
 				Json list = Json::array();
 				for (const std::string& id : scene->pipelineFiles()) {

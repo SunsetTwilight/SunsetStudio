@@ -81,13 +81,13 @@ namespace Studio
 	{
 		ApplyResult result;
 		if (!si || !obj) {
-			result.errors.push_back("型の情報がありません");
+			result.errors.push_back(tr(Msg::SchemaTypeMissing));
 			return result;
 		}
 		GfxJson gj;
 		std::string parseError;
 		if (!toGfx(json, gj, parseError)) {
-			result.errors.push_back("JSON を読めません: " + parseError);
+			result.errors.push_back(tr(Msg::JsonUnreadable, parseError));
 			return result;
 		}
 
@@ -96,8 +96,8 @@ namespace Studio
 		std::memcpy(copy.data(), obj, si->size);
 		GfxJsonDiagnostics diag;
 		result.ok       = gfxStructFromJson(si, gj, copy.data(), &diag);
-		result.errors   = std::move(diag.errors);
-		result.warnings = std::move(diag.warnings);
+		result.errors   = { diag.errors.begin(), diag.errors.end() };
+		result.warnings = { diag.warnings.begin(), diag.warnings.end() };
 		if (result.ok) {
 			std::memcpy(obj, copy.data(), si->size);
 		}

@@ -45,7 +45,7 @@ float4 main() : SV_Target
 		static_assert(sizeof(OutlineConstants) == 80, "ルート定数は 20 個");
 	} // namespace
 
-	bool SelectionOutline::init(GraphicsEngine& engine, std::string& error)
+	bool SelectionOutline::init(GraphicsEngine& engine, Text& error)
 	{
 		ShaderDesc vs; vs.stage = ShaderStage::Vertex;   vs.source = k_OutlineVS; vs.sourceName = "SelectionOutline.vs";
 		ShaderDesc ps; ps.stage = ShaderStage::Fragment; ps.source = k_OutlinePS; ps.sourceName = "SelectionOutline.ps";
@@ -70,7 +70,7 @@ float4 main() : SV_Target
 		pd.debugName                        = "SelectionOutline";
 		m_pipe = engine.createPipeline(pd);
 		if (!m_vs.valid() || !m_ps.valid() || !m_layout.valid() || !m_pipe.valid()) {
-			error = "選択の印のパイプラインを作れませんでした";
+			error = tr(Msg::OutlinePipelineFailed);
 			return false;
 		}
 		return true;

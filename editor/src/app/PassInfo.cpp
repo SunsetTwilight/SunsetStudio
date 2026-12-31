@@ -98,7 +98,7 @@ namespace Studio
 		}
 		info.asset = scene.pipelines().asset(info.pass->pipeline);
 		if (!info.asset) {
-			return info.error = "パイプライン '" + info.pass->pipeline + "' を読めません", info;
+			return info.error = tr(Msg::PipelineLoadFailed, info.pass->pipeline), info;
 		}
 
 		struct Stage { const char* name; const Gfx::Rg::ShaderStageAsset* asset; ShaderStage stage; };
@@ -150,7 +150,7 @@ namespace Studio
 				}
 			}
 			// リフレクション: 使っている変数に印。ファイルで分からなかったもの (register を書いていない) を足す
-			std::string err;
+			Text err;
 			if (!reflect) {
 				info.stages.push_back(std::move(t));
 				continue;
@@ -191,7 +191,7 @@ namespace Studio
 			}
 		}
 		PassInfo info;
-		info.error = "パス " + passName + " はありません";
+		info.error = tr(Msg::PassMissing, passName);
 		return info;
 	}
 

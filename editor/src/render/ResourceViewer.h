@@ -17,6 +17,7 @@
 
 #include "gfx/core/GraphicsEngine.h"
 #include "gfx/rendergraph/Executor.h"
+#include "services/Text.h"
 
 #include <array>
 #include <string>
@@ -45,7 +46,7 @@ namespace Studio
 		// 表示する時点。フレームの最後の内容なら after は空
 		static ResultPoint point(const Settings& s) { return { s.resource, s.after }; }
 		// 利用者に見せる名前 ("gbAlbedo (キャラ の時点)")
-		static std::string label(const Settings& s);
+		static Text label(const Settings& s);
 
 		// 最新のピクセルの値
 		struct Probe
@@ -73,7 +74,7 @@ namespace Studio
 			bool     depth = false;
 		};
 
-		bool init(GraphicsEngine& engine, std::string& error);
+		bool init(GraphicsEngine& engine, Text& error);
 		void shutdown(GraphicsEngine& engine);
 
 		Settings&       settings()       { return m_settings; }
@@ -87,10 +88,10 @@ namespace Studio
 		// rt (w x h) に settings のリソースを表示するだけ (settings.enabled は見ない)。表示できなければ false と status に理由
 		bool draw(GraphicsEngine& engine, ICommandBuffer* cb, const Gfx::Rg::Executor& executor, const Settings& settings,
 		          ViewCache& cache, IRenderTarget* rt, uint32_t w, uint32_t h, float zNear, float zFar,
-		          std::string& status, DrawInfo* info = nullptr);
+		          Text& status, DrawInfo* info = nullptr);
 		static void releaseCache(GraphicsEngine& engine, ViewCache& cache);
 
-		const std::string& status() const { return m_status; }   // 空なら表示できている
+		const Text& status() const { return m_status; }   // 空なら表示できている
 		// 読み終わった最新のピクセルの値 (前回から新しいものがなければ valid = false)
 		Probe takeProbe(GraphicsEngine& engine);
 
@@ -104,7 +105,7 @@ namespace Studio
 		};
 
 		Settings            m_settings;
-		std::string         m_status;
+		Text                m_status;
 		BindingLayoutHandle m_viewLayout, m_probeLayout;
 		PipelineHandle      m_viewPipe, m_probePipe;
 		ShaderHandle        m_vs, m_ps, m_cs;

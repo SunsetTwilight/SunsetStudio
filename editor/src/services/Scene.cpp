@@ -124,42 +124,42 @@ namespace Studio
 	{
 		const size_t before = diag.errors.size();
 		if (!json.is_object()) {
-			return diag.errors.push_back("(root): オブジェクトが必要です"), false;
+			return diag.errors.push_back(tr(Msg::NeedObject, "(root)")), false;
 		}
 		SceneDesc s;
 		for (const auto& [key, v] : json.items()) {
 			if (key == "version") {
 				if (!v.is_number_integer()) {
-					diag.errors.push_back("version: 整数が必要です");
+					diag.errors.push_back(tr(Msg::NeedInteger, "version"));
 				} else if ((s.version = v.get<int>()) > k_SceneVersion) {
-					diag.warnings.push_back("version: 新しい形式のシーンです。知らない項目は無視します");
+					diag.warnings.push_back(tr(Msg::SceneNewerFormat, "version"));
 				}
 			} else if (key == "editor") {
 				s.editor = v;
 			} else if (key == "objects") {
-				if (!v.is_array()) { diag.errors.push_back("objects: 配列が必要です"); continue; }
+				if (!v.is_array()) { diag.errors.push_back(tr(Msg::NeedArray, "objects")); continue; }
 				for (size_t i = 0; i < v.size(); ++i) {
 					const Json& jo = v[i];
 					const std::string at = "objects[" + std::to_string(i) + "]";
-					if (!jo.is_object()) { diag.errors.push_back(at + ": オブジェクトが必要です"); continue; }
+					if (!jo.is_object()) { diag.errors.push_back(tr(Msg::NeedObject, at)); continue; }
 					SceneObject o;
 					auto str = [&](const Json& x, const char* k, std::string& dst) {
 						if (x.is_string()) {
 							dst = x.get<std::string>();
 						} else {
-							diag.errors.push_back(at + "." + k + ": 文字列が必要です");
+							diag.errors.push_back(tr(Msg::NeedString, at + "." + k));
 						}
 					};
 					auto vec = [&](const Json& x, const char* k, auto& dst) {
 						if (!x.is_array() || x.size() != dst.size()) {
-							diag.errors.push_back(at + "." + k + ": " + std::to_string(dst.size()) + " 個の数の配列が必要です");
+							diag.errors.push_back(tr(Msg::NeedNumberCount, at, k, dst.size()));
 							return;
 						}
 						for (size_t n = 0; n < dst.size(); ++n) {
-							if (!x[n].is_number()) { diag.errors.push_back(at + "." + k + ": 数が必要です"); return; }
+							if (!x[n].is_number()) { diag.errors.push_back(tr(Msg::NeedNumber, at + "." + k)); return; }
 							dst[n] = x[n].get<float>();
 							if (!std::isfinite(dst[n])) {
-								diag.errors.push_back(at + "." + k + ": 有限の数が必要です");
+								diag.errors.push_back(tr(Msg::NeedFiniteNumber, at + "." + k));
 								return;
 							}
 						}
@@ -185,40 +185,40 @@ namespace Studio
 							if (x.is_boolean()) {
 								o.visible = x.get<bool>();
 							} else {
-								diag.errors.push_back(at + ".visible: 真偽値が必要です");
+								diag.errors.push_back(tr(Msg::NeedBool, at + ".visible"));
 							}
 						} else if (k == "materials") {
 							if (!x.is_object()) {
-								diag.errors.push_back(at + ".materials: オブジェクト ({ スロット: マテリアルのファイル }) が必要です");
+								diag.errors.push_back(tr(Msg::NeedMaterialMap, at + ".materials"));
 								continue;
 							}
 							for (const auto& [slot, path] : x.items()) {
 								if (path.is_null()) { continue; }   // 割り当てなし (取り込んだ値)
 								if (!path.is_string() || path.get<std::string>().empty()) {
-									diag.errors.push_back(at + ".materials." + slot + ": マテリアルのファイルのパス (文字列) が必要です");
+									diag.errors.push_back(tr(Msg::NeedMaterialPath, at + ".materials." + slot));
 								} else {
 									o.materials[slot] = path.get<std::string>();
 								}
 							}
 						} else if (k == "light") {
-							if (!x.is_object()) { diag.errors.push_back(at + ".light: オブジェクトが必要です"); continue; }
+							if (!x.is_object()) { diag.errors.push_back(tr(Msg::NeedObject, at + ".light")); continue; }
 							SceneLight l;
 							for (const auto& [lk, lv] : x.items()) {
 								if (lk == "type") {
 									if (lv.is_string() && !lv.get<std::string>().empty()) {
 										l.type = lv.get<std::string>();
 									} else {
-										diag.errors.push_back(at + ".light.type: ライトの種類 (文字列) が必要です");
+										diag.errors.push_back(tr(Msg::NeedLightType, at + ".light.type"));
 									}
 								} else if (lk == "params") {
 									if (lv.is_object()) {
 										l.params = lv;
 									} else {
-										diag.errors.push_back(at + ".light.params: オブジェクトが必要です");
+										diag.errors.push_back(tr(Msg::NeedObject, at + ".light.params"));
 									}
 								} else if (lk == "shadow") {
 									if (!lv.is_object()) {
-										diag.errors.push_back(at + ".light.shadow: オブジェクトが必要です");
+										diag.errors.push_back(tr(Msg::NeedObject, at + ".light.shadow"));
 										continue;
 									}
 									for (const auto& [sk, sv] : lv.items()) {
@@ -226,14 +226,14 @@ namespace Studio
 											if (sv.is_number() && std::isfinite(sv.get<float>())) {
 												dst = sv.get<float>();
 											} else {
-												diag.errors.push_back(at + ".light.shadow." + sk + ": 数が必要です");
+												diag.errors.push_back(tr(Msg::NeedNumber, at + ".light.shadow." + sk));
 											}
 										};
 										if (sk == "enabled") {
 											if (sv.is_boolean()) {
 												l.shadow.enabled = sv.get<bool>();
 											} else {
-												diag.errors.push_back(at + ".light.shadow.enabled: 真偽値が必要です");
+												diag.errors.push_back(tr(Msg::NeedBool, at + ".light.shadow.enabled"));
 											}
 										} else if (sk == "bias") {
 											num(l.shadow.bias);
@@ -242,23 +242,23 @@ namespace Studio
 										} else if (sk == "softness") {
 											num(l.shadow.softness);
 										} else {
-											diag.warnings.push_back(at + ".light.shadow." + sk + ": 知らないキーなので無視します");
+											diag.warnings.push_back(tr(Msg::UnknownKey, at + ".light.shadow." + sk));
 										}
 									}
 								} else if (lk == "links" || lk == "excludePasses") {
 									if (!lv.is_array()) {
-										diag.errors.push_back(at + ".light." + lk + ": 文字列の配列が必要です");
+										diag.errors.push_back(tr(Msg::NeedStringArray, at + ".light." + lk));
 										continue;
 									}
 									for (const Json& id : lv) {
 										if (id.is_string()) {
 											(lk == "links" ? l.links : l.excludePasses).push_back(id.get<std::string>());
 										} else {
-											diag.errors.push_back(at + ".light." + lk + ": 文字列が必要です");
+											diag.errors.push_back(tr(Msg::NeedString, at + ".light." + lk));
 										}
 									}
 								} else {
-									diag.warnings.push_back(at + ".light." + lk + ": 知らないキーなので無視します");
+									diag.warnings.push_back(tr(Msg::UnknownKey, at + ".light." + lk));
 								}
 							}
 							o.light = std::move(l);
@@ -266,19 +266,19 @@ namespace Studio
 							if (x.is_boolean()) {
 								o.castShadow = x.get<bool>();
 							} else {
-								diag.errors.push_back(at + ".castShadow: 真偽値が必要です");
+								diag.errors.push_back(tr(Msg::NeedBool, at + ".castShadow"));
 							}
 						} else if (k == "layers" || k == "slotLayers") {
 							// 名前の配列 (空の文字列は不可)
 							auto names = [&](const Json& a, const std::string& where, std::vector<std::string>& dst) {
 								if (!a.is_array()) {
-									return void(diag.errors.push_back(where + ": 描画レイヤーの名前の配列が必要です"));
+									return void(diag.errors.push_back(tr(Msg::NeedLayerArray, where)));
 								}
 								for (const Json& n : a) {
 									if (n.is_string() && !n.get<std::string>().empty()) {
 										dst.push_back(n.get<std::string>());
 									} else {
-										diag.errors.push_back(where + ": 空でない文字列が必要です");
+										diag.errors.push_back(tr(Msg::NeedNonEmptyString, where));
 									}
 								}
 							};
@@ -287,7 +287,7 @@ namespace Studio
 								names(x, at + ".layers", list);
 								o.layers = std::move(list);
 							} else if (!x.is_object()) {
-								diag.errors.push_back(at + ".slotLayers: オブジェクト ({ スロット: [レイヤー] }) が必要です");
+								diag.errors.push_back(tr(Msg::NeedSlotLayerMap, at + ".slotLayers"));
 							} else {
 								for (const auto& [slot, a] : x.items()) {
 									names(a, at + ".slotLayers." + slot, o.slotLayers[slot]);
@@ -297,7 +297,7 @@ namespace Studio
 							// { layer: { 変数: 値 } }。値は数 / 数の配列 / 真偽値 / 文字列 ("asset:<ID>") / null
 							auto values = [&](const Json& v, const std::string& where) -> bool {
 								if (!v.is_object()) {
-									diag.errors.push_back(where + ": オブジェクト ({ 変数: 値 }) が必要です");
+									diag.errors.push_back(tr(Msg::NeedParamMap, where));
 									return false;
 								}
 								for (const auto& [name, val] : v.items()) {
@@ -307,14 +307,14 @@ namespace Studio
 										for (const Json& e : val) { ok = ok && (e.is_number() || e.is_boolean()); }
 									}
 									if (!ok) {
-										diag.errors.push_back(where + "." + name + ": 数 / 数の配列 / 真偽値 / \"asset:<ID>\" が必要です");
+										diag.errors.push_back(tr(Msg::NeedParamValue, where + "." + name));
 										return false;
 									}
 								}
 								return true;
 							};
 							if (!x.is_object()) {
-								diag.errors.push_back(at + "." + k + ": オブジェクトが必要です");
+								diag.errors.push_back(tr(Msg::NeedObject, at + "." + k));
 								continue;
 							}
 							for (const auto& [a, pv] : x.items()) {
@@ -323,7 +323,7 @@ namespace Studio
 									continue;
 								}
 								if (!pv.is_object()) {
-									diag.errors.push_back(at + ".slotNodeParams." + a + ": { layer: { 変数: 値 } } が必要です");
+									diag.errors.push_back(tr(Msg::NeedSlotParamMap, at, a));
 									continue;
 								}
 								for (const auto& [layer, lv] : pv.items()) {
@@ -334,19 +334,19 @@ namespace Studio
 							}
 						} else if (k == "layer") {   // 古い形式の項目。読み飛ばす
 						} else {
-							diag.warnings.push_back(at + "." + k + ": 知らないキーなので無視します");
+							diag.warnings.push_back(tr(Msg::UnknownKey, at + "." + k));
 						}
 					}
 					if (!validId(o.id)) {
-						diag.errors.push_back(at + ".id: 英数字と - _ . の 1〜64 文字が必要です (" + o.id + ")");
+						diag.errors.push_back(tr(Msg::ObjectIdInvalid, at + ".id", o.id));
 					}
 					if (!o.light && o.model != "builtin:cube" && !assetIdOfModel(o.model)) {
-						diag.warnings.push_back(at + ".model: 知らないモデル (" + o.model + ")。builtin:cube か asset:<ID> を描きます");
+						diag.warnings.push_back(tr(Msg::ObjectModelUnknown, at + ".model", o.model));
 					}
 					s.objects.push_back(std::move(o));
 				}
 			} else {
-				diag.warnings.push_back(key + ": 知らないキーなので無視します");
+				diag.warnings.push_back(tr(Msg::UnknownKey, key));
 			}
 		}
 
@@ -354,7 +354,7 @@ namespace Studio
 		std::unordered_map<std::string, size_t> index;
 		for (size_t i = 0; i < s.objects.size(); ++i) {
 			if (!index.emplace(s.objects[i].id, i).second) {
-				diag.errors.push_back("objects[" + std::to_string(i) + "].id: 重複しています (" + s.objects[i].id + ")");
+				diag.errors.push_back(tr(Msg::ObjectIdDuplicate, "objects[" + std::to_string(i) + "].id", s.objects[i].id));
 			}
 		}
 		for (size_t i = 0; i < s.objects.size(); ++i) {
@@ -363,14 +363,14 @@ namespace Studio
 				continue;
 			}
 			if (!index.count(p)) {
-				diag.errors.push_back("objects[" + std::to_string(i) + "].parent: ありません (" + p + ")");
+				diag.errors.push_back(tr(Msg::ObjectParentMissing, "objects[" + std::to_string(i) + "].parent", p));
 				continue;
 			}
 			// 親をたどって自分に戻ったら循環
 			std::string cur = p;
 			for (size_t steps = 0; !cur.empty() && steps <= s.objects.size(); ++steps) {
 				if (cur == s.objects[i].id) {
-					diag.errors.push_back("objects[" + std::to_string(i) + "].parent: 親子が循環しています (" + s.objects[i].id + ")");
+					diag.errors.push_back(tr(Msg::ObjectParentCycle, "objects[" + std::to_string(i) + "].parent", s.objects[i].id));
 					break;
 				}
 				auto it = index.find(cur);
@@ -551,12 +551,12 @@ namespace Studio
 			}
 			for (const auto& id : lo.light->links) {
 				if (!index.count(id)) {
-					out.warnings.push_back(lo.id + ": ライトリンクの物体 '" + id + "' がありません");
+					out.warnings.push_back(tr(Msg::LightLinkMissing, lo.id, id));
 				}
 			}
 			if (next >= 32) {
 				out.lightMasks[li] = k_LightMaskAll;
-				out.warnings.push_back(lo.id + ": ライトリンクは 32 個のライトまでです。このライトはすべての物体を照らします");
+				out.warnings.push_back(tr(Msg::LightLinkTooMany, lo.id));
 				continue;
 			}
 			const uint32_t bit = 1u << next++;

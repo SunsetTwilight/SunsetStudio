@@ -32,6 +32,8 @@
 //  行列は列優先 (m[列 * 4 + 行]、OrbitCamera.h の Mat4 と同じ)。
 // ============================================================
 
+#include "Text.h"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -98,8 +100,8 @@ namespace Studio
 
 	struct SceneDiagnostics
 	{
-		std::vector<std::string> errors;     // "objects[3].parent: …" の形
-		std::vector<std::string> warnings;
+		std::vector<Text> errors;     // "objects[3].parent: …" の形
+		std::vector<Text> warnings;
 	};
 
 	Json sceneToJson(const SceneDesc& scene);
@@ -123,7 +125,7 @@ namespace Studio
 	{
 		std::vector<uint32_t>    objectMasks;   // objects と同じ順 (ライトの物体は 0)
 		std::vector<uint32_t>    lightMasks;    // objects と同じ順 (ライトでない物体は 0)
-		std::vector<std::string> warnings;      // 32 個を超えたなど
+		std::vector<Text> warnings;      // 32 個を超えたなど
 	};
 	LightLinks computeLightLinks(const SceneDesc& scene);
 	// ワールドの行列から、ライトの向き (ローカルの -Z、正規化)

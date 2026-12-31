@@ -102,7 +102,7 @@ TEST_CASE("PassLinkage: 型とフォーマットのずれ")
 	CHECK(typeMismatch("uint", "R32_Uint").empty());
 	CHECK(typeMismatch("", "R32_Uint").empty());   // 型が分からなければ何も言わない
 	CHECK(typeMismatch("float4", "").empty());
-	const std::string m = typeMismatch("uint", "R8G8B8A8_Unorm");
+	const std::string m = typeMismatch("uint", "R8G8B8A8_Unorm").str();
 	CHECK(m.find("uint") != std::string::npos);
 	CHECK(m.find("R8G8B8A8_Unorm") != std::string::npos);
 	CHECK_FALSE(typeMismatch("Texture2D", "R32_Uint").empty());

@@ -7,6 +7,7 @@
 // ============================================================
 #include "render/ViewportRenderer.h"
 #include "services/PassLinkage.h"
+#include "services/Text.h"
 
 #include <set>
 #include <string>
@@ -30,7 +31,7 @@ namespace Studio
 		std::vector<ShaderDecl>        decls;     // ファイルとリフレクションをまとめたもの
 		std::vector<TargetDecl>        targets;   // PS の SV_Target
 		std::set<uint32_t>             graphBound;
-		std::string                    error;
+		Text                    error;
 		std::string                    io;         // 入出力の宣言ファイル (.io.hlsli)。なければ空
 		std::string                    ioText;
 		bool                           sun = false; // シェーダーがフレームの gLightDir を使っている

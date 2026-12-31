@@ -40,7 +40,7 @@ namespace Studio
 			changed = false;
 			const Gfx::Rg::PipelineAsset* current = scene.pipelines().asset(id);
 			if (!current) {
-				return o.message = "パイプラインのアセット '" + id + "' を読めません", o;
+				return o.message = tr(Msg::PipelineUnreadable, id), o;
 			}
 			Gfx::Rg::PipelineAsset next = *current;
 			GfxBindingLayoutDesc&  l    = next.layout;
@@ -129,7 +129,7 @@ namespace Studio
 				if (!found) {
 					// 新しいテーブル: t レジスタは、今あるどの SRV (テーブルとルート) とも重ならない番号
 					if (l.numParameters >= GFX_MAX_ROOT_PARAMETERS || l.numRanges >= GFX_MAX_DESCRIPTOR_RANGES) {
-						return o.message = "パイプライン '" + id + "' にルートパラメーターを足せません (数の上限)", o;
+						return o.message = tr(Msg::PipelineParamLimit, id), o;
 					}
 					uint32_t reg = 0;
 					for (uint32_t i = 0; !newTableRegister && i < l.numRanges; ++i) {
@@ -186,7 +186,7 @@ namespace Studio
 			o.before = pipelineAssetJson(*current);
 			if (!scene.pipelines().set(id, next)) {
 				o.code    = BridgeError::Internal;
-				o.message = "パイプラインを作り直せませんでした (理由はログを確認してください)。元の設定のままです";
+				o.message = tr(Msg::PipelineNotRebuilt);
 				return o;
 			}
 			o.after = pipelineAssetJson(*scene.pipelines().asset(id));
@@ -201,7 +201,7 @@ namespace Studio
 		EditOutcome o;
 		const Gfx::Rg::PipelineAsset* current = scene.pipelines().asset(id);
 		if (!current || current->compute) {
-			o.message = "パイプラインのアセット '" + id + "' を読めません";
+			o.message = tr(Msg::PipelineUnreadable, id);
 			return o;
 		}
 		Gfx::Rg::PipelineAsset next = *current;
@@ -209,13 +209,13 @@ namespace Studio
 		const ApplyResult applied = applyJson(json, next.state);
 		o.warnings = applied.warnings;
 		if (!applied.ok) {
-			o.message = "値が不正です";
-			for (const auto& e : applied.errors) { o.message += "\n" + e; }
+			o.message = tr(Msg::ValueInvalid);
+			for (const auto& e : applied.errors) { addLine(o.message, e); }
 			return o;
 		}
 		if (!scene.pipelines().set(id, next)) {
 			o.code    = BridgeError::Internal;
-			o.message = "パイプラインを作り直せませんでした (理由はログを確認してください)。元の設定のままです";
+			o.message = tr(Msg::PipelineNotRebuilt);
 			return o;
 		}
 		o.ok    = true;
@@ -229,15 +229,15 @@ namespace Studio
 	{
 		EditOutcome o;
 		GfxJson gj;
-		std::string error;
+		Text error;
 		Gfx::Rg::PipelineAsset next;
-		if (!gfxJsonParse(json.dump(), gj, &error) || !Gfx::Rg::pipelineAssetFromJson(gj, next)) {
-			o.message = "パイプラインのアセットの JSON が不正です: " + id;
+		if (!gfxJsonParse(json.dump(), gj, RawError(error)) || !Gfx::Rg::pipelineAssetFromJson(gj, next)) {
+			o.message = tr(Msg::PipelineJsonInvalid, id);
 			return o;
 		}
 		if (!scene.pipelines().set(id, next)) {
 			o.code    = BridgeError::Internal;
-			o.message = "パイプラインを作り直せませんでした (理由はログを確認してください)。元の設定のままです";
+			o.message = tr(Msg::PipelineNotRebuilt);
 			return o;
 		}
 		o.ok = true;
@@ -246,7 +246,7 @@ namespace Studio
 
 	void replyNoScene(const Bridge::Reply& r)
 	{
-		r.error(BridgeError::Unavailable, "ビューポートのシーンがありません (エンジンの初期化に失敗した可能性があります)");
+		r.error(BridgeError::Unavailable, tr(Msg::SceneMissingEngine));
 	}
 
 	void EditorApp::registerPipelineMethods()
@@ -261,7 +261,7 @@ namespace Studio
 			const std::string type = p.at("type").get<std::string>();
 			Json d = describeType(type);
 			if (d.is_null()) {
-				r.error(BridgeError::InvalidParams, "型 '" + type + "' はスキーマにありません");
+				r.error(BridgeError::InvalidParams, tr(Msg::SchemaTypeUnknown, type));
 			} else {
 				r.ok(std::move(d));
 			}
@@ -294,7 +294,7 @@ namespace Studio
 				}
 				const Gfx::Rg::PipelineAsset* a = scene->pipelines().asset(id);
 				if (!a || a->compute) {
-					return r.error(BridgeError::InvalidParams, "パイプラインのアセット '" + id + "' を読めません (理由はログ)");
+					return r.error(BridgeError::InvalidParams, tr(Msg::PipelineUnreadableLog, id));
 				}
 				r.ok({ { "id", id }, { "type", "GfxGraphicsPipelineDesc" },
 				       { "desc", structToJson(gfxStructInfo<GfxGraphicsPipelineDesc>(), &a->state) } });
@@ -315,10 +315,10 @@ namespace Studio
 				}
 				EditOutcome o = applyPipelineEdit(*scene, id, json);
 				for (const auto& w : o.warnings) {
-					log("warning", "inspector", id + ": " + w);
+					log("warning", "inspector", tr(Msg::Located, id, w));
 				}
 				if (!o.ok) {
-					log("error", "inspector", id + ": " + o.message);
+					log("error", "inspector", tr(Msg::Located, id, o.message));
 					return r.error(o.code, o.message);
 				}
 				recordEdit({ label, "pipeline", id, std::move(o.before), std::move(o.after) });
@@ -361,7 +361,7 @@ namespace Studio
 					return replyNoScene(r);
 				}
 				if (!scene->pipelines().save(id)) {
-					return r.error(BridgeError::Internal, "保存できませんでした: " + id + " (理由はログ)");
+					return r.error(BridgeError::Internal, tr(Msg::PipelineNotSaved, id));
 				}
 				log("info", "inspector", tr(Msg::Saved, id));
 				r.ok({ { "id", id } });

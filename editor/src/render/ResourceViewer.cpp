@@ -94,7 +94,7 @@ void main()
 		}
 	} // namespace
 
-	bool ResourceViewer::init(GraphicsEngine& engine, std::string& error)
+	bool ResourceViewer::init(GraphicsEngine& engine, Text& error)
 	{
 		ShaderDesc vs; vs.stage = ShaderStage::Vertex;   vs.source = k_ViewVS;  vs.sourceName = "ResourceViewer.vs";
 		ShaderDesc ps; ps.stage = ShaderStage::Fragment; ps.source = k_ViewPS;  ps.sourceName = "ResourceViewer.ps";
@@ -103,7 +103,7 @@ void main()
 		m_ps = engine.compileShader(ps);
 		m_cs = engine.compileShader(cs);
 		if (!m_vs.valid() || !m_ps.valid() || !m_cs.valid()) {
-			error = "リソースビューアーのシェーダーを作れませんでした";
+			error = tr(Msg::ViewerShaderFailed);
 			return false;
 		}
 
@@ -155,7 +155,7 @@ void main()
 			ok = ok && s.readback.valid();
 		}
 		if (!ok) {
-			error = "リソースビューアーのパイプライン / バッファを作れませんでした (エンジン 0.4 以降が必要です)";
+			error = tr(Msg::ViewerPipelineFailed);
 		}
 		return ok;
 	}
@@ -191,15 +191,15 @@ void main()
 		m_vs = m_ps = m_cs = {};
 	}
 
-	std::string ResourceViewer::label(const Settings& s)
+	Text ResourceViewer::label(const Settings& s)
 	{
-		const std::string name = s.resource == "$backbuffer" ? std::string("画面") : s.resource;
-		return s.after.empty() ? name : name + " (" + (s.group.empty() ? s.after : s.group) + " の時点)";
+		const Text name = s.resource == "$backbuffer" ? tr(Msg::ViewerScreen) : Text(s.resource);
+		return s.after.empty() ? name : tr(Msg::ViewerAtPoint, name, s.group.empty() ? s.after : s.group);
 	}
 
 	bool ResourceViewer::draw(GraphicsEngine& engine, ICommandBuffer* cb, const Gfx::Rg::Executor& executor, const Settings& settings,
 	                          ViewCache& cache, IRenderTarget* rt, uint32_t w, uint32_t h, float zNear, float zFar,
-	                          std::string& status, DrawInfo* info)
+	                          Text& status, DrawInfo* info)
 	{
 		status.clear();
 		if (!cb || !rt || w == 0 || h == 0) {
@@ -207,19 +207,19 @@ void main()
 		}
 		Gfx::Rg::RecordedTexture tex;
 		if (settings.resource.empty()) {
-			return status = "表示するリソースを選んでください", false;
+			return status = tr(Msg::ViewerNoResource), false;
 		}
 		if (!executor.recordedTexture(settings.after.empty() ? settings.resource : resultPointName(point(settings)), tex)) {
-			return status = "'" + label(settings) + "' はこのフレームで使われていないか、グラフのテクスチャではありません", false;
+			return status = tr(Msg::ViewerNotUsed, label(settings)), false;
 		}
 		if (tex.dimension != Gfx::Rg::TextureDimension::Tex2D || tex.layers != 1) {
-			return status = "配列 / キューブ / 3D のテクスチャはまだ表示できません", false;
+			return status = tr(Msg::ViewerShapeUnsupported), false;
 		}
 		if (tex.samples > 1) {
-			return status = "MSAA のテクスチャはまだ表示できません (解決したテクスチャを選んでください)", false;
+			return status = tr(Msg::ViewerMsaaUnsupported), false;
 		}
 		if (isIntegerFormat(tex.format)) {
-			return status = "整数のフォーマットはまだ表示できません", false;
+			return status = tr(Msg::ViewerIntegerUnsupported), false;
 		}
 		const uint32_t mip = std::min(settings.mip, tex.mips - 1);
 
@@ -236,7 +236,7 @@ void main()
 			cache.texture = tex.handle.id;
 			cache.mip     = mip;
 			if (!cache.srv.valid()) {
-				return status = "テクスチャのビューを作れません", false;
+				return status = tr(Msg::ViewerViewFailed), false;
 			}
 		}
 

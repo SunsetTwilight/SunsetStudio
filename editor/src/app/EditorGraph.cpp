@@ -80,8 +80,8 @@ namespace Studio
 		Gfx::Rg::GraphDesc desc;
 		GfxJsonDiagnostics diag;
 		if (!Gfx::Rg::graphFromString(text, desc, &diag)) {
-			o.message = "グラフの JSON が不正です";
-			for (const auto& e : diag.errors) { o.message += "\n" + e; }
+			o.message = tr(Msg::GraphJsonInvalid);
+			for (const auto& e : diag.errors) { addLine(o.message, e); }
 			return o;
 		}
 		if (fillNames) {
@@ -91,9 +91,9 @@ namespace Studio
 		Gfx::Rg::GraphAsset& g = scene.graph();
 		o.before = Json::parse(Gfx::Rg::graphToString(g.desc()));
 		const bool ok = g.set(std::move(desc), scene.compileOptions());
-		o.message = "グラフをコンパイルできません。ビューポートは前のグラフのままです";
+		o.message = tr(Msg::GraphNotCompiled);
 		for (const auto& m : g.messages()) {
-			if (m.rfind("error", 0) == 0) { o.message += "\n" + m; }
+			if (m.rfind("error", 0) == 0) { addLine(o.message, m); }
 		}
 		g.clearStatus();
 		if (!ok) {
@@ -153,8 +153,8 @@ namespace Studio
 				}
 				Gfx::Rg::GraphAsset& g = scene->graph();
 				const bool ok = g.save();
-				std::string message = "保存できませんでした";
-				for (const auto& m : g.messages()) { message += "\n" + m; }
+				Text message = tr(Msg::NotSaved);
+				for (const auto& m : g.messages()) { addLine(message, m); }
 				g.clearStatus();
 				if (!ok) {
 					return r.error(BridgeError::Internal, message);

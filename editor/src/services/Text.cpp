@@ -65,6 +65,39 @@ namespace Studio
 		return { { "id", k_Rows[m_index].id }, { "args", std::move(args) } };
 	}
 
+	Text Text::fromJson(const nlohmann::json& j)
+	{
+		if (j.is_string()) {
+			return j.get<std::string>();
+		}
+		if (j.is_object() && j.contains("id") && j.contains("args") && j["args"].is_array()) {
+			for (size_t i = 0; i < std::size(k_Rows); ++i) {
+				if (j["id"] != k_Rows[i].id) {
+					continue;
+				}
+				std::vector<Text> args;
+				for (const auto& a : j["args"]) { args.push_back(fromJson(a)); }
+				return Text(static_cast<int>(i), std::move(args));
+			}
+		}
+		return j.dump();
+	}
+
+	Text withReason(Text message, Text reason)
+	{
+		return reason.empty() ? message : tr(Msg::WithReason, std::move(message), std::move(reason));
+	}
+
+	void addLine(Text& text, Text line)
+	{
+		text = text.empty() ? std::move(line) : tr(Msg::TwoLines, std::move(text), std::move(line));
+	}
+
+	void to_json(nlohmann::json& j, const Text& text)
+	{
+		j = text.json();
+	}
+
 	nlohmann::json messageTableJson()
 	{
 		nlohmann::json out = nlohmann::json::object();

@@ -30,6 +30,7 @@
 #include "gfx/core/ShaderLibrary.h"
 #include "gfx/rendergraph/Executor.h"
 #include "gfx/rendergraph/GraphAsset.h"
+#include "services/Text.h"
 
 #include <algorithm>
 #include <array>
@@ -46,7 +47,7 @@ namespace Studio
 	public:
 		// 失敗したら false (error に理由)。graphFile は assetRoot からの相対パス
 		bool init(GraphicsEngine& engine, ShaderLibrary& shaders, const std::filesystem::path& assetRoot,
-		          const std::string& graphFile, std::string& error);
+		          const std::string& graphFile, Text& error);
 		void shutdown(GraphicsEngine& engine);
 
 		// アセットの変更を反映する (毎フレーム)。結果はログに出す内容
@@ -69,7 +70,7 @@ namespace Studio
 		// render のあとで、プレビューのウィンドウ (rt) に settings のリソースを描いて submit する。表示できなければ status に理由
 		void drawPreview(GraphicsEngine& engine, IRenderTarget* rt, uint32_t width, uint32_t height,
 		                 const ResourceViewer::Settings& settings, ResourceViewer::ViewCache& cache, const OrbitCamera& camera,
-		                 std::string& status);
+		                 Text& status);
 
 		// シーンの物体を置き換える 。asset:<ID> のモデルは setModel で届いてから描く。届くまでは何も描かない
 		void setScene(GraphicsEngine& engine, const SceneDesc& scene);
@@ -118,7 +119,7 @@ namespace Studio
 		std::vector<std::string> pipelineFiles() const;
 
 		// エラーの記録の新しい分 (ログに出す)
-		std::vector<std::string> takeNewErrors();
+		std::vector<Text> takeNewErrors();
 
 		// ---- IDrawListProvider ----
 		void         draw(const Gfx::Rg::DrawListQuery& query, const Gfx::Rg::DrawContext& ctx) override;
@@ -170,7 +171,7 @@ namespace Studio
 			Gfx::Rg::CompiledGraph   compiled;
 		};
 
-		void addError(const std::string& message);   // takeNewErrors で出す
+		void addError(const Text& message);   // takeNewErrors で出す
 		// リソースビューアーで、グラフの結果の代わりに別のものを表示している
 		bool viewerActive() const { return m_viewerOk && m_viewer.settings().enabled; }
 
@@ -232,7 +233,7 @@ namespace Studio
 		PointGraph               m_points;
 
 		// ログに出すエラー
-		std::string m_errors;
+		Text        m_errors;
 		size_t      m_reportedPipelineErrors = 0;
 		size_t      m_reportedExecutorErrors = 0;
 	};
