@@ -2,7 +2,8 @@
 //  ノードエディターのライト: シーンのライト 1 つを 1 つのノードにし、照らすパスへ線を出す
 //
 //    ノード  light:<物体の id>。右の〇 (out) から、パスの「Light」の〇 (light) へ
-//    〇      シェーダーがライトを使うパスにだけ出す (graph.portTypes の light)。
+//    〇      シェーダーがライトを読むパスにだけ出す (graph.portTypes の light)。〇のないノードにライトをつなぐと、
+//            そのシェーダーで読めるようにしてから (shadergraph/files.ts の enableLights) つなぐ。
 //              all        すべてのライト (cbuffer Lights)。何本でもつながる
 //              direction  平行光源の向き (gLightDir) だけ。つながるのは 1 本 (シーンの順で最初のもの)
 //    線      既定ではすべてのライトが、ライトを使うすべてのパスを照らす。線を切ると、シーンのライトの
@@ -131,6 +132,14 @@ export function connectLight(scene: SceneJson, link: LightLink, use: LightUse | 
   // 向きだけのパスは 1 本なので、ほかの平行光源と付け替える
   const next = exclude(scene, (o, list) => (o.id === light ? list.filter((p) => p !== pass) : use === 'direction' && isDirectional(o, types) ? [...list, pass] : list));
   return { scene: next, label: msg('lightPassLabel', obj.name, pass) };
+}
+
+// ライトを読めるようにしたばかりのパス: 今までのライト (keep) と、つないだものだけで照らす
+export function connectFirstLight(scene: SceneJson, link: LightLink, keep: string[]): LightEditResult {
+  const obj = scene.objects.find((o) => o.id === link.light);
+  if (!obj?.light) return { error: tr('lightMissing', link.light) };
+  const next = exclude(scene, (o, list) => (o.id === link.light || keep.includes(o.id) ? list.filter((p) => p !== link.pass) : [...list, link.pass]));
+  return { scene: next, label: msg('lightPassLabel', obj.name, link.pass) };
 }
 
 export function disconnectLights(scene: SceneJson, links: LightLink[], uses: Record<string, LightUse>, types: LightTypeInfo[]): SceneJson {

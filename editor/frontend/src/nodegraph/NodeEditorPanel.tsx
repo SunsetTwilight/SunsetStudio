@@ -55,7 +55,7 @@ import { studioStore, useStudio } from '../state/store';
 import { listenAll, windowOf } from '../state/windows';
 import { ShaderGraphView } from '../shadergraph/ShaderGraphView';
 import { NodeShaderDialog } from '../shadergraph/NodeShaderDialog';
-import { createNodeShader, readText, setShaderOpener } from '../shadergraph/files';
+import { createNodeShader, enableLights, readText, setShaderOpener } from '../shadergraph/files';
 import { isGenerated } from '../shadergraph/generate';
 import { FloatingMenu } from './FloatingMenu';
 import { useLasso } from './lasso';
@@ -109,7 +109,7 @@ import { groupTargets, resultLabel } from './results';
 import { addStateNode, initialState, linkState, setState, stateKindOf, stateNodes, type StateKind, type StateRow } from './states';
 import { isWritten, setResourceImage } from './images';
 import { loadLightTypes, newLight } from '../state/light';
-import { LIGHT_HANDLE, LIGHT_WIDTH, addLight, adoptLightPasses, connectLight, disconnectLights, lightId, lightPositions, lightsOf, parseLightEdge, parseLightId, withLights, type LightLink, type LightUse } from './lights';
+import { LIGHT_HANDLE, LIGHT_WIDTH, isDirectional, addLight, adoptLightPasses, connectFirstLight, connectLight, disconnectLights, lightId, lightPositions, lightsOf, parseLightEdge, parseLightId, withLights, type LightLink, type LightUse } from './lights';
 import { msg, plain, tr, type MsgId, useTr } from '../i18n';
 
 const SKIP_LABEL: Record<string, MsgId> = { disabled: 'disabled', condition: 'skipCondition', culled: 'skipUnreachable', unconnected: 'skipUnconnected' };
@@ -519,11 +519,32 @@ function NodeEditor() {
     if ('error' in r) return setStatus({ kind: 'error', text: r.error });
     void editScene(r.scene, r.label);
   };
-  const linkLight = (source: string, target: string, cut: LightLink[] = []) =>
+  const linkLight = (source: string, target: string, cut: LightLink[] = []) => {
+    const link = { light: parseLightId(source) ?? '', pass: target.slice(5) };
+    const use = lightUses[link.pass];
+    const cur = studioStore.get().scene?.scene;
+    const obj = cur?.objects.find((o) => o.id === link.light);
+    // ライトを読んでいないシェーダー (向きだけなら、平行光源のほか) は、読めるようにしてからつなぐ
+    if (cur && obj && (!use || (use === 'direction' && !isDirectional(obj, lightTypes)))) {
+      const info = shaderInfoRef.current(link.pass);
+      if (!info) return setStatus({ kind: 'error', text: tr('noPixelShader', link.pass) });
+      const keep = use ? lightsOf(cur, link.pass, use, lightTypes).map((o) => o.id) : [];
+      setStatus({ kind: 'busy', text: tr('enablingLights', link.pass) });
+      void enableLights(info.ps, info.vs, info.mesh, link.pass)
+        .then(async (text) => {
+          const now = studioStore.get().scene?.scene ?? cur;
+          const r = connectFirstLight(disconnectLights(now, cut, lightUses, lightTypes), link, keep);
+          if ('error' in r) return setStatus({ kind: 'error', text: r.error });
+          if (await editScene(r.scene, r.label)) setStatus({ kind: 'ok', text }); // 中でどう使うかの案内を残す
+        })
+        .catch((e) => setStatus({ kind: 'error', text: errorText(e) }));
+      return;
+    }
     editLights((s) => {
-      const link = { light: parseLightId(source) ?? '', pass: target.slice(5) };
       return connectLight(disconnectLights(s, cut, lightUses, lightTypes), link, lightUses[link.pass], lightTypes);
     });
+  };
+  const shaderInfoRef = useRef<(name: string) => { ps: string; vs: string; mesh: boolean } | null>(() => null);
   const linkLightRef = useRef(linkLight);
   linkLightRef.current = linkLight;
   // 足したパスのライト (複製なら元と同じ、新しければすべて)。変わらなければ何もしない
@@ -709,7 +730,7 @@ function NodeEditor() {
     const handle = c.targetHandle ?? '';
     if (src) return c.target.startsWith('pass:') && ((handle === 'in:new' && src.kind !== 'depth' && src.kind !== 'blend') || acceptsSource(src.kind, handle));
     if (/^(samp|const|state):/.test(handle)) return false;
-    if (parseLightId(c.source) !== null || handle === LIGHT_HANDLE) return parseLightId(c.source) !== null && handle === LIGHT_HANDLE && c.target.startsWith('pass:');
+    if (parseLightId(c.source) !== null || handle === LIGHT_HANDLE) return parseLightId(c.source) !== null && (handle === LIGHT_HANDLE || handle === 'in:new') && c.target.startsWith('pass:');
     // メッシュは「メッシュ」の〇へ。グループの中では、入口の〇 (port:<id> / pass:<名前> の mesh) から
     if (isMeshSource(c.source) || c.targetHandle === MESH_HANDLE || c.sourceHandle === MESH_HANDLE)
       return c.targetHandle === MESH_HANDLE && (isMeshSource(c.source) || (c.sourceHandle === MESH_HANDLE && isGateId(c0.source) && c.target.startsWith('pass:') && c.source !== c.target));
@@ -728,9 +749,16 @@ function NodeEditor() {
   // 「出力 +」を何もない所で離したら、そこに新しいテクスチャを作って出力にする
   const onConnectEnd = useCallback(
     (e: MouseEvent | TouchEvent, state: FinalConnectionState) => {
-      if (!graph || state.isValid || state.toNode || !state.fromNode || reconnecting.current) return;
+      if (!graph || state.isValid || !state.fromNode || reconnecting.current) return;
       const { node: fromId, handle: fromHandle } = realEnd(state.fromNode.id, state.fromHandle?.id ?? 'out');
       const point = 'changedTouches' in e ? e.changedTouches[0] : e;
+      // ライトの線は、パスのノードの上ならどこで離してもつながる (Light の〇がまだないノードもあるため)
+      if (parseLightId(fromId) !== null) {
+        const over = wrapper.current?.ownerDocument.elementFromPoint(point.clientX, point.clientY)?.closest<HTMLElement>('.react-flow__node')?.dataset.id;
+        if (over?.startsWith('pass:')) linkLightRef.current(fromId, over);
+        return;
+      }
+      if (state.toNode) return;
       const p = flow.screenToFlowPosition({ x: point.clientX, y: point.clientY });
       // メッシュの線を何もない所で離したら、そこに描画ノードを作ってつなぐ
       if (isMeshSource(fromId)) {
@@ -739,7 +767,6 @@ function NodeEditor() {
         void doAddDrawNode([p.x, p.y - 20]).then((layer) => layer && linkMesh(from, layer));
         return;
       }
-      if (parseLightId(fromId) !== null) return;
       const n = parseNodeId(fromId);
       // Light の〇から線を引いて離したら、そのパスだけを照らすライトを足す (種類を選ぶ)
       if (fromHandle === LIGHT_HANDLE && n?.kind === 'pass') {
@@ -1138,6 +1165,7 @@ function NodeEditor() {
     const files = p?.pipeline ? pipelineShaders[String(p.pipeline)] : undefined;
     return p && files?.ps ? { pipeline: String(p.pipeline), ps: files.ps, vs: files.vs ?? '', mesh: !!(p.content as JsonObject | undefined)?.drawList } : null;
   };
+  shaderInfoRef.current = shaderInfo;
   const openShader = async (name: string) => {
     setNodeMenu(null);
     const info = shaderInfo(name);

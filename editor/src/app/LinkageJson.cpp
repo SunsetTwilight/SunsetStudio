@@ -108,7 +108,8 @@ namespace Studio
 		}
 
 		// パスのシェーダーがライトをどう使うか: "all" = cbuffer Lights (すべてのライト)、"direction" = フレームの gLightDir だけ
-		// (最初の平行光源の向き)、使わなければ null。cbuffer Lights はコンパイルした結果で見る (使っていなければ残らない)。cbuffer の変数ごとの使用は分からないので、
+		// (最初の平行光源の向き)、使わなければ null。cbuffer Lights は宣言を読んでいれば "all" (ライトをつないでから、中で使えるように。
+		// 使っていないとコンパイルした結果には残らないので、ファイルの宣言も見る)。cbuffer の変数ごとの使用は分からないので、
 		// gLightDir はファイルの文字で見る
 		const char* lightUse(ViewportRenderer& scene, const PassInfo& info)
 		{
@@ -124,7 +125,9 @@ namespace Studio
 				}
 				const GfxRootParameter& rp = l.parameters[c.bind.param];
 				const auto slot = tableSlotRegister(l, static_cast<uint32_t>(c.bind.param), c.bind.offset);
-				if (!scene.nodeResources().cbufferLayout(*info.pass, slot ? slot->reg : rp.shaderRegister, slot ? slot->space : rp.registerSpace).vars.empty()) {
+				const uint32_t reg = slot ? slot->reg : rp.shaderRegister, space = slot ? slot->space : rp.registerSpace;
+				const bool declared = std::any_of(info.decls.begin(), info.decls.end(), [&](const ShaderDecl& d) { return isLights(d) && d.reg == reg && d.space == space; });
+				if (declared || !scene.nodeResources().cbufferLayout(*info.pass, reg, space).vars.empty()) {
 					return "all";
 				}
 			}

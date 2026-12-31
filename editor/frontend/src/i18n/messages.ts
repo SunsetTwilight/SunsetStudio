@@ -721,6 +721,10 @@ export const MESSAGES = {
 
   // ---- nodegraph/lights.ts ----
   lightMissing: ['ライト {} がありません', 'There is no light {}'],
+  enablingLights: ['{} のシェーダーでライトを読めるようにしています…', 'Making the lights available in the shader of {}…'],
+  lightsNodeAdded: ['{0} の中に Lighting ノードを足しました。{0} をダブルクリックして、Diffuse や Specular を色につなぐと光が当たります', 'Added a Lighting node inside {0}. Double-click {0} and connect Diffuse or Specular to the color to light it'],
+  lightsIncludeAdded: ['{} でライトを読めるようにしました。シェーダーで gLights と evaluateLight を使うと光が当たります', '{} can now read the lights. Use gLights and evaluateLight in the shader to light it'],
+  lightsHandEdited: ['{} は手で書き換えられているので、Lighting ノードを足せません。ノードを開いて、どちらを残すか選んでください', '{} was edited by hand, so a Lighting node cannot be added. Open its nodes and choose which one to keep'],
   shaderUsesNoLights: ['{} のシェーダーはライトを使っていません', 'The shader of {} does not use lights'],
   shaderUsesDirectionOnly: ['{} のシェーダーが使うのは、平行光源の向きだけです。{} の光を届けるには、シェーダーで generated/lights.hlsli の gLights を使ってください (新しく作る描画ノードは使っています)', 'The shader of {0} only uses the direction of a directional light. To let {1} light it, use gLights from generated/lights.hlsli in the shader (newly created draw nodes already do)'],
   lightPassLabel: ['{} で {} を照らす', 'Light {1} with {0}'],

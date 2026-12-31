@@ -7,14 +7,15 @@
 //
 //    loadContext        宣言と、頂点シェーダーが渡す値を読む
 //    createNodeShader   今のシェーダーの宣言を引き継いで、ノードで作るシェーダーを新しく作る (元のファイルは変えない)
+//    enableLights       ライトを使っていないシェーダーで、ライトを読めるようにする (外でライトをつないだとき)
 //    openShaderNodes    シェーダーのタブから、ノードの画面を開く
 // ============================================================
 import { call } from '../bridge/client';
-import { fileName } from '../state/assets';
+import { dirtyFiles, fileName } from '../state/assets';
 import { addTimeDecl, includesOf, parseCbuffers, parseDecls, parseVaryings, stripComments } from './decls';
-import { generate, graphPathFor, toHandwritten, usesLights } from './generate';
-import { syncPorts } from '../state/portTypes';
-import { graphText, parseGraph, type ShaderGraph } from './graph';
+import { generate, graphPathFor, isEdited, isGenerated, lightsInclude, toHandwritten, usesLights } from './generate';
+import { loadPortTypes, syncPorts } from '../state/portTypes';
+import { addNode, graphText, parseGraph, type ShaderGraph } from './graph';
 import { initialGraph } from './initial';
 import type { ShaderContext } from './nodes';
 import { tr } from '../i18n';
@@ -124,6 +125,40 @@ export async function createNodeShader(o: NewNodeShader): Promise<string> {
   await writeText(shader, text);
   if (usesLights(text)) await syncPorts(); // ライトの定数をパイプラインとパスにつなぐ
   return shader;
+}
+
+// ノードで作ったシェーダーには Lighting ノードを足し、手書きなら #include を足す。どちらも、中で使うまで絵は変わらない。
+// 返すのは、このあとにすることの説明
+export async function enableLights(shader: string, vs: string, mesh: boolean, pass: string): Promise<string> {
+  if (dirtyFiles.has(shader)) throw new Error(tr('saveFirst', fileName(shader)));
+  const text = await readText(shader);
+  const usage = (await call('shader.usages', { path: shader })).usages.find((u) => u.stage === 'ps');
+  const write = async (g: ShaderGraph, next: string) => {
+    const r = await compileText(g, next, usage?.profile || undefined);
+    if (!r.ok) throw new Error(tr('compileFailedReason', r.messages));
+    await writeText(shader, next);
+    await syncPorts();
+    await loadPortTypes();
+  };
+  if (isGenerated(text)) {
+    if (isEdited(text)) throw new Error(tr('lightsHandEdited', fileName(shader)));
+    let g = await loadGraphOf(shader);
+    if (!g.nodes.some((n) => n.kind === 'lighting' || n.kind === 'mainLight'))
+      g = addNode(g, { kind: 'lighting', x: Math.min(...g.nodes.map((n) => n.x)), y: Math.max(...g.nodes.map((n) => n.y)) + 180 }).graph;
+    const { context } = await loadContext(g, mesh);
+    await write(g, generate(g, context).text);
+    await writeText(graphPathFor(shader), graphText(g));
+    return tr('lightsNodeAdded', pass);
+  }
+  const g: ShaderGraph = { version: 1, shader, io: '', vs, entry: usage?.entry || 'main', includes: includesOf(text), nodes: [], links: [] };
+  const { context } = await loadContext(g, mesh);
+  context.decls.cbuffers.push(...parseCbuffers(text));
+  const nl = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+  const last = lines.reduce((at, l, i) => (/^\s*#\s*include\b/.test(l) ? i : at), -1);
+  lines.splice(last + 1, 0, ...(usesLights(text) ? [] : lightsInclude(context, shader)));
+  await write(g, lines.join(nl));
+  return tr('lightsIncludeAdded', fileName(shader));
 }
 
 export const loadGraphOf = async (shader: string) => parseGraph(await readText(graphPathFor(shader)));

@@ -43,11 +43,17 @@ const LIGHTS = /(^|\/)generated\/lights\.hlsli$/;
 export const usesLights = (text: string) => /^#include "[^"]*generated\/lights\.hlsli"/m.test(text);
 
 // cbuffer Lights の番号。ふつうは b2。前からの描画ノードのように、ほかの cbuffer が使っていれば空いた番号
-function lightsRegister(c: ShaderContext): number {
+function lightsRegister(c: Pick<ShaderContext, 'decls'>): number {
   const taken = new Set(c.decls.cbuffers.filter((b) => b.name !== 'Lights').map((b) => b.reg));
   let reg = 2;
   while (taken.has(reg)) ++reg;
   return reg;
+}
+// シェーダーがライトを読むための行 (up: shaders/ までの道)
+export function lightsInclude(c: Pick<ShaderContext, 'decls'>, shader: string): string[] {
+  const reg = lightsRegister(c);
+  const up = '../'.repeat(Math.max(0, shader.split('/').length - 2));
+  return [...(reg !== 2 ? [`#define LIGHTS_REGISTER b${reg}   // b2 は、ほかの cbuffer が使っている`] : []), `#include "${up}generated/lights.hlsli"`];
 }
 function lightFunctions(c: ShaderContext): string[] {
   const has = (name: string) => c.decls.vars.some((v) => v.name === name);
@@ -158,13 +164,13 @@ export function generate(g: ShaderGraph, c: ShaderContext): Generated {
 
   const st = c.decls.outStruct;
   const lit = lines.some((l) => /\bnode(Lighting|MainLight)\(/.test(l));
-  const reg = lightsRegister(c);
-  const up = '../'.repeat(Math.max(0, g.shader.split('/').length - 2));
+  // ノードがあれば、まだどこにもつないでいなくても読む (外のノードに Light の〇を出し、先にライトをつなげるように)
+  const reads = lit || g.nodes.some((n) => n.kind === 'lighting' || n.kind === 'mainLight');
   const body = [
     `// ノードから自動で作った HLSL。ここを書き換えても、次にノードを変えたときに消える (手で書くなら「手書きに切り替える」)`,
     ...g.includes.filter((i) => !LIGHTS.test(i)).map((i) => `#include "${i}"`),
     ...(g.io ? [`#include "${fileOf(g.io)}"`] : []),
-    ...(lit ? [...(reg !== 2 ? [`#define LIGHTS_REGISTER b${reg}   // b2 は、ほかの cbuffer が使っている`] : []), `#include "${up}generated/lights.hlsli"`] : []),
+    ...(reads ? lightsInclude(c, g.shader) : []),
     '',
     '// 頂点シェーダーから受け取る値',
     'struct PSIn',

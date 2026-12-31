@@ -137,7 +137,7 @@ describe('HLSL を作る', () => {
 describe('光', () => {
   const lit = (kind: string, out: string, c: ShaderContext) => generate(connect(build([{ kind }]), ['n1', out], [OUT, 'color']), c);
   const world: ShaderContext = { ...mesh, varyings: [...mesh.varyings, { name: 'worldPos', type: 'float3', semantic: 'TEXCOORD1', modifier: '' }] };
-  it('Lighting: 使ったときだけ lights.hlsli を読む。b2 が使われていれば空いた番号にする', () => {
+  it('Lighting: ノードがあるときだけ lights.hlsli を読む。b2 が使われていれば空いた番号にする', () => {
     const r = lit('lighting', 'diffuse', world);
     expect(lineOf(r.text, 'n1')).toBe('const NodeLighting n1 = nodeLighting(i.worldPos, i.normal, float(0.5), gLightMask.x);');
     expect(r.text).toContain('o.color = float4(n1.diffuse, 1);');
@@ -146,7 +146,11 @@ describe('光', () => {
     expect(usesLights(r.text)).toBe(true);
     const free = { ...world, decls: { ...world.decls, cbuffers: [{ name: 'Frame', reg: 1 }, { name: 'Lights', reg: 2 }] } };
     expect(lit('lighting', 'specular', free).text).not.toContain('LIGHTS_REGISTER');
-    expect(usesLights(generate(build([{ kind: 'lighting' }]), world).text)).toBe(false); // 出力につながっていない
+    // つないでいなくても読む (外でライトをつなげるように)。計算は書かない
+    const idle = generate(build([{ kind: 'lighting' }]), world).text;
+    expect(usesLights(idle)).toBe(true);
+    expect(idle).not.toContain('nodeLighting(');
+    expect(usesLights(generate(build([{ kind: 'color' }]), world).text)).toBe(false);
   });
   it('もとのシェーダーの #include は重ねない。フォルダの中なら ../ でたどる', () => {
     const g = connect({ ...build([{ kind: 'mainLight' }]), shader: 'shaders/sub/a.ps.hlsl', includes: ['generated/lights.hlsli'] }, ['n1', 'color'], [OUT, 'color']);

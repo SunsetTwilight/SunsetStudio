@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { JsonObject, SceneJson, SceneObjectJson } from '../bridge/protocol';
 import { groupId, groupView, readGroups, gateId } from './groups';
-import { addLight, adoptLightPasses, connectLight, disconnectLights, lightPositions, lightsOf, parseLightEdge, renameLightPass, withLights, type LightUse } from './lights';
+import { addLight, adoptLightPasses, connectFirstLight, connectLight, disconnectLights, lightPositions, lightsOf, parseLightEdge, renameLightPass, withLights, type LightUse } from './lights';
 import { buildModel } from './model';
 
 const obj = (id: string, type?: string, more: Partial<SceneObjectJson> = {}): SceneObjectJson => ({
@@ -78,6 +78,14 @@ describe('ライトのノード', () => {
     expect([e?.source, e?.sourceHandle]).toEqual([gateId('in', 'G'), 'light:sun|out']);
     const gate = inner.nodes.map((n) => n.data).find((d) => d.kind === 'gate' && d.side === 'in');
     expect(gate?.kind === 'gate' && gate.ports.find((p) => p.kind === 'light')?.label).toBe('SUN');
+  });
+  it('はじめてつないだライトと、今までのライトだけで照らす', () => {
+    const ids = scene.objects.filter((o) => o.light).map((o) => o.id);
+    const r = connectFirstLight(scene, { light: ids[1], pass: 'New' }, []);
+    if ('error' in r) throw new Error(r.error);
+    expect(lightsOf(r.scene, 'New', 'all', []).map((o) => o.id)).toEqual([ids[1]]);
+    const k = connectFirstLight(scene, { light: ids[1], pass: 'New' }, [ids[0]]);
+    expect('error' in k ? [] : lightsOf(k.scene, 'New', 'all', []).map((o) => o.id)).toEqual([ids[0], ids[1]]);
   });
   it('位置のないライトは左上に積む', () => {
     const p = lightPositions(['light:a', 'light:b'], { 'light:a': [5, 5] }, { 'pass:X': [100, 0] });
