@@ -3,6 +3,7 @@
 // ============================================================
 #include "ResourceViewer.h"
 
+#include "gfx/rendergraph/Compiler.h"
 #include "gfx/schema/GfxSchema.h"
 
 #include <algorithm>
@@ -85,16 +86,11 @@ struct ViewConstants
 };
 static_assert(sizeof(ViewConstants) == 64, "ルート定数は 16 個");
 
-bool isDepthFormat(GfxFormat f)
-{
-	return f == GfxFormat::D32_Float || f == GfxFormat::D24_Unorm_S8_Uint || f == GfxFormat::D16_Unorm || f == GfxFormat::D32_Float_S8X24_Uint;
-}
-
 // Texture2D<float4> で読めない (整数の) フォーマット
 bool isIntegerFormat(GfxFormat f)
 {
 	const char* name = gfxEnumName(gfxEnumInfo<GfxFormat>(), static_cast<uint64_t>(f));
-	return name && (std::strstr(name, "Uint") || std::strstr(name, "Sint")) && !isDepthFormat(f);
+	return name && (std::strstr(name, "Uint") || std::strstr(name, "Sint")) && !Gfx::Rg::isDepthFormat(f);
 }
 } // namespace
 
@@ -251,7 +247,7 @@ bool ResourceViewer::draw(GraphicsEngine& engine, ICommandBuffer* cb, const Gfx:
 	const float rw = tw * scale, rh = th * scale;
 	const float rx = std::floor((w - rw) * 0.5f), ry = std::floor((h - rh) * 0.5f);
 
-	const bool depth = isDepthFormat(tex.format);
+	const bool depth = Gfx::Rg::isDepthFormat(tex.format);
 	ViewConstants vc;
 	vc.rect[0]  = rx; vc.rect[1] = ry; vc.rect[2] = rw; vc.rect[3] = rh;
 	vc.range[0] = settings.rangeMin;

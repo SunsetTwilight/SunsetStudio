@@ -40,12 +40,6 @@ bool commitPipeline(ViewportRenderer& scene, const std::string& id, const Gfx::R
 	return true;
 }
 
-Json member(const Json& o, const std::string& key)
-{
-	const auto it = o.is_object() ? o.find(key) : o.end();
-	return it != o.end() && it->is_object() ? *it : Json::object();
-}
-
 // サンプラーのノードの設定 { filter, address }。比較のサンプラー (SamplerComparisonState) につなぐと、比較のフィルターにする
 GfxStaticSamplerDesc samplerFromNode(const ShaderDecl& d, const Json& node)
 {
@@ -61,7 +55,7 @@ GfxStaticSamplerDesc samplerFromNode(const ShaderDecl& d, const Json& node)
 
 std::string linkOf(const Json& links, const std::string& pass, const std::string& reg)
 {
-	const Json p  = member(links, pass);
+	const Json p  = objectMember(links, pass);
 	const auto it = p.find(reg);
 	return it != p.end() && it->is_string() ? it->get<std::string>() : std::string();
 }
@@ -71,8 +65,8 @@ std::string linkOf(const Json& links, const std::string& pass, const std::string
 void applySettingNodes(ViewportRenderer& scene, Gfx::Rg::GraphDesc& graph, PipelineEdits& edits)
 {
 	const Json now = editorOf(graph), old = editorOf(scene.graph().desc());
-	const Json links = member(now, "samplerLinks"), oldLinks = member(old, "samplerLinks"), nodes = member(now, "samplers");
-	const Json states = member(now, "stateLinks"), oldStates = member(old, "stateLinks");
+	const Json links = objectMember(now, "samplerLinks"), oldLinks = objectMember(old, "samplerLinks"), nodes = objectMember(now, "samplers");
+	const Json states = objectMember(now, "stateLinks"), oldStates = objectMember(old, "stateLinks");
 	for (auto& pass : graph.passes) {
 		const bool stated = states.contains(pass.name) || oldStates.contains(pass.name);
 		if (pass.pipeline.empty() || (!stated && !links.contains(pass.name) && !oldLinks.contains(pass.name))) {
@@ -93,7 +87,7 @@ void applySettingNodes(ViewportRenderer& scene, Gfx::Rg::GraphDesc& graph, Pipel
 			if (link.empty() && linkOf(oldLinks, pass.name, reg).empty()) {
 				continue;   // つないだことがない: パイプラインに書いてあるまま
 			}
-			const GfxStaticSamplerDesc want = link.empty() ? defaultSampler(d) : samplerFromNode(d, member(nodes, link));
+			const GfxStaticSamplerDesc want = link.empty() ? defaultSampler(d) : samplerFromNode(d, objectMember(nodes, link));
 			for (uint32_t i = 0; i < next.layout.numStaticSamplers; ++i) {
 				GfxStaticSamplerDesc& s = next.layout.staticSamplers[i];
 				if (s.shaderRegister != d.reg || s.registerSpace != 0) {

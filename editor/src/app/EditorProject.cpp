@@ -9,8 +9,9 @@
 #include "EditorApp.h"
 #include "host/FileDialog.h"
 
+#include "gfx/rendergraph/GraphAsset.h"
+
 #include <fstream>
-#include <sstream>
 
 #ifndef STUDIO_GFX_VERSION
 #define STUDIO_GFX_VERSION ""
@@ -230,14 +231,12 @@ void EditorApp::registerProjectMethods()
 		if (!m_project) {
 			return r.ok({ { "layout", nullptr } });
 		}
-		std::ifstream f(m_project->layoutFile(), std::ios::binary);
-		if (!f) {
+		std::string text;
+		if (!Gfx::Rg::readTextFile(m_project->layoutFile(), text)) {
 			return r.ok({ { "layout", nullptr } });
 		}
-		std::stringstream ss;
-		ss << f.rdbuf();
 		try {
-			r.ok({ { "layout", Json::parse(ss.str()) } });
+			r.ok({ { "layout", Json::parse(text) } });
 		} catch (const std::exception&) {
 			r.ok({ { "layout", nullptr } });   // 壊れていたら既定の配置
 		}

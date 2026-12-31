@@ -1,5 +1,7 @@
 #include "services/TargetSharing.h"
 
+#include "gfx/rendergraph/Compiler.h"
+
 #include <algorithm>
 
 namespace Studio
@@ -40,11 +42,6 @@ const PassResourceRef* depthOf(const PassDesc& p)
 {
 	if (const auto* r = findIf(p.outputs, [](const auto& x) { return x.as == Access::DSV; })) { return r; }
 	return findIf(p.inputs, [](const auto& x) { return x.as == Access::DSVRead; });
-}
-
-bool isDepthFormat(GfxFormat f)
-{
-	return f == GfxFormat::D32_Float || f == GfxFormat::D24_Unorm_S8_Uint || f == GfxFormat::D16_Unorm || f == GfxFormat::D32_Float_S8X24_Uint;
 }
 
 // 色 color と一緒に使える深度か (大きさとサンプル数)

@@ -30,6 +30,9 @@ Json listTypes();
 
 Json structToJson(const GfxStructInfo* si, const void* obj);
 
+// o[key] がオブジェクトならそれを、なければ空のオブジェクトを返す
+Json objectMember(const Json& o, const std::string& key);
+
 struct ApplyResult
 {
 	bool                     ok = false;

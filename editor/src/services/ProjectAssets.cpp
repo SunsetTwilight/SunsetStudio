@@ -3,6 +3,8 @@
 // ============================================================
 #include "ProjectAssets.h"
 
+#include "services/StringUtil.h"
+
 #include "sunset/asset/model/ModelImporter.h"
 #include "sunset/asset/texture/Texture.h"
 
@@ -35,8 +37,7 @@ fs::path uniqueName(const fs::path& dir, const std::string& stem, const std::str
 std::pair<std::string, std::string> splitName(const fs::path& file, const sa::Importer& importer)
 {
 	const std::string name = sa::pathToUtf8(file.filename());
-	std::string lower = name;
-	std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	const std::string lower = toLowerAscii(name);
 	for (const std::string& ext : importer.extensions()) {
 		if (lower.size() > ext.size() && lower.ends_with(ext)) {
 			return { name.substr(0, name.size() - ext.size()), name.substr(name.size() - ext.size()) };

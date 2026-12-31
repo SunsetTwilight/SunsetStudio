@@ -3,8 +3,9 @@
 // ============================================================
 #include "NodeParams.h"
 
+#include "services/StringUtil.h"
+
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstring>
 
@@ -12,14 +13,6 @@ namespace Studio
 {
 namespace
 {
-std::string lower(std::string s)
-{
-	for (char& c : s) {
-		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-	}
-	return s;
-}
-
 // float を書くとき 0.949999988 のようにならないよう、6 桁に丸めて double で持つ
 double r6(float v)
 {
@@ -48,7 +41,7 @@ std::vector<uint8_t> packCBuffer(const CBufferLayout& layout, const Json& values
 		const auto it = values.find(var.name);
 		if (it == values.end()) {
 			// 書いていない変数は 0。ただし名前に Color を含む float の変数は 1 (黒にならないように)
-			if (var.kind == CBufferVar::Kind::Float && var.rows == 1 && lower(var.name).find("color") != std::string::npos) {
+			if (var.kind == CBufferVar::Kind::Float && var.rows == 1 && toLowerAscii(var.name).find("color") != std::string::npos) {
 				for (uint32_t e = 0; e < std::max(var.elements, 1u); ++e) {
 					for (uint32_t c = 0; c < var.columns; ++c) {
 						const uint32_t off = var.offset + e * 16 + c * 4;
@@ -120,14 +113,14 @@ std::vector<uint8_t> packCBuffer(const CBufferLayout& layout, const Json& values
 
 bool isColorTextureName(const std::string& name)
 {
-	const std::string n = lower(name);
+	const std::string n = toLowerAscii(name);
 	return n.find("color") != std::string::npos || n.find("albedo") != std::string::npos || n.find("emissive") != std::string::npos ||
 	       n.find("diffuse") != std::string::npos || n == "maintex";
 }
 
 DefaultTexture defaultTextureFor(const std::string& name)
 {
-	return lower(name).find("normal") != std::string::npos ? DefaultTexture::FlatNormal : DefaultTexture::White;
+	return toLowerAscii(name).find("normal") != std::string::npos ? DefaultTexture::FlatNormal : DefaultTexture::White;
 }
 
 std::string textureAssetId(const std::string& ref)

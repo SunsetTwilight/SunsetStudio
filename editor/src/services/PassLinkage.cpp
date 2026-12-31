@@ -3,6 +3,7 @@
 // ============================================================
 #include "PassLinkage.h"
 
+#include "services/StringUtil.h"
 #include "services/TextLines.h"
 
 #include <algorithm>
@@ -146,7 +147,7 @@ ScalarKind shaderScalarKind(const std::string& shaderType)
 	} else if (t.find("Texture") != std::string::npos || t.find("Buffer") != std::string::npos) {
 		return ScalarKind::Float;
 	}
-	for (auto& c : t) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+	t = toLowerAscii(t);
 	if (t.find("uint") != std::string::npos || t.find("bool") != std::string::npos) { return ScalarKind::Uint; }
 	if (t.find("int") != std::string::npos) { return ScalarKind::Sint; }
 	if (t.find("float") != std::string::npos || t.find("half") != std::string::npos || t.find("double") != std::string::npos ||

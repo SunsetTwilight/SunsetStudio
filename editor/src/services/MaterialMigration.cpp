@@ -3,10 +3,11 @@
 // ============================================================
 #include "MaterialMigration.h"
 
+#include "gfx/rendergraph/GraphAsset.h"
+
 #include <nlohmann/json.hpp>
 
 #include <fstream>
-#include <sstream>
 
 namespace Studio
 {
@@ -22,26 +23,13 @@ fs::path pathOf(const fs::path& root, const std::string& rel)
 {
 	return root / fs::path(std::u8string(rel.begin(), rel.end()));
 }
-
-bool readText(const fs::path& file, std::string& out)
-{
-	std::ifstream f(file, std::ios::binary);
-	if (!f) {
-		return false;
-	}
-	std::ostringstream ss;
-	ss << f.rdbuf();
-	out = ss.str();
-	return true;
-}
-
 } // namespace
 
 MaterialMigrationPlan planMaterialRemoval(const fs::path& root, const std::string& graphFile, const fs::path& templateRoot)
 {
 	MaterialMigrationPlan plan;
 	std::string graphText;
-	if (!readText(pathOf(root, graphFile), graphText)) {
+	if (!Gfx::Rg::readTextFile(pathOf(root, graphFile), graphText)) {
 		return plan;
 	}
 	Json graph;
@@ -69,7 +57,7 @@ MaterialMigrationPlan planMaterialRemoval(const fs::path& root, const std::strin
 				continue;
 			}
 			std::string text;
-			if (readText(templateRoot / "deferred" / fs::path(std::u8string(rel, rel + std::char_traits<char>::length(rel))), text)) {
+			if (Gfx::Rg::readTextFile(templateRoot / "deferred" / fs::path(std::u8string(rel, rel + std::char_traits<char>::length(rel))), text)) {
 				plan.changes.push_back({ rel, text, std::string("テンプレートから足す: ") + rel });
 			}
 		}

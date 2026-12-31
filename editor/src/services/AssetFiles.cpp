@@ -3,8 +3,9 @@
 // ============================================================
 #include "AssetFiles.h"
 
+#include "services/StringUtil.h"
+
 #include <algorithm>
-#include <cctype>
 
 namespace Studio
 {
@@ -21,17 +22,6 @@ std::string toUtf8(const fs::path& p)
 {
 	const std::u8string u = p.generic_u8string();
 	return std::string(u.begin(), u.end());
-}
-
-bool endsWith(const std::string& s, const std::string& suffix)
-{
-	return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
-}
-
-std::string lower(std::string s)
-{
-	std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(c < 0x80 ? std::tolower(c) : c); });
-	return s;
 }
 } // namespace
 
@@ -74,9 +64,9 @@ std::vector<std::string> listAssetFiles(const fs::path& root, const std::string&
 		if (!it->is_regular_file(ec)) {
 			continue;
 		}
-		const std::string name = lower(toUtf8(it->path().filename()));
+		const std::string name = toLowerAscii(toUtf8(it->path().filename()));
 		const bool match = extensions.empty() || std::any_of(extensions.begin(), extensions.end(),
-			[&](const std::string& e) { return endsWith(name, lower(e)); });
+			[&](const std::string& e) { return name.ends_with(toLowerAscii(e)); });
 		if (match) {
 			out.push_back(assetRelativePath(root, it->path()));
 		}
@@ -87,9 +77,9 @@ std::vector<std::string> listAssetFiles(const fs::path& root, const std::string&
 
 std::string guessShaderStage(const std::string& path)
 {
-	const std::string p = lower(path);
+	const std::string p = toLowerAscii(path);
 	for (const char* s : { "vs", "ps", "cs" }) {
-		if (p.find(std::string(".") + s + ".") != std::string::npos || endsWith(p, std::string("_") + s + ".hlsl")) {
+		if (p.find(std::string(".") + s + ".") != std::string::npos || p.ends_with(std::string("_") + s + ".hlsl")) {
 			return s;
 		}
 	}

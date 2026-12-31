@@ -3,6 +3,8 @@
 // ============================================================
 #include "Project.h"
 
+#include "gfx/rendergraph/GraphAsset.h"
+
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
@@ -132,16 +134,6 @@ bool projectFromJson(const Json& json, ProjectDesc& out, ProjectDiagnostics& dia
 // ============================================================
 namespace
 {
-bool readText(const fs::path& p, std::string& out)
-{
-	std::ifstream f(p, std::ios::binary);
-	if (!f) { return false; }
-	std::ostringstream ss;
-	ss << f.rdbuf();
-	out = ss.str();
-	return true;
-}
-
 bool writeTextAtomic(const fs::path& p, const std::string& text, std::string& error)
 {
 	std::error_code ec;
@@ -188,7 +180,7 @@ int compareVersion(const std::string& a, const std::string& b)
 bool loadProject(const fs::path& file, Project& out, ProjectDiagnostics& diag, const std::string& currentEngine)
 {
 	std::string text;
-	if (!readText(file, text)) {
+	if (!Gfx::Rg::readTextFile(file, text)) {
 		diag.errors.push_back("プロジェクトファイルを読めません: " + pathToUtf8(file));
 		return false;
 	}
@@ -293,7 +285,7 @@ bool migrateProjectLayout(Project& project, std::vector<std::string>& moved, std
 	}
 	// .gitignore に Cache/ を足す (なければ作る)
 	std::string ignore;
-	readText(dst / ".gitignore", ignore);
+	Gfx::Rg::readTextFile(dst / ".gitignore", ignore);
 	if (ignore.find("Cache/") == std::string::npos) {
 		if (!ignore.empty() && ignore.back() != '\n') { ignore += "\n"; }
 		ignore += ignore.find("Saved/") == std::string::npos ? k_GitIgnore : "Cache/\n";
@@ -395,7 +387,7 @@ void RecentProjects::load()
 {
 	m_entries.clear();
 	std::string text;
-	if (!readText(m_file, text)) {
+	if (!Gfx::Rg::readTextFile(m_file, text)) {
 		return;
 	}
 	try {

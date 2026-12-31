@@ -81,7 +81,7 @@ void EditorApp::registerProjectFileMethods()
 		for (const std::string& rel : listAssetFiles(m_project->assetRoot(), "lights", { ".json" })) {
 			const std::string file = rel.substr(rel.rfind('/') + 1);
 			const std::string tail = ".light.json";
-			if (file.size() <= tail.size() || file.compare(file.size() - tail.size(), tail.size(), tail) != 0) {
+			if (file.size() <= tail.size() || !file.ends_with(tail)) {
 				continue;
 			}
 			const std::string id = file.substr(0, file.size() - tail.size());

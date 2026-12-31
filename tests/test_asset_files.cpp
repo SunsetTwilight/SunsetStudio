@@ -3,6 +3,7 @@
 // ============================================================
 #include <doctest/doctest.h>
 #include "services/AssetFiles.h"
+#include "services/StringUtil.h"
 
 #include <nlohmann/json.hpp>
 
@@ -61,6 +62,12 @@ TEST_CASE("アセットの一覧とステージの推測")
 	CHECK(guessShaderStage("shaders/sub/b.CS.hlsl") == "cs");
 	CHECK(guessShaderStage("shaders/blur_cs.hlsl") == "cs");
 	CHECK(guessShaderStage("shaders/common.hlsli").empty());
+}
+
+TEST_CASE("小文字にするのは英字だけ")
+{
+	CHECK(toLowerAscii("Hair_BaseColor.PNG") == "hair_basecolor.png");
+	CHECK(toLowerAscii("髪テクスチャ_A") == "髪テクスチャ_a");
 }
 
 TEST_CASE("テンプレート")

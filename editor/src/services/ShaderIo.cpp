@@ -48,7 +48,7 @@ std::string sectionTitle(const std::string& section)
 bool isIoFile(const std::string& path)
 {
 	static const std::string e = ".io.hlsli";
-	return path.size() > e.size() && path.compare(path.size() - e.size(), e.size(), e) == 0;
+	return path.size() > e.size() && path.ends_with(e);
 }
 
 std::string ioPathFor(const std::string& shader)

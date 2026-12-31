@@ -103,4 +103,10 @@ ApplyResult applyJson(const GfxStructInfo* si, const Json& json, void* obj)
 	}
 	return result;
 }
+
+Json objectMember(const Json& o, const std::string& key)
+{
+	const auto it = o.is_object() ? o.find(key) : o.end();
+	return it != o.end() && it->is_object() ? *it : Json::object();
+}
 } // namespace Studio

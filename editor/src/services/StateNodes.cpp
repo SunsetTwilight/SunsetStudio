@@ -12,21 +12,15 @@ namespace Studio
 {
 namespace
 {
-Json member(const Json& o, const std::string& key)
-{
-	const auto it = o.is_object() ? o.find(key) : o.end();
-	return it != o.end() && it->is_object() ? *it : Json::object();
-}
-
 // つないだノードの設定。つないでいないか、ノードがなければ null
 Json linkedNode(const Json& editor, const std::string& pass, const std::string& port, const char* nodes)
 {
-	const Json links = member(member(editor, "stateLinks"), pass);
+	const Json links = objectMember(objectMember(editor, "stateLinks"), pass);
 	const auto it    = links.find(port);
 	if (it == links.end() || !it->is_string()) {
 		return nullptr;
 	}
-	const Json all  = member(editor, nodes);
+	const Json all  = objectMember(editor, nodes);
 	const auto node = all.find(it->get<std::string>());
 	return node != all.end() && node->is_object() ? *node : Json(nullptr);
 }

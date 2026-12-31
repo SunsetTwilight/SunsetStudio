@@ -37,11 +37,6 @@ std::string fileNameUtf8(const fs::path& p)
 	const std::u8string u = p.filename().u8string();
 	return std::string(u.begin(), u.end());
 }
-
-bool endsWith(const std::string& s, const std::string& tail)
-{
-	return s.size() >= tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
-}
 } // namespace
 
 fs::path LightSystem::generatedPath(const fs::path& root)
@@ -113,10 +108,10 @@ void LightSystem::reloadTypes()
 			continue;
 		}
 		const std::string name = fileNameUtf8(e.path());
-		if (endsWith(name, ".light.json") || endsWith(name, ".light.hlsl")) {
+		if (name.ends_with(".light.json") || name.ends_with(".light.hlsl")) {
 			m_stamps[name] = fs::last_write_time(e.path(), ec);
 		}
-		if (endsWith(name, ".light.json")) {
+		if (name.ends_with(".light.json")) {
 			files.emplace_back(name.substr(0, name.size() - std::string(".light.json").size()), e.path());
 		}
 	}
@@ -175,7 +170,7 @@ bool LightSystem::poll()
 			continue;
 		}
 		const std::string name = fileNameUtf8(e.path());
-		if (endsWith(name, ".light.json") || endsWith(name, ".light.hlsl")) {
+		if (name.ends_with(".light.json") || name.ends_with(".light.hlsl")) {
 			stamps[name] = fs::last_write_time(e.path(), ec);
 		}
 	}
