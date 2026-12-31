@@ -37,14 +37,17 @@ std::string lower(std::string s)
 
 bool resolveAssetPath(const fs::path& root, const std::string& rel, fs::path& out, std::string& error)
 {
-	if (rel.empty())
+	if (rel.empty()) {
 		return error = "パスがありません", false;
+	}
 	const fs::path r = fromUtf8(rel);
-	if (r.is_absolute() || r.has_root_name() || r.has_root_directory())
+	if (r.is_absolute() || r.has_root_name() || r.has_root_directory()) {
 		return error = "アセットのフォルダからの相対パスにしてください: " + rel, false;
+	}
 	const fs::path normal = r.lexically_normal();
-	if (normal.empty() || *normal.begin() == "..")
+	if (normal.empty() || *normal.begin() == "..") {
 		return error = "アセットのフォルダの外は扱えません: " + rel, false;
+	}
 	out = (root / normal).lexically_normal();
 	return true;
 }
@@ -52,8 +55,9 @@ bool resolveAssetPath(const fs::path& root, const std::string& rel, fs::path& ou
 std::string assetRelativePath(const fs::path& root, const fs::path& abs)
 {
 	const fs::path rel = abs.lexically_normal().lexically_relative(root.lexically_normal());
-	if (rel.empty() || *rel.begin() == ".." || rel.is_absolute())
+	if (rel.empty() || *rel.begin() == ".." || rel.is_absolute()) {
 		return {};
+	}
 	return toUtf8(rel);
 }
 
@@ -62,18 +66,20 @@ std::vector<std::string> listAssetFiles(const fs::path& root, const std::string&
 	std::vector<std::string> out;
 	fs::path base;
 	std::string error;
-	if (!resolveAssetPath(root, dir.empty() ? "." : dir, base, error))
+	if (!resolveAssetPath(root, dir.empty() ? "." : dir, base, error)) {
 		return out;
+	}
 	std::error_code ec;
-	for (fs::recursive_directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec))
-	{
-		if (!it->is_regular_file(ec))
+	for (fs::recursive_directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec)) {
+		if (!it->is_regular_file(ec)) {
 			continue;
+		}
 		const std::string name = lower(toUtf8(it->path().filename()));
 		const bool match = extensions.empty() || std::any_of(extensions.begin(), extensions.end(),
 			[&](const std::string& e) { return endsWith(name, lower(e)); });
-		if (match)
+		if (match) {
 			out.push_back(assetRelativePath(root, it->path()));
+		}
 	}
 	std::sort(out.begin(), out.end());
 	return out;
@@ -82,9 +88,11 @@ std::vector<std::string> listAssetFiles(const fs::path& root, const std::string&
 std::string guessShaderStage(const std::string& path)
 {
 	const std::string p = lower(path);
-	for (const char* s : { "vs", "ps", "cs" })
-		if (p.find(std::string(".") + s + ".") != std::string::npos || endsWith(p, std::string("_") + s + ".hlsl"))
+	for (const char* s : { "vs", "ps", "cs" }) {
+		if (p.find(std::string(".") + s + ".") != std::string::npos || endsWith(p, std::string("_") + s + ".hlsl")) {
 			return s;
+		}
+	}
 	return {};
 }
 
@@ -393,25 +401,30 @@ const std::vector<AssetTemplate>& assetTemplates()
 
 const AssetTemplate* findAssetTemplate(const std::string& id)
 {
-	for (const auto& t : assetTemplates())
-		if (t.id == id)
+	for (const auto& t : assetTemplates()) {
+		if (t.id == id) {
 			return &t;
+		}
+	}
 	return nullptr;
 }
 
 bool assetTemplateText(const std::string& id, const std::string& shader, std::string& out, const std::string& vs)
 {
-	if (id == "shader.draw.vs")       return out = k_DrawVS, true;
-	if (id == "shader.draw.ps")       return out = k_DrawPS, true;
-	if (id == "pipeline.draw" || id == "pipeline.draw.nodepth")
+	if (id == "shader.draw.vs")       { return out = k_DrawVS, true; }
+	if (id == "shader.draw.ps")       { return out = k_DrawPS, true; }
+	if (id == "pipeline.draw" || id == "pipeline.draw.nodepth") {
 		return out = drawPipeline(vs.empty() ? std::string("shaders/draw.vs.hlsl") : vs, shader.empty() ? std::string("shaders/draw.ps.hlsl") : shader,
 		                          id == "pipeline.draw"), true;
-	if (id == "shader.fullscreen.ps") return out = k_FullscreenPS, true;
-	if (id == "shader.raster.vs")     return out = k_RasterVS, true;
-	if (id == "shader.raster.ps")     return out = k_RasterPS, true;
-	if (id == "shader.compute.cs")    return out = k_ComputeCS, true;
-	if (id == "pipeline.fullscreen")  return out = fullscreenPipeline(shader.empty() ? "shaders/composite.ps.hlsl" : shader), true;
-	if (id == "pipeline.compute")     return out = computePipeline(shader), true;
+	}
+	if (id == "shader.fullscreen.ps") { return out = k_FullscreenPS, true; }
+	if (id == "shader.raster.vs")     { return out = k_RasterVS, true; }
+	if (id == "shader.raster.ps")     { return out = k_RasterPS, true; }
+	if (id == "shader.compute.cs")    { return out = k_ComputeCS, true; }
+	if (id == "pipeline.fullscreen")  {
+		return out = fullscreenPipeline(shader.empty() ? "shaders/composite.ps.hlsl" : shader), true;
+	}
+	if (id == "pipeline.compute")     { return out = computePipeline(shader), true; }
 	return false;
 }
 const std::string& drawPixelShader()

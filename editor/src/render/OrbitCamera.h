@@ -46,14 +46,15 @@ struct Mat4
 	friend Mat4 operator*(const Mat4& a, const Mat4& b)
 	{
 		Mat4 r;
-		for (int c = 0; c < 4; ++c)
-			for (int row = 0; row < 4; ++row)
-			{
+		for (int c = 0; c < 4; ++c) {
+			for (int row = 0; row < 4; ++row) {
 				float s = 0;
-				for (int k = 0; k < 4; ++k)
+				for (int k = 0; k < 4; ++k) {
 					s += a.at(row, k) * b.at(k, c);
+				}
 				r.at(row, c) = s;
 			}
+		}
 		return r;
 	}
 
@@ -102,7 +103,7 @@ struct Mat4
 		inv[15] =  m[0] * m[5]  * m[10] - m[0] * m[6]  * m[9]  - m[4] * m[1] * m[10] + m[4] * m[2] * m[9]  + m[8]  * m[1] * m[6]  - m[8]  * m[2] * m[5];
 		const float det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
 		const float s   = det != 0.0f ? 1.0f / det : 0.0f;
-		for (float& x : r.m) x *= s;
+		for (float& x : r.m) { x *= s; }
 		return r;
 	}
 
@@ -136,22 +137,23 @@ public:
 	// viewportHeight はピクセル数 (平行移動の量を画面の大きさに合わせる)
 	void apply(const CameraInput& in, float viewportHeight)
 	{
-		if (in.reset)
+		if (in.reset) {
 			reset();
+		}
 		m_yaw   -= in.orbitX * 0.006f;
 		m_pitch += in.orbitY * 0.006f;
 		m_pitch  = std::clamp(m_pitch, -1.55f, 1.55f);
 
-		if (in.panX != 0 || in.panY != 0)
-		{
+		if (in.panX != 0 || in.panY != 0) {
 			const float  unitsPerPixel = 2.0f * m_distance * std::tan(m_fovY * 0.5f) / std::max(1.0f, viewportHeight);
 			const Float3 fwd   = normalize(m_target - eye());
 			const Float3 right = normalize(cross(fwd, { 0, 1, 0 }));
 			const Float3 up    = cross(right, fwd);
 			m_target = m_target - right * (in.panX * unitsPerPixel) + up * (in.panY * unitsPerPixel);
 		}
-		if (in.zoom != 0)
+		if (in.zoom != 0) {
 			m_distance = std::clamp(m_distance * std::pow(0.88f, in.zoom), 0.5f, 500.0f);
+		}
 	}
 
 	Float3 eye() const

@@ -7,27 +7,31 @@ namespace studio
 {
 bool UndoStack::push(Entry entry)
 {
-	if (entry.before == entry.after)
+	if (entry.before == entry.after) {
 		return false;
+	}
 	m_redo.clear();
 	m_undo.push_back(std::move(entry));
-	if (m_undo.size() > m_max)
+	if (m_undo.size() > m_max) {
 		m_undo.erase(m_undo.begin(), m_undo.begin() + static_cast<std::ptrdiff_t>(m_undo.size() - m_max));
+	}
 	return true;
 }
 
 void UndoStack::didUndo()
 {
-	if (m_undo.empty())
+	if (m_undo.empty()) {
 		return;
+	}
 	m_redo.push_back(std::move(m_undo.back()));
 	m_undo.pop_back();
 }
 
 void UndoStack::didRedo()
 {
-	if (m_redo.empty())
+	if (m_redo.empty()) {
 		return;
+	}
 	m_undo.push_back(std::move(m_redo.back()));
 	m_redo.pop_back();
 }

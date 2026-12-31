@@ -92,8 +92,9 @@ TEST_CASE("ライブラリ: OBJ をコピーで取り込み、.mtl とテクス�
 	CHECK(model->slots[0].baseColor[0] == doctest::Approx(1.0f));
 	CHECK(model->boundsMax[0] == doctest::Approx(2.0f));
 	CHECK(fs::exists(project / "Cache" / "assets" / (r.id + ".bin")));
-	for (const auto& a : lib.listJson())   // パスの順 ("box-2/" が "box/" より前)
+	for (const auto& a : lib.listJson()) {   // パスの順 ("box-2/" が "box/" より前)
 		CHECK(a["cached"] == (a["id"] == r.id));
+	}
 
 	// テクスチャはモデルとして読めない
 	const sunset::asset::AssetRecord* texRec = lib.database().findByPath("box/tex/red.tga");

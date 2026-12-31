@@ -17,21 +17,23 @@ bool        isResultPointName(const std::string& name) { return name.rfind(k_Pre
 bool addResultPoints(GraphDesc& graph, const std::vector<ResultPoint>& points, GfxFormat backbuffer)
 {
 	bool added = false;
-	for (const ResultPoint& p : points)
-	{
+	for (const ResultPoint& p : points) {
 		const std::string name = resultPointName(p);
 		const auto pass = std::find_if(graph.passes.begin(), graph.passes.end(), [&](const PassDesc& x) { return x.name == p.after; });
-		if (pass == graph.passes.end() || !pass->enabled || graph.findResource(name))
+		if (pass == graph.passes.end() || !pass->enabled || graph.findResource(name)) {
 			continue;
+		}
 		ResourceDesc copy;
-		if (const ResourceDesc* r = graph.findResource(p.resource); r && !isImportedName(p.resource))
+		if (const ResourceDesc* r = graph.findResource(p.resource); r && !isImportedName(p.resource)) {
 			copy = *r;
-		else if (p.resource == "$backbuffer")
+		} else if (p.resource == "$backbuffer") {
 			copy.format = backbuffer;
-		else
+		} else {
 			continue;
-		if (copy.kind != ResourceKind::Texture)
+		}
+		if (copy.kind != ResourceKind::Texture) {
 			continue;
+		}
 		copy.name    = name;
 		copy.history = false;
 

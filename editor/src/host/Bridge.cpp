@@ -19,17 +19,19 @@ struct Bridge::Reply::State
 	void send(int status, const Json& value)
 	{
 		bool expected = false;
-		if (!sent.compare_exchange_strong(expected, true))
+		if (!sent.compare_exchange_strong(expected, true)) {
 			return;   // 2 回目以降は無視する
+		}
 		sender(id, status, value.dump(-1, ' ', false, Json::error_handler_t::replace));
 	}
 
 	~State()
 	{
 		// 返答しないまま破棄された (ハンドラーの実装漏れ)
-		if (!sent.load())
+		if (!sent.load()) {
 			send(1, Json{ { "code", static_cast<int>(BridgeError::Internal) },
 			              { "message", "メソッド '" + method + "' が返答しませんでした" } });
+		}
 	}
 };
 
@@ -69,8 +71,9 @@ std::vector<std::string> Bridge::methods() const
 {
 	std::lock_guard lock(m_mutex);
 	std::vector<std::string> out;
-	for (const auto& [name, h] : m_handlers)
+	for (const auto& [name, h] : m_handlers) {
 		out.push_back(name);
+	}
 	return out;
 }
 
@@ -83,8 +86,9 @@ void Bridge::callLocal(const std::string& method, const Json& params, LocalDone 
 {
 	const Json args = Json::array({ method, params });
 	dispatch("local", args.dump(), [done](const std::string&, int status, const std::string& json) {
-		if (done)
+		if (done) {
 			done(status, Json::parse(json, nullptr, false));
+		}
 	});
 }
 
@@ -97,8 +101,7 @@ void Bridge::dispatch(const std::string& id, const std::string& argsJson, const 
 
 	// ---- 引数: ["method", params?] ----
 	Json args = Json::parse(argsJson, nullptr, false);
-	if (args.is_discarded() || !args.is_array() || args.empty() || !args[0].is_string())
-	{
+	if (args.is_discarded() || !args.is_array() || args.empty() || !args[0].is_string()) {
 		reply.error(BridgeError::InvalidRequest, "呼び出しの形式が不正です (studio.call(method, params) で呼んでください)");
 		return;
 	}
@@ -109,26 +112,21 @@ void Bridge::dispatch(const std::string& id, const std::string& argsJson, const 
 	{
 		std::lock_guard lock(m_mutex);
 		auto it = m_handlers.find(state->method);
-		if (it != m_handlers.end())
+		if (it != m_handlers.end()) {
 			handler = it->second;
+		}
 	}
-	if (!handler)
-	{
+	if (!handler) {
 		reply.error(BridgeError::MethodNotFound, "メソッド '" + state->method + "' はありません");
 		return;
 	}
 
-	try
-	{
+	try {
 		handler(params, reply);
-	}
-	catch (const Json::exception& e)
-	{
+	} catch (const Json::exception& e) {
 		// params の型の間違い (params.at("x").get<int>() など)
 		reply.error(BridgeError::InvalidParams, std::string("params が不正です: ") + e.what());
-	}
-	catch (const std::exception& e)
-	{
+	} catch (const std::exception& e) {
 		reply.error(BridgeError::Internal, e.what());
 	}
 }

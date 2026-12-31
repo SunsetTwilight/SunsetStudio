@@ -86,7 +86,7 @@ TEST_CASE("マテリアルの移行: 影のパスを pipelines/shadow.json に�
 	const MaterialMigrationPlan plan = planMaterialRemoval(root, "graphs/viewport.json", tmpl);
 	REQUIRE(plan.needed());
 	std::vector<std::string> files;
-	for (const auto& c : plan.changes) files.push_back(c.file);
+	for (const auto& c : plan.changes) { files.push_back(c.file); }
 	CHECK(files == std::vector<std::string>{ "graphs/viewport.json", "pipelines/shadow.json", "shaders/shadow.vs.hlsl", "shaders/shadow.ps.hlsl" });
 	CHECK(plan.manual.empty());
 

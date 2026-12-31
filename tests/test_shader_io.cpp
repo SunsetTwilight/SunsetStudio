@@ -47,7 +47,7 @@ TEST_CASE("ShaderIo: 描画ノードはグラフと物体ごとを分ける。�
 	REQUIRE(s.ok);
 	const auto d = parseShaderDecls(s.io, "");
 	REQUIRE(d.size() == 2);
-	for (const auto& x : d) CHECK(x.section == (x.cls == 'b' ? "graph" : "object"));
+	for (const auto& x : d) { CHECK(x.section == (x.cls == 'b' ? "graph" : "object")); }
 	CHECK(s.shader.find("MRT o = (MRT)0;") != std::string::npos);
 	CHECK(parseTargets(s.io).size() == 1);
 	CHECK_FALSE(splitShaderIo("#if A\nTexture2D t : register(t0);\n#endif\n", "", "a", "main", true, false, {}).ok);

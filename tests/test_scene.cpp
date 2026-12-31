@@ -12,9 +12,11 @@ namespace
 {
 bool hasPrefix(const std::vector<std::string>& v, const char* prefix)
 {
-	for (const auto& s : v)
-		if (s.rfind(prefix, 0) == 0)
+	for (const auto& s : v) {
+		if (s.rfind(prefix, 0) == 0) {
 			return true;
+		}
+	}
 	return false;
 }
 

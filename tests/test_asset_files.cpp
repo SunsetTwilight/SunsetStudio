@@ -66,8 +66,7 @@ TEST_CASE("アセットの一覧とステージの推測")
 TEST_CASE("テンプレート")
 {
 	std::string text;
-	for (const auto& t : assetTemplates())
-	{
+	for (const auto& t : assetTemplates()) {
 		CHECK(findAssetTemplate(t.id) == &t);
 		CHECK(assetTemplateText(t.id, "shaders/x.ps.hlsl", text));
 		CHECK_FALSE(text.empty());
@@ -83,8 +82,7 @@ TEST_CASE("テンプレート")
 	REQUIRE(assetTemplateText("pipeline.draw.nodepth", "shaders/toon.ps.hlsl", text, "shaders/toon.vs.hlsl"));
 	CHECK(nlohmann::json::parse(text)["state"]["depthStencilState"]["depthEnable"] == false);
 	// 描画ノードのシェーダーは common.hlsli を include しない (空のテンプレートにはない)。ライトの hlsli はどのプロジェクトにもある
-	for (const char* id : { "shader.draw.vs", "shader.draw.ps" })
-	{
+	for (const char* id : { "shader.draw.vs", "shader.draw.ps" }) {
 		REQUIRE(assetTemplateText(id, "", text));
 		CHECK(text.find("common.hlsli") == std::string::npos);
 		CHECK(text.find("cbuffer Frame") != std::string::npos);

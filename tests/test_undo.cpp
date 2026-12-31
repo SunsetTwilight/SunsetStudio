@@ -54,8 +54,9 @@ TEST_CASE("履歴: 変化のない編集は入れない、上限を超えたら�
 	UndoStack s(3);
 	CHECK_FALSE(s.push(edit("same", 4, 4)));
 	CHECK_FALSE(s.canUndo());
-	for (int i = 0; i < 5; ++i)
+	for (int i = 0; i < 5; ++i) {
 		s.push(edit(std::to_string(i).c_str(), i, i + 1));
+	}
 	CHECK(s.undoCount() == 3);
 	s.didUndo();
 	s.didUndo();

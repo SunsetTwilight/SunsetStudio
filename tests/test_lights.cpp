@@ -51,7 +51,9 @@ TEST_CASE("ライトの種類: 定義を読み、パラメーターの位置を�
 	CHECK_FALSE(lightTypeFromJson("x", { { "params", { { { "name", "a" }, { "type", "matrix" } } } } }, t, bad));
 	CHECK_FALSE(lightTypeFromJson("x", { { "params", { { { "name", "a" } }, { { "name", "a" } } } } }, t, bad));
 	Json many = { { "params", Json::array() } };
-	for (int i = 0; i < 5; ++i) many["params"].push_back({ { "name", "p" + std::to_string(i) }, { "type", "float4" } });
+	for (int i = 0; i < 5; ++i) {
+		many["params"].push_back({ { "name", "p" + std::to_string(i) }, { "type", "float4" } });
+	}
 	CHECK_FALSE(lightTypeFromJson("x", many, t, bad));   // 20 個は多すぎる
 }
 
@@ -157,8 +159,9 @@ TEST_CASE("シーン: ライトリンクのマスク")
 	// 33 個目のライトはすべてを照らす (警告)
 	SceneDesc many;
 	many.objects.push_back(obj("hero"));
-	for (int i = 0; i < 33; ++i)
+	for (int i = 0; i < 33; ++i) {
 		many.objects.push_back(light(("l" + std::to_string(i)).c_str(), { "hero" }));
+	}
 	const LightLinks m = computeLightLinks(many);
 	CHECK(m.objectMasks[0] == 0xFFFFFFFFu);
 	CHECK(m.lightMasks[33] == k_LightMaskAll);
@@ -207,9 +210,8 @@ TEST_CASE("影: 平行光源の影の行列は、すべての箱を 0〜1 の深
 	std::vector<Matrix> boxes(world.begin(), world.end() - 1);   // ライト以外
 	const auto dir = lightDirection(world.back());
 	const Matrix m = directionalShadowMatrix(dir, boxes);
-	for (const Matrix& b : boxes)
-		for (int c = 0; c < 8; ++c)
-		{
+	for (const Matrix& b : boxes) {
+		for (int c = 0; c < 8; ++c) {
 			const auto w = transformPoint(b, { (c & 1) ? 0.5f : -0.5f, (c & 2) ? 0.5f : -0.5f, (c & 4) ? 0.5f : -0.5f });
 			const auto p = transformPoint(m, w);
 			CHECK(p[0] >= -1.0f);
@@ -219,6 +221,7 @@ TEST_CASE("影: 平行光源の影の行列は、すべての箱を 0〜1 の深
 			CHECK(p[2] >= 0.0f);
 			CHECK(p[2] <= 1.0f);
 		}
+	}
 	// 光に近い点ほど深さが小さい (中央の立方体の上面 < 地面の中心)
 	const auto top    = transformPoint(m, { 0, 3, 0 });
 	const auto bottom = transformPoint(m, { 0, -0.01f, 0 });

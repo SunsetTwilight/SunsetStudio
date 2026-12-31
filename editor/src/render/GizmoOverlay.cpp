@@ -101,8 +101,7 @@ bool GizmoOverlay::init(GraphicsEngine& engine, std::string& error)
 	pd.rtvFormats[0]                    = GfxFormat::B8G8R8A8_Unorm;   // ビューポート / オフスクリーンのバックバッファ
 	pd.debugName                        = "GizmoOverlay";
 	m_pipe = engine.createPipeline(pd);
-	if (!m_vs.valid() || !m_ps.valid() || !m_layout.valid() || !m_pipe.valid() || !m_cb.valid())
-	{
+	if (!m_vs.valid() || !m_ps.valid() || !m_layout.valid() || !m_pipe.valid() || !m_cb.valid()) {
 		error = "ギズモのパイプラインを作れませんでした";
 		return false;
 	}
@@ -111,8 +110,9 @@ bool GizmoOverlay::init(GraphicsEngine& engine, std::string& error)
 
 void GizmoOverlay::shutdown(GraphicsEngine& engine)
 {
-	if (m_cb.valid())
+	if (m_cb.valid()) {
 		engine.destroyBuffer(m_cb);
+	}
 	engine.destroyPipeline(m_pipe);
 	engine.destroyBindingLayout(m_layout);
 	engine.destroyShader(m_vs);
@@ -126,15 +126,20 @@ void GizmoOverlay::shutdown(GraphicsEngine& engine)
 void GizmoOverlay::record(GraphicsEngine& engine, ICommandBuffer* cb, IRenderTarget* rt, uint32_t w, uint32_t h,
                           const std::vector<GizmoShape>& shapes)
 {
-	if (!m_pipe.valid() || !cb || !rt || w == 0 || h == 0)
+	if (!m_pipe.valid() || !cb || !rt || w == 0 || h == 0) {
 		return;
+	}
 	std::vector<GpuPrim> prims;
-	for (const GizmoShape& s : shapes)
-		for (const GizmoPrim& p : s.prims)
-			if (prims.size() < k_MaxPrims)
+	for (const GizmoShape& s : shapes) {
+		for (const GizmoPrim& p : s.prims) {
+			if (prims.size() < k_MaxPrims) {
 				prims.push_back({ p.ax, p.ay, p.bx, p.by, p.cx, p.cy, p.half, p.color });
-	if (prims.empty())
+			}
+		}
+	}
+	if (prims.empty()) {
 		return;
+	}
 	engine.updateBuffer(m_cb, prims.data(), prims.size() * sizeof(GpuPrim));
 	cb->beginEvent("GizmoOverlay");
 	cb->setRenderTargets(1, &rt, nullptr, false, false);

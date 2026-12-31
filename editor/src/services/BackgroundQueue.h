@@ -29,11 +29,13 @@ public:
 	{
 		{
 			std::lock_guard lock(m_mutex);
-			if (m_stopping)
+			if (m_stopping) {
 				return;
+			}
 			m_tasks.push_back(std::move(task));
-			if (!m_thread.joinable())
+			if (!m_thread.joinable()) {
 				m_thread = std::thread([this] { run(); });
+			}
 		}
 		m_cv.notify_one();
 	}
@@ -46,21 +48,22 @@ public:
 			m_tasks.clear();
 		}
 		m_cv.notify_one();
-		if (m_thread.joinable())
+		if (m_thread.joinable()) {
 			m_thread.join();
+		}
 	}
 
 private:
 	void run()
 	{
-		for (;;)
-		{
+		for (;;) {
 			Task task;
 			{
 				std::unique_lock lock(m_mutex);
 				m_cv.wait(lock, [this] { return m_stopping || !m_tasks.empty(); });
-				if (m_stopping)
+				if (m_stopping) {
 					return;
+				}
 				task = std::move(m_tasks.front());
 				m_tasks.pop_front();
 			}

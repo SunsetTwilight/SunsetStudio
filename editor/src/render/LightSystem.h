@@ -72,7 +72,7 @@ private:
 	float                                                    m_shadowParams[4] = {};
 	struct Buffer { BufferHandle cb; bool dirty = true; };
 	std::map<std::string, Buffer>                            m_buffers;   // パスの名前 ("" = すべてのライト)
-	void markDirty() { for (auto& [name, b] : m_buffers) b.dirty = true; }
+	void markDirty() { for (auto& [name, b] : m_buffers) { b.dirty = true; } }
 	std::vector<std::string>                                 m_errors;
 	std::set<std::string>                                    m_reported;
 	std::chrono::steady_clock::time_point                    m_lastPoll {};

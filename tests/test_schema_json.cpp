@@ -22,14 +22,14 @@ TEST_CASE("describeType: 型の説明と、入れ子の構造体 / 列挙型を�
 	CHECK(d["enums"]["GfxColorWriteMask"]["flags"] == true);
 
 	bool foundCull = false;
-	for (const auto& f : d["structs"]["GfxRasterizerDesc"]["fields"])
-		if (f["name"] == "cullMode")
-		{
+	for (const auto& f : d["structs"]["GfxRasterizerDesc"]["fields"]) {
+		if (f["name"] == "cullMode") {
 			foundCull = true;
 			CHECK(f["type"] == "enum");
 			CHECK(f["enum"] == "GfxCullMode");
 			CHECK(f["default"] == "Back");
 		}
+	}
 	CHECK(foundCull);
 
 	CHECK(studio::describeType("NoSuchType").is_null());

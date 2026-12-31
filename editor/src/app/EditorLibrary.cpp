@@ -33,11 +33,10 @@ std::string base64(const std::string& in)
 	static const char* k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 	std::string out;
 	out.reserve((in.size() + 2) / 3 * 4);
-	for (size_t i = 0; i < in.size(); i += 3)
-	{
+	for (size_t i = 0; i < in.size(); i += 3) {
 		uint32_t v = 0;
-		for (size_t j = 0; j < 3; ++j) v = v << 8 | (i + j < in.size() ? static_cast<uint8_t>(in[i + j]) : 0);
-		for (size_t j = 0; j < 4; ++j) out += j <= in.size() - i ? k[v >> (18 - 6 * j) & 63] : '=';
+		for (size_t j = 0; j < 3; ++j) { v = v << 8 | (i + j < in.size() ? static_cast<uint8_t>(in[i + j]) : 0); }
+		for (size_t j = 0; j < 4; ++j) { out += j <= in.size() - i ? k[v >> (18 - 6 * j) & 63] : '='; }
 	}
 	return out;
 }
@@ -47,8 +46,7 @@ constexpr float k_BlendAlphaCutoff = 0.01f;
 Json modelInfo(const sa::Model& m)
 {
 	size_t vertices = 0, triangles = 0, morphs = 0;
-	for (const sa::ModelMesh& mesh : m.meshes)
-	{
+	for (const sa::ModelMesh& mesh : m.meshes) {
 		vertices  += mesh.vertexCount;
 		triangles += mesh.indices.size() / 3;
 		morphs    += mesh.morphs.size();
@@ -57,7 +55,7 @@ Json modelInfo(const sa::Model& m)
 		{ "nodes", m.nodes.size() }, { "meshes", m.meshes.size() }, { "vertices", vertices }, { "triangles", triangles },
 		{ "slots", m.slots.size() }, { "skins", m.skins.size() }, { "morphs", morphs },
 		{ "boundsMin", m.boundsMin }, { "boundsMax", m.boundsMax },
-		{ "slotNames", [&] { Json a = Json::array(); for (const auto& s : m.slots) a.push_back(s.name); return a; }() },
+		{ "slotNames", [&] { Json a = Json::array(); for (const auto& s : m.slots) { a.push_back(s.name); } return a; }() },
 	};
 }
 } // namespace
@@ -68,12 +66,11 @@ void EditorApp::openLibrary()
 	m_modelStates.clear();
 	m_textureStates.clear();
 	m_library.close();
-	if (m_project)
-	{
+	if (m_project) {
 		sa::Diagnostics diag;
 		m_library.open(m_project->dir(), diag);
-		for (const auto& w : diag.warnings) log("warning", "library", w);
-		for (const auto& e : diag.errors)   log("error", "library", e);
+		for (const auto& w : diag.warnings) { log("warning", "library", w); }
+		for (const auto& e : diag.errors)   { log("error", "library", e); }
 	}
 	m_host.emit("library.changed", Json::object());
 }
@@ -81,14 +78,14 @@ void EditorApp::openLibrary()
 Json EditorApp::libraryJson() const
 {
 	Json assets = m_library.listJson();
-	for (Json& a : assets)
-	{
+	for (Json& a : assets) {
 		auto it = m_modelStates.find(a.at("id").get<std::string>());
-		if (it == m_modelStates.end())
+		if (it == m_modelStates.end()) {
 			continue;
+		}
 		Json m = { { "status", it->second.status } };
-		if (!it->second.error.empty()) m["error"] = it->second.error;
-		if (!it->second.info.is_null()) m["info"] = it->second.info;
+		if (!it->second.error.empty()) { m["error"] = it->second.error; }
+		if (!it->second.info.is_null()) { m["info"] = it->second.info; }
 		a["model"] = std::move(m);
 	}
 	return { { "assets", std::move(assets) }, { "extensions", m_library.extensions() } };
@@ -96,9 +93,11 @@ Json EditorApp::libraryJson() const
 
 void EditorApp::requestSceneModels()
 {
-	for (const SceneObject& o : m_sceneData.objects)
-		if (const auto id = assetIdOfModel(o.model); id && !m_modelStates.contains(*id))
+	for (const SceneObject& o : m_sceneData.objects) {
+		if (const auto id = assetIdOfModel(o.model); id && !m_modelStates.contains(*id)) {
 			requestModel(*id);
+		}
+	}
 }
 
 void EditorApp::requestModel(const std::string& id)
@@ -107,14 +106,13 @@ void EditorApp::requestModel(const std::string& id)
 	const uint64_t ticket = ++st.ticket;
 	st.info = nullptr;
 	const sa::AssetRecord* rec = m_library.find(id);
-	if (!rec || rec->missing || rec->meta.importer != "model")
-	{
+	if (!rec || rec->missing || rec->meta.importer != "model") {
 		st.status = "error";
 		st.error  = !rec ? "アセットがありません (assets/ に .meta がない)" : rec->missing ? "元のファイルがありません: " + rec->path
 		                                                                        : "モデルではありません: " + rec->path;
 		log("warning", "library", "モデル " + id + ": " + st.error);
 		m_render.postScene([id](GraphicsEngine& engine, ViewportRenderer* scene) {
-			if (scene) scene->setModel(engine, id, nullptr);
+			if (scene) { scene->setModel(engine, id, nullptr); }
 		});
 		m_host.emit("library.changed", Json::object());
 		return;
@@ -135,22 +133,21 @@ void EditorApp::requestModel(const std::string& id)
 void EditorApp::onModelLoaded(uint64_t generation, const std::string& id, uint64_t ticket,
                               std::shared_ptr<const sa::Model> model, const sa::Diagnostics& diag, double ms)
 {
-	if (generation != m_libraryGeneration)
+	if (generation != m_libraryGeneration) {
 		return;   // 前のプロジェクトの結果
+	}
 	auto it = m_modelStates.find(id);
-	if (it == m_modelStates.end() || it->second.ticket != ticket)
+	if (it == m_modelStates.end() || it->second.ticket != ticket) {
 		return;   // 読み直しを頼んだあとに届いた古い結果
+	}
 	ModelState& st = it->second;
-	for (const auto& w : diag.warnings) log("warning", "library", w);
-	if (!model)
-	{
+	for (const auto& w : diag.warnings) { log("warning", "library", w); }
+	if (!model) {
 		st.status = "error";
 		st.error.clear();
-		for (const auto& e : diag.errors) st.error += (st.error.empty() ? "" : "\n") + e;
+		for (const auto& e : diag.errors) { st.error += (st.error.empty() ? "" : "\n") + e; }
 		log("error", "library", "モデルを読めません: " + st.error);
-	}
-	else
-	{
+	} else {
 		st.status = "ready";
 		st.error.clear();
 		st.info   = modelInfo(*model);
@@ -161,7 +158,7 @@ void EditorApp::onModelLoaded(uint64_t generation, const std::string& id, uint64
 		                       " 三角形、" + std::to_string(static_cast<int>(ms)) + " ms)");
 	}
 	m_render.postScene([id, model, imported = st.imported](GraphicsEngine& engine, ViewportRenderer* scene) {
-		if (scene) scene->setModel(engine, id, model.get(), imported);
+		if (scene) { scene->setModel(engine, id, model.get(), imported); }
 	});
 	m_host.emit("library.changed", Json::object());
 }
@@ -170,20 +167,21 @@ std::vector<Json> EditorApp::importedSlotValues(const std::string& modelId, cons
 {
 	std::vector<Json> out;
 	const sa::AssetRecord* rec = m_library.find(modelId);
-	for (const sa::MaterialSlot& slot : model.slots)
-	{
+	for (const sa::MaterialSlot& slot : model.slots) {
 		ImportedSlot s;
 		s.baseColor = slot.baseColor;
 		s.metallic  = slot.metallic;
 		s.roughness = slot.roughness;
-		if (slot.alphaMode == sa::AlphaMode::Mask)
+		if (slot.alphaMode == sa::AlphaMode::Mask) {
 			s.alphaCutoff = slot.alphaCutoff;
-		else if (slot.alphaMode == sa::AlphaMode::Blend)
+		} else if (slot.alphaMode == sa::AlphaMode::Blend) {
 			s.alphaCutoff = k_BlendAlphaCutoff;
+		}
 		// 参照しているテクスチャが取り込まれていれば使う
 		auto tex = [&](const sa::TextureRef& ref) -> std::string {
-			if (!rec || !ref.used())
+			if (!rec || !ref.used()) {
 				return {};
+			}
 			const sa::AssetRecord* t = m_library.findReferenced(*rec, ref.path);
 			return t && t->meta.importer == "texture" ? t->id.toString() : std::string();
 		};
@@ -200,13 +198,12 @@ void EditorApp::requestTexture(const std::string& id)
 	TextureState& st = m_textureStates[id];
 	const uint64_t ticket = ++st.ticket;
 	const sa::AssetRecord* rec = m_library.find(id);
-	if (!rec || rec->missing || rec->meta.importer != "texture")
-	{
+	if (!rec || rec->missing || rec->meta.importer != "texture") {
 		st.status = "error";
 		log("warning", "library", "テクスチャ " + id + ": " + (!rec ? std::string("アセットがありません") : rec->missing ? "元のファイルがありません: " + rec->path
 		                                                                                                    : "テクスチャではありません: " + rec->path));
 		m_render.postScene([id](GraphicsEngine& engine, ViewportRenderer* scene) {
-			if (scene) scene->nodeResources().setTexture(engine, id, nullptr);
+			if (scene) { scene->nodeResources().setTexture(engine, id, nullptr); }
 		});
 		return;
 	}
@@ -216,16 +213,18 @@ void EditorApp::requestTexture(const std::string& id)
 		sa::Diagnostics diag;
 		std::shared_ptr<const sa::Texture> texture = m_library.loadTexture(rec, cache, diag);
 		m_host.post([this, generation, id, ticket, texture, diag] {
-			if (generation != m_libraryGeneration)
+			if (generation != m_libraryGeneration) {
 				return;
+			}
 			auto it = m_textureStates.find(id);
-			if (it == m_textureStates.end() || it->second.ticket != ticket)
+			if (it == m_textureStates.end() || it->second.ticket != ticket) {
 				return;
+			}
 			it->second.status = texture ? "ready" : "error";
-			for (const auto& w : diag.warnings) log("warning", "library", w);
-			for (const auto& e : diag.errors)   log("error", "library", "テクスチャを読めません: " + e);
+			for (const auto& w : diag.warnings) { log("warning", "library", w); }
+			for (const auto& e : diag.errors)   { log("error", "library", "テクスチャを読めません: " + e); }
 			m_render.postScene([id, texture](GraphicsEngine& engine, ViewportRenderer* scene) {
-				if (scene) scene->nodeResources().setTexture(engine, id, texture);
+				if (scene) { scene->nodeResources().setTexture(engine, id, texture); }
 			});
 		});
 	});
@@ -236,34 +235,39 @@ void EditorApp::registerLibraryMethods()
 	Bridge& b = m_host.bridge();
 
 	b.registerMethod("library.list", [this](const Json&, Bridge::Reply r) {
-		if (!m_project)
+		if (!m_project) {
 			return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+		}
 		r.ok(libraryJson());
 	});
 
 	b.registerMethod("library.import", [this](const Json& p, Bridge::Reply r) {
-		if (!m_project || !m_library.isOpen())
+		if (!m_project || !m_library.isOpen()) {
 			return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+		}
 		const std::string mode = p.value("mode", std::string("copy"));
-		if (mode != "copy" && mode != "link")
+		if (mode != "copy" && mode != "link") {
 			return r.error(BridgeError::InvalidParams, "mode は copy か link です");
+		}
 		std::filesystem::path file;
-		if (p.contains("file") && p.at("file").is_string())
+		if (p.contains("file") && p.at("file").is_string()) {
 			file = pathFromUtf8(p.at("file").get<std::string>());
-		else
-		{
+		} else {
 			const auto picked = openAssetDialog(m_host.nativeWindow(), m_library.extensions());
-			if (!picked)
+			if (!picked) {
 				return r.ok({ { "canceled", true } });
+			}
 			file = *picked;
 		}
 		ProjectAssets::ImportResult result;
 		std::string error;
 		const bool ok = mode == "copy" ? m_library.importCopy(file, result, error) : m_library.importLink(file, result, error);
-		if (!ok)
+		if (!ok) {
 			return r.error(BridgeError::InvalidParams, "取り込めません: " + error);
-		for (const auto& w : result.warnings)
+		}
+		for (const auto& w : result.warnings) {
 			log("warning", "library", w);
+		}
 		log("info", "library", (mode == "copy" ? "取り込みました: " : "外部のファイルを参照しました: ") + result.path +
 		                       (result.copied.empty() ? "" : " (ほかに " + std::to_string(result.copied.size()) + " ファイルをコピー)"));
 		m_host.emit("library.changed", Json::object());
@@ -272,102 +276,117 @@ void EditorApp::registerLibraryMethods()
 
 	// ノードとインスペクターに出す小さな画像 (長い辺が 128 まで)
 	b.registerMethod("library.thumbnail", [this](const Json& p, Bridge::Reply r) {
-		if (!m_project || !m_library.isOpen())
+		if (!m_project || !m_library.isOpen()) {
 			return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+		}
 		const sa::AssetRecord* rec = m_library.find(p.value("id", std::string()));
-		if (!rec || rec->missing || rec->meta.importer != "texture")
+		if (!rec || rec->missing || rec->meta.importer != "texture") {
 			return r.error(BridgeError::InvalidParams, "画像のアセットがありません");
+		}
 		m_libraryWorker.post([this, r, rec = *rec, cache = m_library.cacheDir()] {
 			sa::Diagnostics diag;
 			const std::shared_ptr<const sa::Texture> t = m_library.loadTexture(rec, cache, diag);
 			Json out;
-			if (t && t->width > 0 && t->height > 0 && t->rgba.size() >= size_t(t->width) * t->height * 4)
-			{
+			if (t && t->width > 0 && t->height > 0 && t->rgba.size() >= size_t(t->width) * t->height * 4) {
 				const uint32_t w = t->width, h = t->height, longest = std::max(w, h);
 				const uint32_t tw = longest <= 128 ? w : std::max(1u, w * 128 / longest);
 				const uint32_t th = longest <= 128 ? h : std::max(1u, h * 128 / longest);
 				std::string px(size_t(tw) * th * 4, '\0');
-				for (uint32_t y = 0; y < th; ++y)
-					for (uint32_t x = 0; x < tw; ++x)
-					{
+				for (uint32_t y = 0; y < th; ++y) {
+					for (uint32_t x = 0; x < tw; ++x) {
 						// 縮める範囲の平均
 						const uint32_t x0 = uint32_t(uint64_t(x) * w / tw), x1 = std::max(x0 + 1, uint32_t(uint64_t(x + 1) * w / tw));
 						const uint32_t y0 = uint32_t(uint64_t(y) * h / th), y1 = std::max(y0 + 1, uint32_t(uint64_t(y + 1) * h / th));
 						uint64_t sum[4] = {};
-						for (uint32_t sy = y0; sy < y1; ++sy)
-							for (uint32_t sx = x0; sx < x1; ++sx)
-								for (int c = 0; c < 4; ++c) sum[c] += t->rgba[(size_t(sy) * w + sx) * 4 + c];
+						for (uint32_t sy = y0; sy < y1; ++sy) {
+							for (uint32_t sx = x0; sx < x1; ++sx) {
+								for (int c = 0; c < 4; ++c) { sum[c] += t->rgba[(size_t(sy) * w + sx) * 4 + c]; }
+							}
+						}
 						const uint64_t n = uint64_t(x1 - x0) * (y1 - y0);
-						for (int c = 0; c < 4; ++c) px[(size_t(y) * tw + x) * 4 + c] = static_cast<char>(sum[c] / n);
+						for (int c = 0; c < 4; ++c) {
+							px[(size_t(y) * tw + x) * 4 + c] = static_cast<char>(sum[c] / n);
+						}
 					}
+				}
 				out = { { "width", tw }, { "height", th }, { "sourceWidth", w }, { "sourceHeight", h }, { "rgba", base64(px) } };
 			}
 			m_host.post([r, out] {
-				if (out.is_null())
+				if (out.is_null()) {
 					return r.error(BridgeError::Internal, "画像を読めません");
+				}
 				r.ok(out);
 			});
 		});
 	});
 
 	b.registerMethod("library.refresh", [this](const Json&, Bridge::Reply r) {
-		if (!m_project || !m_library.isOpen())
+		if (!m_project || !m_library.isOpen()) {
 			return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+		}
 		sa::Diagnostics diag;
 		const auto scan = m_library.rescan(diag);
-		for (const auto& w : diag.warnings) log("warning", "library", w);
-		for (const auto& e : diag.errors)   log("error", "library", e);
+		for (const auto& w : diag.warnings) { log("warning", "library", w); }
+		for (const auto& e : diag.errors)   { log("error", "library", e); }
 		// 読んだことのあるモデルで、元のファイル / 設定が変わったもの (や、消えた / 戻ったもの) を読み直す
 		std::vector<std::string> reload;
-		for (const auto& [id, st] : m_modelStates)
-		{
+		for (const auto& [id, st] : m_modelStates) {
 			const sa::AssetRecord* rec = m_library.find(id);
 			const bool stale = !rec || rec->missing ? st.status != "error"
 			                                        : st.status == "error" || !m_library.database().upToDate(*rec, m_library.cacheDir());
-			if (stale && st.status != "loading")
+			if (stale && st.status != "loading") {
 				reload.push_back(id);
+			}
 		}
-		for (const auto& id : reload)
+		for (const auto& id : reload) {
 			requestModel(id);
+		}
 		// 読んだことのあるテクスチャで、元のファイル / 設定が変わったもの
 		std::vector<std::string> reloadTextures;
-		for (const auto& [id, st] : m_textureStates)
-		{
+		for (const auto& [id, st] : m_textureStates) {
 			const sa::AssetRecord* rec = m_library.find(id);
-			if (st.status != "loading" && rec && !rec->missing && !m_library.database().upToDate(*rec, m_library.cacheDir()))
+			if (st.status != "loading" && rec && !rec->missing && !m_library.database().upToDate(*rec, m_library.cacheDir())) {
 				reloadTextures.push_back(id);
+			}
 		}
-		for (const auto& id : reloadTextures)
+		for (const auto& id : reloadTextures) {
 			requestTexture(id);
+		}
 		m_host.emit("library.changed", Json::object());
 		r.ok({ { "created", scan.created }, { "reIded", scan.reIded }, { "reloaded", reload } });
 	});
 
 	b.registerMethod("library.load", [this](const Json& p, Bridge::Reply r) {
-		if (!m_project || !m_library.isOpen())
+		if (!m_project || !m_library.isOpen()) {
 			return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+		}
 		const std::string id = p.value("id", std::string());
-		if (!m_library.find(id))
+		if (!m_library.find(id)) {
 			return r.error(BridgeError::InvalidParams, "アセットがありません: " + id);
+		}
 		auto it = m_modelStates.find(id);
-		if (it == m_modelStates.end() || it->second.status == "error")
+		if (it == m_modelStates.end() || it->second.status == "error") {
 			requestModel(id);
+		}
 		r.ok({ { "id", id }, { "status", m_modelStates[id].status } });
 	});
 
 	b.registerMethod("library.reimport", [this](const Json& p, Bridge::Reply r) {
-		if (!m_project || !m_library.isOpen())
+		if (!m_project || !m_library.isOpen()) {
 			return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+		}
 		const std::string id = p.value("id", std::string());
 		const sa::AssetRecord* rec = m_library.find(id);
-		if (!rec)
+		if (!rec) {
 			return r.error(BridgeError::InvalidParams, "アセットがありません: " + id);
+		}
 		std::error_code ec;
 		std::filesystem::remove(sa::AssetDatabase::artifactPath(m_library.cacheDir(), rec->id), ec);
-		if (rec->meta.importer == "model")
+		if (rec->meta.importer == "model") {
 			requestModel(id);
-		else if (rec->meta.importer == "texture" && m_textureStates.contains(id))
+		} else if (rec->meta.importer == "texture" && m_textureStates.contains(id)) {
 			requestTexture(id);
+		}
 		m_host.emit("library.changed", Json::object());
 		r.ok({ { "id", id } });
 	});

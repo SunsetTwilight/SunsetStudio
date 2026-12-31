@@ -23,10 +23,10 @@ const char* k_Graph = R"({
 std::vector<std::string> order(const GraphDesc& g)
 {
 	const CompiledGraph c = compile(g);
-	for (const auto& d : c.errors()) MESSAGE(d.text());
+	for (const auto& d : c.errors()) { MESSAGE(d.text()); }
 	REQUIRE(c.ok);
 	std::vector<std::string> out;
-	for (const auto& p : c.passes) out.push_back(p.name);
+	for (const auto& p : c.passes) { out.push_back(p.name); }
 	return out;
 }
 } // namespace
@@ -40,8 +40,7 @@ TEST_CASE("途中の結果: 見たいパスの直後に写しを取り、最後�
 	const auto o  = order(g);
 	auto       at = [&](const std::string& n) { return std::find(o.begin(), o.end(), n) - o.begin(); };
 	CHECK(o.size() == 7);
-	for (const ResultPoint& p : { color, depth })
-	{
+	for (const ResultPoint& p : { color, depth }) {
 		CHECK(at("A") < at(resultPointName(p)));
 		CHECK(at(resultPointName(p)) < at("B"));
 	}

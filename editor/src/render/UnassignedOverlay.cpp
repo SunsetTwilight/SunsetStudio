@@ -74,8 +74,7 @@ bool UnassignedOverlay::init(GraphicsEngine& engine, std::string& error)
 	pd.dsvFormat                        = GfxFormat::D32_Float;
 	pd.debugName                        = "UnassignedOverlay";
 	m_pipe = engine.createPipeline(pd);
-	if (!m_vs.valid() || !m_ps.valid() || !m_layout.valid() || !m_pipe.valid())
-	{
+	if (!m_vs.valid() || !m_ps.valid() || !m_layout.valid() || !m_pipe.valid()) {
 		error = "どこにも描かれない物体の印 (ピンク) のパイプラインを作れませんでした";
 		return false;
 	}
@@ -99,11 +98,11 @@ void UnassignedOverlay::shutdown(GraphicsEngine& engine)
 void UnassignedOverlay::record(GraphicsEngine& engine, ICommandBuffer* cb, IRenderTarget* rt, uint32_t w, uint32_t h,
                                const Mat4& viewProj, const std::vector<Mesh>& meshes)
 {
-	if (meshes.empty() || !m_pipe.valid() || !cb || !rt || w == 0 || h == 0)
+	if (meshes.empty() || !m_pipe.valid() || !cb || !rt || w == 0 || h == 0) {
 		return;
+	}
 	// 深度のバッファはビューポートの大きさに合わせて作り直す (エンジンが GPU の使い終わりまで解放を遅らせる)
-	if (!m_depth || m_depthW != w || m_depthH != h)
-	{
+	if (!m_depth || m_depthW != w || m_depthH != h) {
 		engine.destroyDepthStencil(m_depth);
 		DepthStencilDesc d;
 		d.width     = w;
@@ -113,8 +112,9 @@ void UnassignedOverlay::record(GraphicsEngine& engine, ICommandBuffer* cb, IRend
 		m_depthW = w;
 		m_depthH = h;
 	}
-	if (!m_depth)
+	if (!m_depth) {
 		return;
+	}
 	cb->beginEvent("UnassignedOverlay");
 	cb->setRenderTargets(1, &rt, m_depth, false, false);
 	cb->clearDepthStencil(m_depth, GfxClearFlags::Depth, 1.0f, 0);
@@ -128,16 +128,13 @@ void UnassignedOverlay::record(GraphicsEngine& engine, ICommandBuffer* cb, IRend
 	cb->setScissors(1, &sc);
 	cb->bindPipeline(m_pipe);
 	uint64_t lastVb = 0, lastIb = 0;
-	for (const Mesh& m : meshes)
-	{
-		if (m.vb.id != lastVb)
-		{
+	for (const Mesh& m : meshes) {
+		if (m.vb.id != lastVb) {
 			const GfxVertexBufferBinding vb{ m.vb, 0, 0, 48 };
 			cb->setVertexBuffers(0, 1, &vb);
 			lastVb = m.vb.id;
 		}
-		if (m.ib.id != lastIb)
-		{
+		if (m.ib.id != lastIb) {
 			GfxIndexBufferBinding ib;
 			ib.buffer = m.ib;
 			ib.format = m.indexFormat;

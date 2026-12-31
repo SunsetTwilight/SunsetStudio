@@ -23,8 +23,9 @@ namespace
 std::string previewTitle(const ResourceViewer::Settings& s, const std::string& status)
 {
 	std::string t = ResourceViewer::label(s) + " - プレビュー - SunsetEditor";
-	if (!status.empty())
+	if (!status.empty()) {
 		t = ResourceViewer::label(s) + " (表示できません: " + status + ") - プレビュー - SunsetEditor";
+	}
 	return t;
 }
 
@@ -32,8 +33,9 @@ std::string previewTitle(const ResourceViewer::Settings& s, const std::string& s
 void screenPoint(const Json& p, int& x, int& y)
 {
 	x = y = -1;
-	if (!p.contains("x") || !p.contains("y") || !p.at("x").is_number() || !p.at("y").is_number())
+	if (!p.contains("x") || !p.contains("y") || !p.at("x").is_number() || !p.at("y").is_number()) {
 		return;
+	}
 	const double dpr = p.value("dpr", 1.0);
 	x = static_cast<int>(std::lround(p.at("x").get<double>() * dpr));
 	y = static_cast<int>(std::lround(p.at("y").get<double>() * dpr));
@@ -43,10 +45,12 @@ void screenPoint(const Json& p, int& x, int& y)
 Json EditorApp::previewsJson() const
 {
 	Json list = Json::array();
-	for (const auto& e : m_previews)
-		if (!e.closing)
+	for (const auto& e : m_previews) {
+		if (!e.closing) {
 			list.push_back({ { "id", e.id }, { "resource", e.settings.resource }, { "after", e.settings.after }, { "group", e.settings.group }, { "status", e.status },
 			                 { "mode", e.window->isChild() ? "panel" : "window" } });
+		}
+	}
 	return { { "previews", list } };
 }
 
@@ -58,8 +62,9 @@ void EditorApp::emitPreviews()
 void EditorApp::closePreview(uint32_t id)
 {
 	const auto it = std::find_if(m_previews.begin(), m_previews.end(), [id](const PreviewEntry& e) { return e.id == id; });
-	if (it == m_previews.end() || it->closing)
+	if (it == m_previews.end() || it->closing) {
 		return;
+	}
 	it->closing = true;
 	emitPreviews();
 	m_render.removePreview(id, [this, id] {
@@ -73,24 +78,27 @@ void EditorApp::closePreview(uint32_t id)
 void EditorApp::closeAllPreviews()
 {
 	std::vector<uint32_t> ids;
-	for (const auto& e : m_previews)
+	for (const auto& e : m_previews) {
 		ids.push_back(e.id);
-	for (uint32_t id : ids)
+	}
+	for (uint32_t id : ids) {
 		closePreview(id);
+	}
 }
 
 void EditorApp::onPreviewStatus(uint32_t id, const std::string& status)
 {
 	const auto it = std::find_if(m_previews.begin(), m_previews.end(), [id](const PreviewEntry& e) { return e.id == id; });
-	if (it == m_previews.end() || it->closing)
+	if (it == m_previews.end() || it->closing) {
 		return;
+	}
 	const bool changed = !it->statusKnown || it->status != status;
 	it->status      = status;
 	it->statusKnown = true;
-	if (changed)
-	{
-		if (!it->window->isChild())
+	if (changed) {
+		if (!it->window->isChild()) {
 			it->window->setTitle(previewTitle(it->settings, status));
+		}
 		emitPreviews();
 	}
 	checkSmokeTest();
@@ -98,12 +106,13 @@ void EditorApp::onPreviewStatus(uint32_t id, const std::string& status)
 
 void EditorApp::floatViewport(bool floating, int x, int y, std::function<void(bool, const std::string&)> done)
 {
-	if (m_viewportBusy)
+	if (m_viewportBusy) {
 		return done(false, "ビューポートを移しています");
-	if (floating == static_cast<bool>(m_viewportFrame))
-	{
-		if (m_viewportFrame)
+	}
+	if (floating == static_cast<bool>(m_viewportFrame)) {
+		if (m_viewportFrame) {
 			m_viewportFrame->focus();
+		}
 		return done(true, {});
 	}
 	m_viewportBusy = true;
@@ -113,21 +122,20 @@ void EditorApp::floatViewport(bool floating, int x, int y, std::function<void(bo
 	m_render.resetViewport([this, floating, x, y, lastW, lastH, done] {
 		m_host.post([this, floating, x, y, lastW, lastH, done] {
 			m_viewportBusy = false;
-			if (floating)
-			{
+			if (floating) {
 				auto frame = std::make_unique<FloatingWindow>();
 				FloatingWindow::Callbacks cb;
 				cb.resize = [this](uint32_t w, uint32_t h) {
-					if (!m_viewportFrame)
+					if (!m_viewportFrame) {
 						return;
+					}
 					m_viewport.setRect(0, 0, static_cast<int>(w), static_cast<int>(h), w > 0 && h > 0);
 					m_render.wake();
 				};
 				cb.close = [this] { floatViewport(false, -1, -1, [](bool, const std::string&) {}); };
 				const int w = lastW >= 64 ? static_cast<int>(lastW) : 960;
 				const int h = lastH >= 64 ? static_cast<int>(lastH) : 600;
-				if (!frame->create(m_host.nativeWindow(), "ビューポート - SunsetEditor", x, y, w, h, std::move(cb)))
-				{
+				if (!frame->create(m_host.nativeWindow(), "ビューポート - SunsetEditor", x, y, w, h, std::move(cb))) {
 					m_host.emit("viewport.changed", { { "floating", false } });
 					return done(false, "ウィンドウを作れません");
 				}
@@ -135,9 +143,7 @@ void EditorApp::floatViewport(bool floating, int x, int y, std::function<void(bo
 				m_viewportFrame = std::move(frame);
 				m_viewport.setRect(0, 0, static_cast<int>(m_viewportFrame->width()), static_cast<int>(m_viewportFrame->height()), true);
 				log("info", "viewport", "ビューポートを別ウィンドウにしました");
-			}
-			else
-			{
+			} else {
 				m_viewport.reparent(m_host.nativeWindow());
 				m_viewportFrame.reset();
 				// 最後に受け取った Web のパネルの矩形に戻す (パネルも viewport.changed を受けて送り直す)
@@ -155,8 +161,7 @@ void EditorApp::floatViewport(bool floating, int x, int y, std::function<void(bo
 void EditorApp::releaseWindows(std::function<void()> done)
 {
 	closeAllPreviews();
-	if (!m_viewportFrame)
-	{
+	if (!m_viewportFrame) {
 		// プレビューの後片付け (描画スレッドの順番どおり) のあとで done を呼ぶ
 		m_render.resetViewport([this, done] { m_host.post(done); });
 		return;
@@ -196,43 +201,49 @@ void EditorApp::registerWindowMethods()
 		r.ok(Json::object());
 	});
 	b.registerMethod("window.startResize", [this](const Json& p, Bridge::Reply r) {
-		if (!m_host.startResize(p.value("edge", std::string())))
+		if (!m_host.startResize(p.value("edge", std::string()))) {
 			return r.error(BridgeError::InvalidParams, "edge は top / topleft / topright です (最大化しているときは使えません)");
+		}
 		r.ok(Json::object());
 	});
 	b.registerMethod("window.devTools", [this](const Json&, Bridge::Reply r) {
-		if (!m_host.openDevTools())
+		if (!m_host.openDevTools()) {
 			return r.error(BridgeError::Unavailable, "開発者ツールは使えません (--devtools か STUDIO_DEVTOOLS=1 で起動してください)");
+		}
 		r.ok(Json::object());
 	});
 
 	// リソースを別ウィンドウに表示する。同じリソースのウィンドウがあれば、設定を変えて前に出す
 	b.registerMethod("preview.open", [this](const Json& p, Bridge::Reply r) {
-		if (!m_project)
+		if (!m_project) {
 			return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
+		}
 		ResourceViewer::Settings s;
 		s.enabled = true;
 		std::string error;
-		if (!applyViewerPatch(p, s, error))
+		if (!applyViewerPatch(p, s, error)) {
 			return r.error(BridgeError::InvalidParams, error);
-		if (s.resource.empty())
+		}
+		if (s.resource.empty()) {
 			return r.error(BridgeError::InvalidParams, "resource がありません");
+		}
 		s.enabled = true;
 		s.pinX = s.pinY = -1;
 		const std::string mode = p.value("mode", "window");
-		if (mode != "window" && mode != "panel")
+		if (mode != "window" && mode != "panel") {
 			return r.error(BridgeError::InvalidParams, "mode は window か panel です");
+		}
 		const bool panel = mode == "panel";
 		// 別ウィンドウは同じリソースなら 1 つにする (タブはパネルごとに別)
-		for (auto& e : m_previews)
+		for (auto& e : m_previews) {
 			if (!panel && !e.closing && !e.window->isChild() && e.settings.resource == s.resource &&
-			    e.settings.after == s.after && e.settings.group == s.group)
-			{
+			    e.settings.after == s.after && e.settings.group == s.group) {
 				e.settings = s;
 				m_render.setPreview(e.id, s);
 				e.window->focus();
 				return r.ok({ { "id", e.id } });
 			}
+		}
 
 		int x = -1, y = -1;
 		screenPoint(p, x, y);
@@ -251,8 +262,9 @@ void EditorApp::registerWindowMethods()
 		cb.resize = [this](uint32_t, uint32_t) { m_render.wake(); };
 		const bool created = panel ? entry.window->createChild(m_host.nativeWindow(), std::move(cb))
 		                           : entry.window->create(m_host.nativeWindow(), previewTitle(s, {}), x, y, w, h, std::move(cb));
-		if (!created)
+		if (!created) {
 			return r.error(BridgeError::Internal, "プレビューのウィンドウを作れません");
+		}
 		m_render.addPreview(id, entry.window.get(), s);
 		m_previews.push_back(std::move(entry));
 		m_render.wake();
@@ -264,12 +276,14 @@ void EditorApp::registerWindowMethods()
 	b.registerMethod("preview.set", [this](const Json& p, Bridge::Reply r) {
 		const uint32_t id = p.value("id", 0u);
 		const auto it = std::find_if(m_previews.begin(), m_previews.end(), [id](const PreviewEntry& e) { return e.id == id && !e.closing; });
-		if (it == m_previews.end())
+		if (it == m_previews.end()) {
 			return r.error(BridgeError::InvalidParams, "そのプレビューはありません");
+		}
 		ResourceViewer::Settings s = it->settings;
 		std::string error;
-		if (!applyViewerPatch(p, s, error))
+		if (!applyViewerPatch(p, s, error)) {
 			return r.error(BridgeError::InvalidParams, error);
+		}
 		s.enabled = true;
 		it->settings = s;
 		it->window->setTitle(previewTitle(s, it->status));
@@ -282,10 +296,10 @@ void EditorApp::registerWindowMethods()
 	b.registerMethod("preview.setRect", [this](const Json& p, Bridge::Reply r) {
 		const uint32_t id = p.value("id", 0u);
 		const auto it = std::find_if(m_previews.begin(), m_previews.end(), [id](const PreviewEntry& e) { return e.id == id && !e.closing; });
-		if (it == m_previews.end() || !it->window->isChild())
+		if (it == m_previews.end() || !it->window->isChild()) {
 			return r.error(BridgeError::InvalidParams, "そのタブのプレビューはありません");
-		try
-		{
+		}
+		try {
 			const double dpr = p.value("dpr", 1.0);
 			const double fx = p.at("x").get<double>(), fy = p.at("y").get<double>();
 			const int x  = static_cast<int>(std::lround(fx * dpr));
@@ -293,9 +307,7 @@ void EditorApp::registerWindowMethods()
 			const int x2 = static_cast<int>(std::lround((fx + p.at("width").get<double>()) * dpr));
 			const int y2 = static_cast<int>(std::lround((fy + p.at("height").get<double>()) * dpr));
 			it->window->setRect(x, y, std::max(0, x2 - x), std::max(0, y2 - y), p.value("visible", true));
-		}
-		catch (const std::exception& e)
-		{
+		} catch (const std::exception& e) {
 			return r.error(BridgeError::InvalidParams, std::string("値が不正です: ") + e.what());
 		}
 		m_render.wake();
@@ -318,8 +330,9 @@ void EditorApp::registerWindowMethods()
 		int x = -1, y = -1;
 		screenPoint(p, x, y);
 		floatViewport(floating, x, y, [this, r](bool ok, const std::string& error) {
-			if (!ok)
+			if (!ok) {
 				return r.error(BridgeError::Unavailable, error);
+			}
 			r.ok({ { "floating", static_cast<bool>(m_viewportFrame) } });
 		});
 	});

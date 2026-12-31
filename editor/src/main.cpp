@@ -31,8 +31,9 @@ std::filesystem::path executableDir()
 {
 	wchar_t buf[MAX_PATH * 2] = {};
 	const DWORD n = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(std::size(buf)));
-	if (n == 0 || n >= std::size(buf))
+	if (n == 0 || n >= std::size(buf)) {
 		return std::filesystem::current_path();
+	}
 	return std::filesystem::path(buf).parent_path();
 }
 } // namespace
@@ -49,19 +50,20 @@ int main(int argc, char** argv)
 		const std::string utf8 = STUDIO_TEMPLATE_SOURCE_DIR;
 		std::error_code   ec;
 		const std::filesystem::path source(std::u8string(utf8.begin(), utf8.end()));
-		if (std::filesystem::is_directory(source, ec))
+		if (std::filesystem::is_directory(source, ec)) {
 			options.templateRoot = source;
+		}
 	}
 #endif
 	// コマンドラインのプロジェクトファイル (UTF-16 で受け取る)
 	{
 		int     wargc = 0;
 		LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
-		for (int i = 1; wargv && i < wargc; ++i)
-		{
+		for (int i = 1; wargv && i < wargc; ++i) {
 			const std::filesystem::path a(wargv[i]);
-			if (a.extension() == L".sunsetproj")
+			if (a.extension() == L".sunsetproj") {
 				options.projectFile = a;
+			}
 		}
 		LocalFree(wargv);
 	}

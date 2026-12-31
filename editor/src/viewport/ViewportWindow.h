@@ -87,7 +87,7 @@ public:
 	bool cursor(int& x, int& y) const
 	{
 		const int64_t v = m_cursor.load();
-		if (v < 0) return false;
+		if (v < 0) { return false; }
 		x = static_cast<int>(v >> 32);
 		y = static_cast<int>(v & 0xFFFFFFFF);
 		return true;

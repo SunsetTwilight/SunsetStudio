@@ -106,8 +106,7 @@ bool ResourceViewer::init(GraphicsEngine& engine, std::string& error)
 	m_vs = engine.compileShader(vs);
 	m_ps = engine.compileShader(ps);
 	m_cs = engine.compileShader(cs);
-	if (!m_vs.valid() || !m_ps.valid() || !m_cs.valid())
-	{
+	if (!m_vs.valid() || !m_ps.valid() || !m_cs.valid()) {
 		error = "リソースビューアーのシェーダーを作れませんでした";
 		return false;
 	}
@@ -144,8 +143,7 @@ bool ResourceViewer::init(GraphicsEngine& engine, std::string& error)
 	m_probePipe = engine.createPipeline(cd);
 
 	m_probeBuffer = engine.createBuffer({ 16, BufferUsage::Storage, nullptr, 0 });
-	if (m_probeBuffer.valid())
-	{
+	if (m_probeBuffer.valid()) {
 		GfxViewDesc u;
 		u.type        = GfxViewType::UAV;
 		u.resource    = gfxRef(m_probeBuffer);
@@ -156,30 +154,30 @@ bool ResourceViewer::init(GraphicsEngine& engine, std::string& error)
 		m_probeUav = engine.createView(u);
 	}
 	bool ok = m_viewLayout.valid() && m_probeLayout.valid() && m_viewPipe.valid() && m_probePipe.valid() && m_probeUav.valid();
-	for (auto& s : m_slots)
-	{
+	for (auto& s : m_slots) {
 		s.readback = engine.createBuffer({ 16, BufferUsage::Readback, nullptr, 0 });
 		ok = ok && s.readback.valid();
 	}
-	if (!ok)
+	if (!ok) {
 		error = "リソースビューアーのパイプライン / バッファを作れませんでした (エンジン 0.4 以降が必要です)";
+	}
 	return ok;
 }
 
 void ResourceViewer::releaseCache(GraphicsEngine& engine, ViewCache& cache)
 {
-	if (cache.srv.valid())
+	if (cache.srv.valid()) {
 		engine.destroyView(cache.srv);   // GPU が使い終わるまでエンジンが解放を遅らせる
+	}
 	cache = {};
 }
 
 void ResourceViewer::shutdown(GraphicsEngine& engine)
 {
 	releaseCache(engine, m_cache);
-	if (m_probeUav.valid()) engine.destroyView(m_probeUav);
+	if (m_probeUav.valid()) { engine.destroyView(m_probeUav); }
 	engine.destroyBuffer(m_probeBuffer);
-	for (auto& s : m_slots)
-	{
+	for (auto& s : m_slots) {
 		engine.destroyBuffer(s.readback);
 		s = {};
 	}
@@ -208,23 +206,28 @@ bool ResourceViewer::draw(GraphicsEngine& engine, ICommandBuffer* cb, const gfx:
                           std::string& status, DrawInfo* info)
 {
 	status.clear();
-	if (!cb || !rt || w == 0 || h == 0)
+	if (!cb || !rt || w == 0 || h == 0) {
 		return false;
+	}
 	gfx::rg::RecordedTexture tex;
-	if (settings.resource.empty())
+	if (settings.resource.empty()) {
 		return status = "表示するリソースを選んでください", false;
-	if (!executor.recordedTexture(settings.after.empty() ? settings.resource : resultPointName(point(settings)), tex))
+	}
+	if (!executor.recordedTexture(settings.after.empty() ? settings.resource : resultPointName(point(settings)), tex)) {
 		return status = "'" + label(settings) + "' はこのフレームで使われていないか、グラフのテクスチャではありません", false;
-	if (tex.dimension != gfx::rg::TextureDimension::Tex2D || tex.layers != 1)
+	}
+	if (tex.dimension != gfx::rg::TextureDimension::Tex2D || tex.layers != 1) {
 		return status = "配列 / キューブ / 3D のテクスチャはまだ表示できません", false;
-	if (tex.samples > 1)
+	}
+	if (tex.samples > 1) {
 		return status = "MSAA のテクスチャはまだ表示できません (解決したテクスチャを選んでください)", false;
-	if (isIntegerFormat(tex.format))
+	}
+	if (isIntegerFormat(tex.format)) {
 		return status = "整数のフォーマットはまだ表示できません", false;
+	}
 	const uint32_t mip = std::min(settings.mip, tex.mips - 1);
 
-	if (!cache.srv.valid() || cache.texture != tex.handle.id || cache.mip != mip)
-	{
+	if (!cache.srv.valid() || cache.texture != tex.handle.id || cache.mip != mip) {
 		releaseCache(engine, cache);
 		GfxViewDesc d;
 		d.type            = GfxViewType::SRV;
@@ -236,8 +239,9 @@ bool ResourceViewer::draw(GraphicsEngine& engine, ICommandBuffer* cb, const gfx:
 		cache.srv     = engine.createView(d);
 		cache.texture = tex.handle.id;
 		cache.mip     = mip;
-		if (!cache.srv.valid())
+		if (!cache.srv.valid()) {
 			return status = "テクスチャのビューを作れません", false;
+		}
 	}
 
 	const uint32_t tw = std::max(1u, tex.width >> mip);
@@ -256,8 +260,9 @@ bool ResourceViewer::draw(GraphicsEngine& engine, ICommandBuffer* cb, const gfx:
 	vc.range[3] = (depth && settings.depthLinear) ? 1.0f : 0.0f;
 	vc.depth[0] = zNear; vc.depth[1] = zFar; vc.depth[2] = settings.gamma ? 1.0f : 0.0f; vc.depth[3] = 0;
 	vc.info[0]  = tw; vc.info[1] = th; vc.info[2] = settings.channels & 0xF; vc.info[3] = 0;
-	if (vc.info[2] == 0)
+	if (vc.info[2] == 0) {
 		vc.info[2] = 0x7;
+	}
 
 	cb->barrier(gfxTransition(gfxRef(tex.handle), GfxResourceState::AllShaderResource));
 	cb->setRenderTargets(1, &rt, nullptr, false, false);
@@ -274,8 +279,9 @@ bool ResourceViewer::draw(GraphicsEngine& engine, ICommandBuffer* cb, const gfx:
 	const GfxDescriptor srv = gfxView(cache.srv);
 	cb->setDescriptorTable(1, &srv, 1);
 	cb->drawInstanced(3);
-	if (info)
+	if (info) {
 		*info = { rx, ry, scale, tw, th, mip, depth };
+	}
 	return true;
 }
 
@@ -284,13 +290,13 @@ void ResourceViewer::record(GraphicsEngine& engine, ICommandBuffer* cb, const gf
 {
 	++m_frame;
 	m_status.clear();
-	if (!m_settings.enabled || !cb || !rt || w == 0 || h == 0)
+	if (!m_settings.enabled || !cb || !rt || w == 0 || h == 0) {
 		return;
+	}
 
 	cb->beginEvent("ResourceViewer");
 	DrawInfo di;
-	if (!draw(engine, cb, executor, m_settings, m_cache, rt, w, h, zNear, zFar, m_status, &di))
-	{
+	if (!draw(engine, cb, executor, m_settings, m_cache, rt, w, h, zNear, zFar, m_status, &di)) {
 		cb->endEvent();
 		return;
 	}
@@ -301,12 +307,10 @@ void ResourceViewer::record(GraphicsEngine& engine, ICommandBuffer* cb, const gf
 
 	// ---- カーソルの下のピクセル (固定したテクセルがあればそれ) ----
 	const bool pinned = m_settings.pinX >= 0 && m_settings.pinY >= 0;
-	if (pinned || (cursorX >= 0 && cursorY >= 0))
-	{
+	if (pinned || (cursorX >= 0 && cursorY >= 0)) {
 		const float fx = pinned ? static_cast<float>(m_settings.pinX) : (cursorX - rx) / scale;
 		const float fy = pinned ? static_cast<float>(m_settings.pinY) : (cursorY - ry) / scale;
-		if (fx >= 0 && fy >= 0 && fx < tw && fy < th)
-		{
+		if (fx >= 0 && fy >= 0 && fx < tw && fy < th) {
 			Slot& slot = m_slots[m_frame % m_slots.size()];
 			const uint32_t pos[4] = { static_cast<uint32_t>(fx), static_cast<uint32_t>(fy), 0, 0 };
 			cb->barrier(gfxTransition(gfxRef(m_probeBuffer), GfxResourceState::UnorderedAccess));
@@ -336,24 +340,28 @@ ResourceViewer::Probe ResourceViewer::takeProbe(GraphicsEngine& engine)
 {
 	Probe best;
 	uint64_t bestFrame = m_lastProbeFrame;
-	for (auto& s : m_slots)
-	{
-		if (!s.pending)
+	for (auto& s : m_slots) {
+		if (!s.pending) {
 			continue;
+		}
 		float v[4];
-		if (!engine.readBuffer(s.readback, 0, sizeof(v), v))
+		if (!engine.readBuffer(s.readback, 0, sizeof(v), v)) {
 			continue;   // まだ GPU が終わっていない
+		}
 		s.pending = false;
-		if (s.frame <= bestFrame)
+		if (s.frame <= bestFrame) {
 			continue;
+		}
 		bestFrame  = s.frame;
 		best       = s.probe;
 		std::memcpy(best.value.data(), v, sizeof(v));
-		if (best.depth)
+		if (best.depth) {
 			best.distance = m_zNear * m_zFar / (m_zFar - v[0] * (m_zFar - m_zNear));
+		}
 	}
-	if (best.valid)
+	if (best.valid) {
 		m_lastProbeFrame = bestFrame;
+	}
 	return best;
 }
 } // namespace studio

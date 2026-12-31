@@ -70,17 +70,14 @@ TEST_CASE("gizmo: 画面の点とワールドの点が行き来できる")
 TEST_CASE("gizmo: 見えている矢印、四角、輪、中央が掴める")
 {
 	const GizmoView v = view();
-	for (GizmoMode mode : { GizmoMode::Move, GizmoMode::Rotate, GizmoMode::Scale })
-	{
+	for (GizmoMode mode : { GizmoMode::Move, GizmoMode::Rotate, GizmoMode::Scale }) {
 		GizmoSettings s;
 		s.mode = mode;
 		const GizmoFrame f = gizmoFrame(cube(), identity(), s, v);
 		const auto shapes = buildGizmo(f, mode, v);
-		for (int i = 0; i < 3; ++i)
-		{
+		for (int i = 0; i < 3; ++i) {
 			const GizmoPart want = static_cast<GizmoPart>(1 + i);
-			if (mode == GizmoMode::Rotate)
-			{
+			if (mode == GizmoMode::Rotate) {
 				// 手前の半分の、ほかの輪と重ならないところ
 				const Float3 e = normalize(v.eye - f.origin);
 				const Float3 d = normalize(e - f.axes[i] * dot(e, f.axes[i]));
@@ -88,14 +85,11 @@ TEST_CASE("gizmo: 見えている矢印、四角、輪、中央が掴める")
 				CHECK((hitGizmo(shapes, p.x, p.y, 1) == want));
 				const Pt q = at(v, f.origin - d * (f.size * 0.9f));   // 裏側は、この輪としては掴めない
 				CHECK((hitGizmo(shapes, q.x, q.y, 1) != want));
-			}
-			else
-			{
+			} else {
 				const Pt p = at(v, f.origin + f.axes[i] * (f.size * 0.8f));
 				CHECK((hitGizmo(shapes, p.x, p.y, 1) == want));
 			}
-			if (mode == GizmoMode::Move)
-			{
+			if (mode == GizmoMode::Move) {
 				const Float3 c = (f.axes[(i + 1) % 3] + f.axes[(i + 2) % 3]) * (f.size * 0.38f);
 				const Pt p = at(v, f.origin + c);
 				CHECK((hitGizmo(shapes, p.x, p.y, 1) == static_cast<GizmoPart>(static_cast<int>(GizmoPart::Yz) + i)));
@@ -175,30 +169,36 @@ TEST_CASE("gizmo: 回って拡大した親の中でも、ワールドの軸に�
 TEST_CASE("gizmo: オイラー角は行列と行き来でき、今の値に近い表し方を選ぶ")
 {
 	auto same = [](const Rot3& a, const Rot3& b) {
-		for (int i = 0; i < 9; ++i)
-			if (std::fabs(a[i] - b[i]) > 2e-3f)
+		for (int i = 0; i < 9; ++i) {
+			if (std::fabs(a[i] - b[i]) > 2e-3f) {
 				return false;
+			}
+		}
 		return true;
 	};
-	for (float x : { -170.0f, -30.0f, 0.0f, 100.0f })
-		for (float y : { -90.0f, -120.0f, 0.0f, 45.0f, 90.0f, 200.0f })
-			for (float z : { -80.0f, 0.0f, 15.0f, 370.0f })
-			{
+	for (float x : { -170.0f, -30.0f, 0.0f, 100.0f }) {
+		for (float y : { -90.0f, -120.0f, 0.0f, 45.0f, 90.0f, 200.0f }) {
+			for (float z : { -80.0f, 0.0f, 15.0f, 370.0f }) {
 				const std::array<float, 3> e { x, y, z };
 				const Rot3 r = rotationFromEuler(e);
 				CHECK(same(rotationFromEuler(eulerFromRotation(r, { 0, 0, 0 })), r));
 				const auto n = eulerFromRotation(r, e);   // 近い値 = 元の値
-				for (int i = 0; i < 3; ++i)
+				for (int i = 0; i < 3; ++i) {
 					CHECK(n[i] == doctest::Approx(e[i]).epsilon(0.01));
+				}
 			}
+		}
+	}
 	// localMatrix (描画に使う行列) と同じ順
 	SceneObject o = cube({ 0, 0, 0 });
 	o.rotation = { 25, -40, 70 };
 	const Matrix m = localMatrix(o);
 	const Rot3   r = rotationFromEuler(o.rotation);
-	for (int row = 0; row < 3; ++row)
-		for (int col = 0; col < 3; ++col)
+	for (int row = 0; row < 3; ++row) {
+		for (int col = 0; col < 3; ++col) {
 			CHECK(r[row * 3 + col] == doctest::Approx(m[col * 4 + row]).epsilon(0.001));
+		}
+	}
 }
 
 TEST_CASE("gizmo: 輪で、選んだ軸のまわりに回る")
@@ -208,10 +208,9 @@ TEST_CASE("gizmo: 輪で、選んだ軸のまわりに回る")
 	po.rotation = { 0, 35, 0 };
 	SceneObject mirrored = po;
 	mirrored.scale = { -1, 1, 1 };
-	for (const Matrix& parent : { identity(), localMatrix(po), localMatrix(mirrored) })
-		for (GizmoSpace space : { GizmoSpace::World, GizmoSpace::Local })
-			for (int i = 0; i < 3; ++i)
-			{
+	for (const Matrix& parent : { identity(), localMatrix(po), localMatrix(mirrored) }) {
+		for (GizmoSpace space : { GizmoSpace::World, GizmoSpace::Local }) {
+			for (int i = 0; i < 3; ++i) {
 				SceneObject o = cube({ 0, 1, 0 });
 				o.rotation = { 10, 20, 30 };
 				GizmoSettings s;
@@ -219,8 +218,9 @@ TEST_CASE("gizmo: 輪で、選んだ軸のまわりに回る")
 				s.space = space;
 				const GizmoFrame f = gizmoFrame(o, parent, s, v);
 				const Float3 n = f.axes[i], e = normalize(v.eye - f.origin);
-				if (std::fabs(dot(e, n)) < 0.3f)
+				if (std::fabs(dot(e, n)) < 0.3f) {
 					continue;   // 真横からの輪は次のテスト
+				}
 				const Float3 d = normalize(e - n * dot(e, n)), q = cross(n, d);
 				const float  r = f.size * 0.9f, angle = 0.6f;
 				const Pt a = at(v, f.origin + d * r), b = at(v, f.origin + d * (r * std::cos(angle)) + q * (r * std::sin(angle)));
@@ -230,13 +230,14 @@ TEST_CASE("gizmo: 輪で、選んだ軸のまわりに回る")
 				SceneObject out = o;
 				REQUIRE(drag.update(v, b.x, b.y, false, out));
 				const auto after = worldAxes(out, parent);
-				for (int k = 0; k < 3; ++k)
-				{
+				for (int k = 0; k < 3; ++k) {
 					const Float3 w = before[k];   // ロドリゲスの式で回した向き
 					const Float3 want = w * std::cos(angle) + cross(n, w) * std::sin(angle) + n * (dot(n, w) * (1 - std::cos(angle)));
 					CHECK(near3(after[k], want, 0.01f));
 				}
 			}
+		}
+	}
 }
 
 TEST_CASE("gizmo: 真横から見た輪、180 度を越える回転、15 度の刻み")
@@ -252,8 +253,9 @@ TEST_CASE("gizmo: 真横から見た輪、180 度を越える回転、15 度の�
 	GizmoDrag drag;
 	drag.begin(GizmoPart::Y, s, f, v, ring(0).x, ring(0).y, o, identity());
 	SceneObject out = o;
-	for (int k = 1; k <= 54; ++k)
+	for (int k = 1; k <= 54; ++k) {
 		REQUIRE(drag.update(v, ring(k * 0.17453f).x, ring(k * 0.17453f).y, false, out));
+	}
 	CHECK(out.rotation[1] == doctest::Approx(540).epsilon(0.01));
 	const Pt p = ring(0.7f);   // 40 度 → 45 度
 	drag.begin(GizmoPart::Y, s, f, v, ring(0).x, ring(0).y, o, identity());
@@ -322,6 +324,7 @@ TEST_CASE("gizmo: ライトの形")
 	// カメラが球の中にあっても壊れない
 	l.shape = "point";
 	l.range = 100;
-	for (const auto& p : buildLightShape(l, v).prims)
+	for (const auto& p : buildLightShape(l, v).prims) {
 		CHECK(std::isfinite(p.ax + p.ay + p.bx + p.by));
+	}
 }

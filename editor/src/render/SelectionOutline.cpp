@@ -69,8 +69,7 @@ bool SelectionOutline::init(GraphicsEngine& engine, std::string& error)
 	pd.rtvFormats[0]                    = GfxFormat::B8G8R8A8_Unorm;   // ビューポート / オフスクリーンのバックバッファ
 	pd.debugName                        = "SelectionOutline";
 	m_pipe = engine.createPipeline(pd);
-	if (!m_vs.valid() || !m_ps.valid() || !m_layout.valid() || !m_pipe.valid())
-	{
+	if (!m_vs.valid() || !m_ps.valid() || !m_layout.valid() || !m_pipe.valid()) {
 		error = "選択の印のパイプラインを作れませんでした";
 		return false;
 	}
@@ -91,13 +90,15 @@ void SelectionOutline::shutdown(GraphicsEngine& engine)
 void SelectionOutline::record(ICommandBuffer* cb, IRenderTarget* rt, uint32_t w, uint32_t h, const Mat4& viewProj, const Mat4& world,
                               const float* color)
 {
-	if (!m_pipe.valid() || !cb || !rt || w == 0 || h == 0)
+	if (!m_pipe.valid() || !cb || !rt || w == 0 || h == 0) {
 		return;
+	}
 	OutlineConstants c;
 	c.mvp = viewProj * world;
 	c.color[0] = 1.0f; c.color[1] = 0.62f; c.color[2] = 0.15f; c.color[3] = 1.0f;   // 橙 (UI のアクセントの色)
-	if (color)
+	if (color) {
 		std::copy_n(color, 4, c.color);
+	}
 	cb->beginEvent("SelectionOutline");
 	cb->setRenderTargets(1, &rt, nullptr, false, false);
 	GfxViewport vp;

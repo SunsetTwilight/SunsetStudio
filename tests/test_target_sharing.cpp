@@ -41,8 +41,7 @@ TEST_CASE("重ね方: $backbuffer に描く 2 つの描画ノードは、深度�
 	CHECK(g.passes[0].outputs[0].load == LoadOp::DontCare);   // 最初に書くパスはそのまま
 	REQUIRE(g.resources.size() == 1);
 	CHECK(g.resources[0].name == "depth");
-	for (int i : { 1, 2 })
-	{
+	for (int i : { 1, 2 }) {
 		REQUIRE(g.passes[i].outputs.size() == 2);
 		CHECK(g.passes[i].outputs[0].load == LoadOp::Auto);
 		CHECK(g.passes[i].outputs[1].as == Access::DSV);
@@ -131,10 +130,10 @@ TEST_CASE("重ね方: 間で読んでいる clear、無効なパス、深度の�
 TEST_CASE("重ね方: テンプレートのグラフは、開いただけでは変わらない")
 {
 	int count = 0;
-	for (const auto& e : std::filesystem::recursive_directory_iterator(STUDIO_TEMPLATE_SOURCE_DIR))
-	{
-		if (e.path().parent_path().filename() != "graphs" || e.path().extension() != ".json")
+	for (const auto& e : std::filesystem::recursive_directory_iterator(STUDIO_TEMPLATE_SOURCE_DIR)) {
+		if (e.path().parent_path().filename() != "graphs" || e.path().extension() != ".json") {
 			continue;
+		}
 		std::ifstream     f(e.path(), std::ios::binary);
 		std::stringstream ss;
 		ss << f.rdbuf();

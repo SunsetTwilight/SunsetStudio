@@ -54,17 +54,20 @@ bool LightSystem::init(GraphicsEngine& engine, const fs::path& root, std::string
 	m_root = root;
 	Buffer& all = m_buffers[""];
 	all.cb = engine.createBuffer({ sizeof(LightsConstants), BufferUsage::Uniform });
-	if (!all.cb.valid())
+	if (!all.cb.valid()) {
 		return err = "ライトの定数バッファを作れません", false;
+	}
 	reloadTypes();
 	return true;
 }
 
 void LightSystem::shutdown(GraphicsEngine& engine)
 {
-	for (auto& [name, b] : m_buffers)
-		if (b.cb.valid())
+	for (auto& [name, b] : m_buffers) {
+		if (b.cb.valid()) {
 			engine.destroyBuffer(b.cb);
+		}
+	}
 	m_buffers.clear();
 	m_types.clear();
 	m_stamps.clear();
@@ -75,8 +78,9 @@ void LightSystem::shutdown(GraphicsEngine& engine)
 
 void LightSystem::error(const std::string& text)
 {
-	if (m_reported.insert(text).second)
+	if (m_reported.insert(text).second) {
 		m_errors.push_back(text);
+	}
 }
 
 std::vector<std::string> LightSystem::takeErrors()
@@ -88,9 +92,11 @@ std::vector<std::string> LightSystem::takeErrors()
 
 const LightTypeDef* LightSystem::type(const std::string& id) const
 {
-	for (const LightTypeDef& t : m_types)
-		if (t.id == id)
+	for (const LightTypeDef& t : m_types) {
+		if (t.id == id) {
 			return &t;
+		}
+	}
 	return nullptr;
 }
 
@@ -102,37 +108,39 @@ void LightSystem::reloadTypes()
 	std::error_code ec;
 	const fs::path dir = m_root / "lights";
 	std::vector<std::pair<std::string, fs::path>> files;
-	for (const auto& e : fs::directory_iterator(dir, ec))
-	{
-		if (!e.is_regular_file(ec))
+	for (const auto& e : fs::directory_iterator(dir, ec)) {
+		if (!e.is_regular_file(ec)) {
 			continue;
+		}
 		const std::string name = fileNameUtf8(e.path());
-		if (endsWith(name, ".light.json") || endsWith(name, ".light.hlsl"))
+		if (endsWith(name, ".light.json") || endsWith(name, ".light.hlsl")) {
 			m_stamps[name] = fs::last_write_time(e.path(), ec);
-		if (endsWith(name, ".light.json"))
+		}
+		if (endsWith(name, ".light.json")) {
 			files.emplace_back(name.substr(0, name.size() - std::string(".light.json").size()), e.path());
+		}
 	}
 	std::sort(files.begin(), files.end());
-	for (const auto& [id, file] : files)
-	{
+	for (const auto& [id, file] : files) {
 		std::string text;
 		Json json;
 		LightTypeDiagnostics diag;
 		LightTypeDef def;
 		bool ok = gfx::rg::readTextFile(file, text);
-		if (ok)
+		if (ok) {
 			try { json = Json::parse(text); } catch (const std::exception& e) { diag.errors.push_back(std::string("JSON: ") + e.what()); ok = false; }
+		}
 		ok = ok && lightTypeFromJson(id, json, def, diag);
-		for (const auto& w : diag.warnings)
+		for (const auto& w : diag.warnings) {
 			error("lights/" + id + ".light.json: " + w);
-		if (!ok)
-		{
-			for (const auto& e : diag.errors)
+		}
+		if (!ok) {
+			for (const auto& e : diag.errors) {
 				error("lights/" + id + ".light.json: " + e);
+			}
 			continue;
 		}
-		if (!fs::exists(dir / (id + ".light.hlsl"), ec))
-		{
+		if (!fs::exists(dir / (id + ".light.hlsl"), ec)) {
 			error("lights/" + id + ".light.hlsl がないので、種類 '" + id + "' は使いません (Light_" + id + " の関数を書いてください)");
 			continue;
 		}
@@ -143,12 +151,12 @@ void LightSystem::reloadTypes()
 	const std::string text = generateLightsHlsli(m_types);
 	const fs::path out = generatedPath(m_root);
 	std::string old;
-	if (!gfx::rg::readTextFile(out, old) || old != text)
-	{
+	if (!gfx::rg::readTextFile(out, old) || old != text) {
 		fs::create_directories(out.parent_path(), ec);
 		std::string err;
-		if (!gfx::rg::writeTextFileAtomic(out, text, &err))
+		if (!gfx::rg::writeTextFileAtomic(out, text, &err)) {
 			error("shaders/generated/lights.hlsli を書けません: " + err);
+		}
 	}
 	markDirty();
 }
@@ -156,21 +164,24 @@ void LightSystem::reloadTypes()
 bool LightSystem::poll()
 {
 	const auto now = std::chrono::steady_clock::now();
-	if (now - m_lastPoll < std::chrono::milliseconds(500))
+	if (now - m_lastPoll < std::chrono::milliseconds(500)) {
 		return false;
+	}
 	m_lastPoll = now;
 	std::map<std::string, fs::file_time_type> stamps;
 	std::error_code ec;
-	for (const auto& e : fs::directory_iterator(m_root / "lights", ec))
-	{
-		if (!e.is_regular_file(ec))
+	for (const auto& e : fs::directory_iterator(m_root / "lights", ec)) {
+		if (!e.is_regular_file(ec)) {
 			continue;
+		}
 		const std::string name = fileNameUtf8(e.path());
-		if (endsWith(name, ".light.json") || endsWith(name, ".light.hlsl"))
+		if (endsWith(name, ".light.json") || endsWith(name, ".light.hlsl")) {
 			stamps[name] = fs::last_write_time(e.path(), ec);
+		}
 	}
-	if (stamps == m_stamps)
+	if (stamps == m_stamps) {
 		return false;
+	}
 	reloadTypes();
 	return true;
 }
@@ -194,10 +205,12 @@ BufferHandle LightSystem::constants(GraphicsEngine& engine, const std::string& p
 {
 	const bool all = std::all_of(m_lights.begin(), m_lights.end(), [&](const Light& l) { return l.lights(pass); });
 	Buffer& b = m_buffers[all ? std::string() : pass];
-	if (!b.cb.valid())
+	if (!b.cb.valid()) {
 		b.cb = engine.createBuffer({ sizeof(LightsConstants), BufferUsage::Uniform });
-	if (!b.cb.valid() || !b.dirty)
+	}
+	if (!b.cb.valid() || !b.dirty) {
 		return b.cb;
+	}
 	b.dirty = false;
 	auto c = std::make_unique<LightsConstants>();
 	std::memset(c.get(), 0, sizeof(LightsConstants));
@@ -205,18 +218,16 @@ BufferHandle LightSystem::constants(GraphicsEngine& engine, const std::string& p
 	c->shadowInfo[0] = 0xFFFFFFFFu;
 	std::copy_n(m_shadowParams, 4, c->shadowParams);
 	c->shadowViewProj = m_shadowViewProj;
-	for (const Light& l : m_lights)
-	{
-		if (!l.lights(pass))
+	for (const Light& l : m_lights) {
+		if (!l.lights(pass)) {
 			continue;
+		}
 		const auto it = std::find_if(m_types.begin(), m_types.end(), [&](const LightTypeDef& t) { return t.id == l.type; });
-		if (it == m_types.end())
-		{
+		if (it == m_types.end()) {
 			error("ライトの種類 '" + l.type + "' がありません (lights/" + l.type + ".light.json)");
 			continue;
 		}
-		if (n >= k_MaxLights)
-		{
+		if (n >= k_MaxLights) {
 			error("ライトは " + std::to_string(k_MaxLights) + " 個までです (それより後のライトは使いません)");
 			break;
 		}
@@ -225,13 +236,15 @@ BufferHandle LightSystem::constants(GraphicsEngine& engine, const std::string& p
 		g.direction[0] = l.direction.x; g.direction[1] = l.direction.y; g.direction[2] = l.direction.z; g.direction[3] = 0;
 		std::vector<std::string> warnings;
 		const std::vector<float> p = packLightParams(*it, l.params, &warnings);
-		for (const auto& w : warnings)
+		for (const auto& w : warnings) {
 			error("ライト (" + l.type + "): " + w);
+		}
 		std::copy_n(p.begin(), k_LightParamFloats, g.params);
 		g.info[0] = static_cast<uint32_t>(it - m_types.begin());
 		g.info[1] = l.mask;
-		if (l.shadow && c->shadowInfo[0] == 0xFFFFFFFFu)
+		if (l.shadow && c->shadowInfo[0] == 0xFFFFFFFFu) {
 			c->shadowInfo[0] = n - 1;
+		}
 	}
 	c->count[0] = n;
 	c->count[1] = static_cast<uint32_t>(m_lights.size());
