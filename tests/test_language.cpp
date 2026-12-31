@@ -1,8 +1,10 @@
 // ============================================================
-//  ログの言語 (切り替え、設定の保存) の単体テスト (GPU / webview 不要)
+//  言語 (文のテーブル、切り替え、設定の保存) の単体テスト (GPU / webview 不要)
 // ============================================================
 #include <doctest/doctest.h>
-#include "services/Language.h"
+#include "services/Text.h"
+
+#include <nlohmann/json.hpp>
 
 #include <filesystem>
 #include <fstream>
@@ -11,40 +13,70 @@
 using namespace Studio;
 namespace fs = std::filesystem;
 
-TEST_CASE("ログの言語: tr は今の言語の文を返す")
+// 値の数は、コンパイル時に数える
+static_assert(messageArgCount("なし") == 0);
+static_assert(messageArgCount("{} と {}") == 2);
+static_assert(messageArgCount("line {1} of {0}") == 2);
+static_assert(messageArgCount("{{}}") == 0);
+
+TEST_CASE("文: ID と値で持ち、読むときの言語の文になる")
 {
-	setLogLanguage(Language::Japanese);
-	CHECK(tr("保存しました: {}", "Saved: {}", std::string("a.json")) == "保存しました: a.json");
-	setLogLanguage(Language::English);
-	CHECK(tr("保存しました: {}", "Saved: {}", std::string("a.json")) == "Saved: a.json");
-	CHECK(tr("{0} の {1} 行目", "line {1} of {0}", std::string("a.hlsl"), 12) == "line 12 of a.hlsl");
-	CHECK(tr("値", "Value: {{}}") == "Value: {}");
-	// 値の中の {} は、そのまま出る
-	CHECK(tr("{}", "{}", std::string("{0} {")) == "{0} {");
-	setLogLanguage(Language::Japanese);
+	const Text saved = tr(Msg::Saved, "a.json");
+	CHECK(saved.str(Language::Japanese) == "保存しました: a.json");
+	CHECK(saved.str(Language::English) == "Saved: a.json");
+	setCurrentLanguage(Language::English);
+	CHECK(saved.str() == "Saved: a.json");   // 作ったあとに言語を変えても変わる
+	setCurrentLanguage(Language::Japanese);
+	CHECK(saved.str() == "保存しました: a.json");
+
+	const Text nested = tr(Msg::TextureProblem, std::string("id1"), tr(Msg::AssetNotFound));
+	CHECK(nested.str(Language::English) == "Texture id1: the asset does not exist");
+	CHECK(nested.json() == nlohmann::json::parse(R"({ "id": "TextureProblem", "args": ["id1", { "id": "AssetNotFound", "args": [] }] })"));
+	CHECK(tr(Msg::ModelLoaded, "m", size_t { 12 }, 3).str(Language::English) == "Model loaded: m (12 triangles, 3 ms)");
+
+	CHECK(Text("そのまま {}").str(Language::English) == "そのまま {}");   // テーブルにない文
+	CHECK(Text("raw").json() == "raw");
 }
 
-TEST_CASE("ログの言語: 設定に保存し、ほかの項目は残す")
+TEST_CASE("文: 値の入れ方")
+{
+	CHECK(formatMessage("line {1} of {0}", { "a", "3" }) == "line 3 of a");
+	CHECK(formatMessage("{{{}}}", { "x" }) == "{x}");
+	CHECK(formatMessage("{}", { "{0} {" }) == "{0} {");   // 値の中の {} は、そのまま出る
+}
+
+TEST_CASE("文: UI に送るテーブルは、どの言語にも同じ ID がある")
+{
+	const nlohmann::json table = messageTableJson();
+	REQUIRE(table.size() == k_Languages.size());
+	CHECK(table["en"]["Saved"] == "Saved: {}");
+	CHECK(table["ja"].size() == table["en"].size());
+	for (const auto& [id, text] : table["ja"].items()) {
+		CHECK(table["en"].contains(id));
+	}
+}
+
+TEST_CASE("言語: 設定に保存し、ほかの項目は残す")
 {
 	const fs::path dir  = fs::temp_directory_path() / "sunset_test_language";
 	const fs::path file = dir / "settings.json";
 	std::error_code ec;
 	fs::remove_all(dir, ec);
 
-	CHECK(loadLogLanguage(file) == Language::Japanese);   // ファイルがない
+	CHECK(loadLanguage(file) == Language::Japanese);   // ファイルがない
 	std::string error;
-	CHECK(saveLogLanguage(file, Language::English, error));
-	CHECK(loadLogLanguage(file) == Language::English);
+	CHECK(saveLanguage(file, Language::English, error));
+	CHECK(loadLanguage(file) == Language::English);
 
-	std::ofstream(file) << R"({ "other": 3, "logLanguage": "fr" })";
-	CHECK(loadLogLanguage(file) == Language::Japanese);   // 知らない言語
-	CHECK(saveLogLanguage(file, Language::English, error));
+	std::ofstream(file) << R"({ "other": 3, "language": "fr" })";
+	CHECK(loadLanguage(file) == Language::Japanese);   // 知らない言語
+	CHECK(saveLanguage(file, Language::English, error));
 	std::ifstream in(file);
 	const std::string text((std::istreambuf_iterator<char>(in)), {});
 	in.close();
 	CHECK(text.find("\"other\": 3") != std::string::npos);
 
 	std::ofstream(file) << "{ broken";
-	CHECK(loadLogLanguage(file) == Language::Japanese);
+	CHECK(loadLanguage(file) == Language::Japanese);
 	fs::remove_all(dir, ec);
 }

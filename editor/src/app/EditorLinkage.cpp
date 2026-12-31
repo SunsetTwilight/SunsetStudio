@@ -16,7 +16,7 @@
 #include "PassInfo.h"
 #include "PortSync.h"
 
-#include "services/Language.h"
+#include "services/Text.h"
 #include "services/Project.h"
 #include "services/ShaderIo.h"
 
@@ -247,7 +247,7 @@ namespace Studio
 		if (!Gfx::Rg::writeTextFileAtomic(scene.assetRoot() / Gfx::Rg::pathFromUtf8(target), text, &error)) {
 			return r.error(BridgeError::Internal, "書けません: " + target + " " + error);
 		}
-		log("info", "shader", tr("{}: {} の宣言を書き足しました ({} 行目)", "{}: added the declaration of {} (line {})", target, name, line));
+		log("info", "shader", tr(Msg::ShaderDeclAdded, target, name, line));
 		r.ok({ { "file", target }, { "name", name }, { "line", line } });
 	}
 
@@ -303,7 +303,7 @@ namespace Studio
 		if (!Gfx::Rg::writeTextFileAtomic(pathOf(st.file), s.shader, &error)) {
 			return restore(), r.error(BridgeError::Internal, "書けません: " + st.file + " " + error);
 		}
-		log("info", "shader", tr("{} の入出力の宣言を {} に分けました", "Moved the input/output declarations of {} to {}", st.file, io));
+		log("info", "shader", tr(Msg::ShaderIoSplit, st.file, io));
 		r.ok({ { "io", io }, { "shader", st.file }, { "changed", true } });
 	}
 
@@ -357,7 +357,7 @@ namespace Studio
 		for (const auto& [id, e] : edits.items) {
 			m_host.emit("pipeline.changed", { { "id", id } });
 		}
-		log("info", "shader", tr("{}: {} ({}) を書き足しました ({} 行目)", "{}: added {} ({}) (line {})", info.io, port.name, port.reg, port.line));
+		log("info", "shader", tr(Msg::ShaderPortAdded, info.io, port.name, port.reg, port.line));
 		r.ok({ { "file", info.io }, { "line", port.line }, { "name", port.name }, { "register", port.reg } });
 	}
 

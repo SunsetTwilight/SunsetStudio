@@ -3,7 +3,7 @@
 // ============================================================
 #include "RenderThread.h"
 
-#include "services/Language.h"
+#include "services/Text.h"
 
 #include "gfx/core/ShaderLibrary.h"
 
@@ -40,7 +40,7 @@ namespace Studio
 		post([this, window](GraphicsEngine&) {
 			m_viewport = window;
 			if (m_callbacks.log) {
-				m_callbacks.log("info", tr("ビューポートを接続しました", "Viewport attached"));
+				m_callbacks.log("info", tr(Msg::ViewportAttached));
 			}
 		});
 	}
@@ -257,20 +257,20 @@ namespace Studio
 			m_scene.nodeResources().invalidate();
 		}
 		const ViewportRenderer::PollResult r = m_scene.pollAssets();
-		auto log = [this](const char* level, const std::string& text) {
+		auto log = [this](const char* level, const Text& text) {
 			if (m_callbacks.log) {
 				m_callbacks.log(level, text);
 			}
 		};
-		for (const auto& p : r.reloadedPipelines) { log("info", tr("パイプラインを作り直しました: {}", "Pipeline rebuilt: {}", p)); }
+		for (const auto& p : r.reloadedPipelines) { log("info", tr(Msg::PipelineRebuilt, p)); }
 		if ((!r.reloadedPipelines.empty() || r.graphReloaded) && m_callbacks.assetsReloaded) {
 			m_callbacks.assetsReloaded();
 		}
-		for (const auto& p : r.failedPipelines)   { log("warning", tr("パイプラインを作り直せませんでした (元のまま): {}", "Could not rebuild the pipeline (keeping the old one): {}", p)); }
-		for (const auto& m : r.graphMessages)     { log(m.rfind("error", 0) == 0 ? "error" : "warning", tr("グラフ: {}", "Graph: {}", m)); }
-		if (r.graphReloaded)   { log("info", tr("グラフを読み直しました: {}", "Graph reloaded: {}", m_scene.graphFile())); }
-		if (r.graphRecompiled) { log("info", tr("グラフをコンパイルし直しました", "Graph recompiled")); }
-		if (r.graphFailed)     { log("warning", tr("グラフを読み直せませんでした (元のまま): {}", "Could not reload the graph (keeping the old one): {}", m_scene.graphFile())); }
+		for (const auto& p : r.failedPipelines)   { log("warning", tr(Msg::PipelineRebuildFailed, p)); }
+		for (const auto& m : r.graphMessages)     { log(m.rfind("error", 0) == 0 ? "error" : "warning", tr(Msg::GraphMessage, m)); }
+		if (r.graphReloaded)   { log("info", tr(Msg::GraphReloaded, m_scene.graphFile())); }
+		if (r.graphRecompiled) { log("info", tr(Msg::GraphRecompiled)); }
+		if (r.graphFailed)     { log("warning", tr(Msg::GraphReloadFailed, m_scene.graphFile())); }
 		for (const auto& e : m_scene.takeNewErrors()) {
 			log("error", e);
 		}
@@ -371,7 +371,7 @@ namespace Studio
 				m_window = engine.createWindow(wd);
 				if (!m_window) {
 					if (m_callbacks.log) {
-						m_callbacks.log("error", tr("ビューポートのスワップチェーンを作れませんでした: {}", "Could not create the viewport swap chain: {}", std::string(engine.lastError())));
+						m_callbacks.log("error", tr(Msg::ViewportSwapChainFailed, std::string(engine.lastError())));
 					}
 					m_sceneOk = false;   // 何度も作り直そうとしない
 					return;
@@ -406,7 +406,7 @@ namespace Studio
 				m_offscreenH = h;
 				if (!m_offscreen) {
 					if (m_callbacks.log) {
-						m_callbacks.log("error", tr("オフスクリーンの描画先を作れませんでした: {}", "Could not create the offscreen render target: {}", std::string(engine.lastError())));
+						m_callbacks.log("error", tr(Msg::OffscreenTargetFailed, std::string(engine.lastError())));
 					}
 					m_sceneOk = false;
 					return;
@@ -527,8 +527,8 @@ namespace Studio
 				}
 				if (m_callbacks.log) {
 					m_callbacks.log(ok ? "info" : "warning",
-						ok ? tr("シェーダーを作り直しました: {}", "Shader rebuilt: {}", path)
-						   : tr("シェーダーを作り直せませんでした (元のまま): {}", "Could not rebuild the shader (keeping the old one): {}", path));
+						ok ? tr(Msg::ShaderRebuilt, path)
+						   : tr(Msg::ShaderRebuildFailed, path));
 				}
 			});
 			std::string error;

@@ -24,14 +24,21 @@ export interface AppInfo {
 
 export type LogLevel = 'error' | 'warning' | 'info';
 
-export type LogLanguage = 'ja' | 'en';
+// 言語で変わる文。文字列はそのままの文、オブジェクトはテーブル (C++ の services/Messages.def) の ID と値
+export type Text = string | { id: string; args: Text[] };
+
+export interface TextTable {
+  language: string; // 選んでいる言語 ('ja' など)
+  languages: { code: string; name: string }[];
+  messages: Record<string, Record<string, string>>; // 言語 → ID → 文
+}
 
 export interface LogEntry {
   timeMs: number;
   level: LogLevel;
   source: string; // app / engine / shader / pipeline / d3d12
   id: number;
-  text: string;
+  text: Text;
 }
 
 // レンダーグラフのパスごとの GPU 時間
@@ -526,8 +533,8 @@ export interface Methods {
   'scene.set': { params: { scene: SceneJson; label?: string }; result: { revision: number; dirty: boolean; warnings: string[] } };
   'scene.save': { params: Record<string, never>; result: { revision: number; dirty: boolean } };
   'scene.select': { params: { id: string }; result: { id: string } };
-  'log.getLanguage': { params: Record<string, never>; result: { language: LogLanguage } };
-  'log.setLanguage': { params: { language: LogLanguage }; result: { language: LogLanguage } };
+  'app.texts': { params: Record<string, never>; result: TextTable };
+  'app.setLanguage': { params: { language: string }; result: { language: string } };
   'gizmo.get': { params: Record<string, never>; result: GizmoState & { handles: Record<string, [number, number]> } };
   'gizmo.set': { params: Partial<GizmoState>; result: GizmoState };
   'scene.pickAt': { params: { x: number; y: number }; result: { id: string } };

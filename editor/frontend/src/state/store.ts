@@ -3,7 +3,7 @@
 //  パネルは dockview の中で別々に描かれるので、props ではなくここから読む (useStudio)。
 // ============================================================
 import { useSyncExternalStore } from 'react';
-import type { AppInfo, EditState, EngineInfo, LibraryInfo, LightTypeInfo, FrameStats, GraphInfo, GizmoLive, GizmoState, LogEntry, PreviewInfo, ProjectInfo, SceneInfo, ViewerPixel, ViewerSettings, Unsaved, PortTypes } from '../bridge/protocol';
+import type { AppInfo, EditState, EngineInfo, LibraryInfo, LightTypeInfo, FrameStats, GraphInfo, GizmoLive, GizmoState, LogEntry, PreviewInfo, ProjectInfo, SceneInfo, ViewerPixel, ViewerSettings, Unsaved, PortTypes, TextTable } from '../bridge/protocol';
 
 // インスペクターに表示するもの (グラフのパネルで選ぶ)
 export type Selection =
@@ -17,6 +17,7 @@ export interface StudioState {
   engine: EngineInfo | null;
   stats: FrameStats | null;
   logs: LogEntry[];
+  texts: TextTable | null; // 選んでいる言語と、文のテーブル
   connError: string | null;
   graph: GraphInfo | null;
   selection: Selection | null;
@@ -49,7 +50,7 @@ export interface PipelineShaders {
 
 const MAX_LOG_ENTRIES = 5000;
 
-let state: StudioState = { info: null, engine: null, stats: null, logs: [], connError: null, graph: null, selection: null, project: null, edit: null, viewer: null, viewerPixel: null, previews: [], gizmo: { mode: 'move', space: 'world' }, gizmoLive: null, viewportFloating: false, unsaved: null, closePrompt: null, notice: '', shaderErrors: {}, pipelineShaders: {}, portTypes: null, scene: null, library: null, windowMaximized: false, commandError: '', lightTypes: [] };
+let state: StudioState = { info: null, engine: null, stats: null, logs: [], texts: null, connError: null, graph: null, selection: null, project: null, edit: null, viewer: null, viewerPixel: null, previews: [], gizmo: { mode: 'move', space: 'world' }, gizmoLive: null, viewportFloating: false, unsaved: null, closePrompt: null, notice: '', shaderErrors: {}, pipelineShaders: {}, portTypes: null, scene: null, library: null, windowMaximized: false, commandError: '', lightTypes: [] };
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<StudioState>): void {
@@ -73,6 +74,8 @@ export const studioStore = {
     set({ logs });
   },
   clearLogs: () => set({ logs: [] }),
+  setTexts: (texts: TextTable) => set({ texts }),
+  setLanguage: (language: string) => state.texts && set({ texts: { ...state.texts, language } }),
   setGraph: (graph: GraphInfo) => set({ graph }),
   select: (selection: Selection | null) => set({ selection }),
   setEdit: (edit: EditState) => set({ edit }),

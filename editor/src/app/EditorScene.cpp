@@ -14,7 +14,7 @@
 // ============================================================
 #include "EditorApp.h"
 
-#include "services/Language.h"
+#include "services/Text.h"
 
 #include "gfx/rendergraph/GraphAsset.h"
 
@@ -72,9 +72,9 @@ namespace Studio
 			m_scene.data = defaultScene();
 			std::string error;
 			if (Gfx::Rg::writeTextFileAtomic(file, sceneToJson(m_scene.data).dump(2) + "\n", &error)) {
-				log("info", "scene", tr("シーンがないので、既定のシーンを作りました: {}", "No scene file, so the default scene was created: {}", m_scene.file));
+				log("info", "scene", tr(Msg::SceneCreated, m_scene.file));
 			} else {
-				log("error", "scene", tr("既定のシーンを書けません: {} {}", "Could not write the default scene: {} {}", m_scene.file, error));
+				log("error", "scene", tr(Msg::SceneCreateFailed, m_scene.file, error));
 			}
 		} else {
 			std::string text;
@@ -266,7 +266,7 @@ namespace Studio
 				return r.error(BridgeError::Internal, "保存できません: " + m_scene.file + " " + error);
 			}
 			m_scene.dirty = false;
-			log("info", "scene", tr("保存しました: {}", "Saved: {}", m_scene.file));
+			log("info", "scene", tr(Msg::Saved, m_scene.file));
 			emitSceneChanged();
 			r.ok({ { "revision", m_scene.revision }, { "dirty", m_scene.dirty } });
 		});

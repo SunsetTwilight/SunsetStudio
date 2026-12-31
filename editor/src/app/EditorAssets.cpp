@@ -13,7 +13,7 @@
 #include "EditorApp.h"
 #include "host/ExternalOpen.h"
 #include "services/AssetFiles.h"
-#include "services/Language.h"
+#include "services/Text.h"
 #include "services/ShaderIo.h"
 #include "services/SchemaJson.h"
 
@@ -181,7 +181,7 @@ namespace Studio
 			if (!Gfx::Rg::writeTextFileAtomic(file, p.at("text").get<std::string>(), &error)) {
 				return r.error(BridgeError::Internal, "保存できません: " + rel + (error.empty() ? "" : " (" + error + ")"));
 			}
-			log("info", "asset", tr("保存しました: {}", "Saved: {}", rel));
+			log("info", "asset", tr(Msg::Saved, rel));
 			m_render.wake();
 			r.ok({ { "path", rel } });
 		});
@@ -230,7 +230,7 @@ namespace Studio
 			if (!Gfx::Rg::writeTextFileAtomic(file, text, &error)) {
 				return r.error(BridgeError::Internal, "作れません: " + rel + (error.empty() ? "" : " (" + error + ")"));
 			}
-			log("info", "asset", tr("作りました: {}", "Created: {}", rel));
+			log("info", "asset", tr(Msg::Created, rel));
 			r.ok({ { "path", rel }, { "text", text }, { "io", io } });
 		});
 

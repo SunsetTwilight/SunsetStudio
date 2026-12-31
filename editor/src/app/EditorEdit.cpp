@@ -6,7 +6,7 @@
 // ============================================================
 #include "EditorApp.h"
 
-#include "services/Language.h"
+#include "services/Text.h"
 #include "EditOutcome.h"
 
 namespace Studio
@@ -91,8 +91,8 @@ namespace Studio
 				m_host.post([this, r, entry, undo, o] {
 					m_editBusy = false;
 					if (!o.ok) {
-						log("error", "edit", (undo ? tr("元に戻せません: {}", "Cannot undo: {}", entry.label)
-						                           : tr("やり直せません: {}", "Cannot redo: {}", entry.label)) + "\n" + o.message);
+						log("error", "edit", undo ? tr(Msg::UndoFailed, entry.label, o.message)
+						                          : tr(Msg::RedoFailed, entry.label, o.message));
 						return r.error(o.code, o.message);
 					}
 					if (undo) {
@@ -116,7 +116,7 @@ namespace Studio
 							applySceneFromUndo(desc);
 						}
 					}
-					log("info", "edit", undo ? tr("元に戻しました: {}", "Undone: {}", entry.label) : tr("やり直しました: {}", "Redone: {}", entry.label));
+					log("info", "edit", undo ? tr(Msg::Undone, entry.label) : tr(Msg::Redone, entry.label));
 					r.ok({ { "label", entry.label }, { "kind", entry.kind }, { "target", entry.target }, { "state", m_undo.state() } });
 				});
 			});

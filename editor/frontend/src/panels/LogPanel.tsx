@@ -3,8 +3,9 @@
 // ============================================================
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { call } from '../bridge/client';
-import type { LogLanguage, LogLevel } from '../bridge/protocol';
+import type { LogLevel } from '../bridge/protocol';
 import { studioStore, useStudio } from '../state/store';
+import { textOf } from '../state/text';
 
 const LEVELS: LogLevel[] = ['error', 'warning', 'info'];
 const LEVEL_LABEL: Record<LogLevel, string> = { error: 'エラー', warning: '警告', info: '情報' };
@@ -15,13 +16,12 @@ function formatTime(ms: number): string {
 }
 
 export function LogPanel() {
-  const entries = useStudio((s) => s.logs);
+  const logs = useStudio((s) => s.logs);
+  const texts = useStudio((s) => s.texts);
+  // 今の言語の文にする (言語を変えると、出ているログも変わる)
+  const entries = useMemo(() => logs.map((e) => ({ ...e, text: textOf(e.text, texts) })), [logs, texts]);
   const [enabled, setEnabled] = useState<Record<LogLevel, boolean>>({ error: true, warning: true, info: true });
   const [query, setQuery] = useState('');
-  const [language, setLanguage] = useState<LogLanguage>('ja'); // C++ 側が持つ (設定に保存する)
-  useEffect(() => {
-    call('log.getLanguage', {}).then((r) => setLanguage(r.language)).catch(() => {});
-  }, []);
   const listRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
 
@@ -63,19 +63,24 @@ export function LogPanel() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <select
-          className="log-language"
-          title="ログの言語。次に出るログから変わります"
-          value={language}
-          onChange={(e) => {
-            call('log.setLanguage', { language: e.target.value as LogLanguage })
-              .then((r) => setLanguage(r.language))
-              .catch(() => {});
-          }}
-        >
-          <option value="ja">日本語</option>
-          <option value="en">English</option>
-        </select>
+        {texts && (
+          <select
+            className="log-language"
+            title="ログの言語"
+            value={texts.language}
+            onChange={(e) => {
+              call('app.setLanguage', { language: e.target.value })
+                .then((r) => studioStore.setLanguage(r.language))
+                .catch(() => {});
+            }}
+          >
+            {texts.languages.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        )}
         <button onClick={studioStore.clearLogs}>クリア</button>
       </header>
       <div

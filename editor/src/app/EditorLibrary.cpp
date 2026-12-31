@@ -13,7 +13,7 @@
 //  シーンが "asset:<ID>" のモデルを使うと、まだ読んでいなければ読む (requestSceneModels)。
 // ============================================================
 #include "EditorApp.h"
-#include "services/Language.h"
+#include "services/Text.h"
 #include "services/NodeParams.h"
 
 #include "host/FileDialog.h"
@@ -111,7 +111,7 @@ namespace Studio
 			st.status = "error";
 			st.error  = !rec ? "アセットがありません (assets/ に .meta がない)" : rec->missing ? "元のファイルがありません: " + rec->path
 			                                                                        : "モデルではありません: " + rec->path;
-			log("warning", "library", tr("モデル {}: {}", "Model {}: {}", id, st.error));
+			log("warning", "library", tr(Msg::ModelProblem, id, st.error));
 			m_render.postScene([id](GraphicsEngine& engine, ViewportRenderer* scene) {
 				if (scene) { scene->setModel(engine, id, nullptr); }
 			});
@@ -147,7 +147,7 @@ namespace Studio
 			st.status = "error";
 			st.error.clear();
 			for (const auto& e : diag.errors) { st.error += (st.error.empty() ? "" : "\n") + e; }
-			log("error", "library", tr("モデルを読めません: {}", "Could not read the model: {}", st.error));
+			log("error", "library", tr(Msg::ModelLoadFailed, st.error));
 		} else {
 			st.status = "ready";
 			st.error.clear();
@@ -155,7 +155,7 @@ namespace Studio
 			st.imported = importedSlotValues(id, *model);
 			st.info["loadMs"] = std::round(ms * 10) / 10;
 			const sa::AssetRecord* rec = m_library.assets.find(id);
-			log("info", "library", tr("モデルを読みました: {} ({} 三角形、{} ms)", "Model loaded: {} ({} triangles, {} ms)",
+			log("info", "library", tr(Msg::ModelLoaded,
 			                          rec ? rec->path : id, st.info["triangles"].get<size_t>(), static_cast<int>(ms)));
 		}
 		m_render.postScene([id, model, imported = st.imported](GraphicsEngine& engine, ViewportRenderer* scene) {
@@ -201,10 +201,10 @@ namespace Studio
 		const sa::AssetRecord* rec = m_library.assets.find(id);
 		if (!rec || rec->missing || rec->meta.importer != "texture") {
 			st.status = "error";
-			const std::string reason = !rec         ? tr("アセットがありません", "the asset does not exist")
-			                         : rec->missing ? tr("元のファイルがありません: {}", "the source file is missing: {}", rec->path)
-			                                        : tr("テクスチャではありません: {}", "not a texture: {}", rec->path);
-			log("warning", "library", tr("テクスチャ {}: {}", "Texture {}: {}", id, reason));
+			const Text reason = !rec         ? tr(Msg::AssetNotFound)
+			                  : rec->missing ? tr(Msg::AssetSourceMissing, rec->path)
+			                                 : tr(Msg::AssetNotTexture, rec->path);
+			log("warning", "library", tr(Msg::TextureProblem, id, reason));
 			m_render.postScene([id](GraphicsEngine& engine, ViewportRenderer* scene) {
 				if (scene) { scene->nodeResources().setTexture(engine, id, nullptr); }
 			});
@@ -225,7 +225,7 @@ namespace Studio
 				}
 				it->second.status = texture ? "ready" : "error";
 				for (const auto& w : diag.warnings) { log("warning", "library", w); }
-				for (const auto& e : diag.errors)   { log("error", "library", tr("テクスチャを読めません: {}", "Could not read the texture: {}", e)); }
+				for (const auto& e : diag.errors)   { log("error", "library", tr(Msg::TextureLoadFailed, e)); }
 				m_render.postScene([id, texture](GraphicsEngine& engine, ViewportRenderer* scene) {
 					if (scene) { scene->nodeResources().setTexture(engine, id, texture); }
 				});
@@ -271,10 +271,10 @@ namespace Studio
 			for (const auto& w : result.warnings) {
 				log("warning", "library", w);
 			}
-			std::string done = mode == "copy" ? tr("取り込みました: {}", "Imported: {}", result.path)
-			                                  : tr("外部のファイルを参照しました: {}", "Linked an external file: {}", result.path);
+			Text done = mode == "copy" ? tr(Msg::AssetImported, result.path)
+			                           : tr(Msg::AssetLinked, result.path);
 			if (!result.copied.empty()) {
-				done += tr(" (ほかに {} ファイルをコピー)", " (other files copied: {})", result.copied.size());
+				done = tr(Msg::AssetAlsoCopied, done, result.copied.size());
 			}
 			log("info", "library", done);
 			m_host.emit("library.changed", Json::object());

@@ -1,0 +1,70 @@
+// ============================================================
+//  editor/src/services/Messages.def
+//
+//  画面とログに出す文のテーブル。1 行が 1 つの文:
+//    STUDIO_MESSAGE(ID, 日本語, 英語)
+//
+//  ・コードでは tr(Msg::ID, 値, …) と書く (services/Text.h)
+//  ・{} に値が順に入る。語順が違う言語では {1} {0} のように番号で書く。{ と } そのものは {{ と }}
+//  ・値の数が言語どうしで違う、ID が重なる、といった間違いはコンパイルエラーになる
+//  ・言語を足すときは、ここに列を足し、services/Language.h の k_Languages と Text.cpp の STUDIO_MESSAGE を直す
+// ============================================================
+// ---- 共通 ----
+STUDIO_MESSAGE(Saved,              "保存しました: {}", "Saved: {}")
+STUDIO_MESSAGE(Created,            "作りました: {}", "Created: {}")
+STUDIO_MESSAGE(Undone,             "元に戻しました: {}", "Undone: {}")
+STUDIO_MESSAGE(Redone,             "やり直しました: {}", "Redone: {}")
+STUDIO_MESSAGE(UndoFailed,         "元に戻せません: {}\n{}", "Cannot undo: {}\n{}")
+STUDIO_MESSAGE(RedoFailed,         "やり直せません: {}\n{}", "Cannot redo: {}\n{}")
+STUDIO_MESSAGE(LanguageSaveFailed, "言語を設定に保存できません: {}", "Could not save the language: {}")
+STUDIO_MESSAGE(UiDevServer,        "UI (開発サーバー): {}", "UI (dev server): {}")
+
+// ---- プロジェクト ----
+STUDIO_MESSAGE(ProjectOpened,       "プロジェクトを開きました: {}", "Project opened: {}")
+STUDIO_MESSAGE(ProjectCreated,      "プロジェクトを作りました: {}", "Project created: {}")
+STUDIO_MESSAGE(ProjectOpenFailed,   "プロジェクトを開けません: {}", "Cannot open the project: {}")
+STUDIO_MESSAGE(LayoutMigrated,      "新しい構成に移しました (Assets/ から直下へ: {})", "Moved to the new layout (from Assets/ to the project root: {})")
+STUDIO_MESSAGE(LayoutMigrateFailed, "新しい構成に移せませんでした: {}", "Could not move to the new layout: {}")
+STUDIO_MESSAGE(MaterialsMigrated,   "マテリアルなしの描画に移しました: {}", "Moved to rendering without materials: {}")
+STUDIO_MESSAGE(FixByHand,           "手で直してください: {}", "Please fix by hand: {}")
+STUDIO_MESSAGE(LightFilesAdded,     "ライトに要るファイルをテンプレートから足しました: {}", "Added the files the lights need from the template: {}")
+
+// ---- シーン ----
+STUDIO_MESSAGE(SceneCreated,      "シーンがないので、既定のシーンを作りました: {}", "No scene file, so the default scene was created: {}")
+STUDIO_MESSAGE(SceneCreateFailed, "既定のシーンを書けません: {} {}", "Could not write the default scene: {} {}")
+
+// ---- アセットのライブラリ ----
+STUDIO_MESSAGE(AssetImported,      "取り込みました: {}", "Imported: {}")
+STUDIO_MESSAGE(AssetLinked,        "外部のファイルを参照しました: {}", "Linked an external file: {}")
+STUDIO_MESSAGE(AssetAlsoCopied,    "{} (ほかに {} ファイルをコピー)", "{} (other files copied: {})")
+STUDIO_MESSAGE(AssetNotFound,      "アセットがありません", "the asset does not exist")
+STUDIO_MESSAGE(AssetSourceMissing, "元のファイルがありません: {}", "the source file is missing: {}")
+STUDIO_MESSAGE(AssetNotTexture,    "テクスチャではありません: {}", "not a texture: {}")
+STUDIO_MESSAGE(ModelLoaded,        "モデルを読みました: {} ({} 三角形、{} ms)", "Model loaded: {} ({} triangles, {} ms)")
+STUDIO_MESSAGE(ModelLoadFailed,    "モデルを読めません: {}", "Could not read the model: {}")
+STUDIO_MESSAGE(ModelProblem,       "モデル {}: {}", "Model {}: {}")
+STUDIO_MESSAGE(TextureLoadFailed,  "テクスチャを読めません: {}", "Could not read the texture: {}")
+STUDIO_MESSAGE(TextureProblem,     "テクスチャ {}: {}", "Texture {}: {}")
+
+// ---- グラフ、パイプライン、シェーダー ----
+STUDIO_MESSAGE(GraphMessage,          "グラフ: {}", "Graph: {}")
+STUDIO_MESSAGE(GraphReloaded,         "グラフを読み直しました: {}", "Graph reloaded: {}")
+STUDIO_MESSAGE(GraphRecompiled,       "グラフをコンパイルし直しました", "Graph recompiled")
+STUDIO_MESSAGE(GraphReloadFailed,     "グラフを読み直せませんでした (元のまま): {}", "Could not reload the graph (keeping the old one): {}")
+STUDIO_MESSAGE(PipelineRebuilt,       "パイプラインを作り直しました: {}", "Pipeline rebuilt: {}")
+STUDIO_MESSAGE(PipelineRebuildFailed, "パイプラインを作り直せませんでした (元のまま): {}", "Could not rebuild the pipeline (keeping the old one): {}")
+STUDIO_MESSAGE(InputSlotReserved,     "{}: 入力の場所 (param {} の {} 番目) を確保しました", "{}: reserved an input slot (param {}, offset {})")
+STUDIO_MESSAGE(ShaderRebuilt,         "シェーダーを作り直しました: {}", "Shader rebuilt: {}")
+STUDIO_MESSAGE(ShaderRebuildFailed,   "シェーダーを作り直せませんでした (元のまま): {}", "Could not rebuild the shader (keeping the old one): {}")
+STUDIO_MESSAGE(ShaderDeclAdded,       "{}: {} の宣言を書き足しました ({} 行目)", "{}: added the declaration of {} (line {})")
+STUDIO_MESSAGE(ShaderPortAdded,       "{}: {} ({}) を書き足しました ({} 行目)", "{}: added {} ({}) (line {})")
+STUDIO_MESSAGE(ShaderIoSplit,         "{} の入出力の宣言を {} に分けました", "Moved the input/output declarations of {} to {}")
+
+// ---- エンジンとビューポート ----
+STUDIO_MESSAGE(EngineReady,             "エンジンを初期化しました: {} / {}", "Engine initialized: {} / {}")
+STUDIO_MESSAGE(EngineInitFailed,        "エンジンを初期化できませんでした: {}", "Could not initialize the engine: {}")
+STUDIO_MESSAGE(ViewportAttached,        "ビューポートを接続しました", "Viewport attached")
+STUDIO_MESSAGE(ViewportFloated,         "ビューポートを別ウィンドウにしました", "Viewport moved to its own window")
+STUDIO_MESSAGE(ViewportDocked,          "ビューポートをメインのウィンドウに戻しました", "Viewport returned to the main window")
+STUDIO_MESSAGE(ViewportSwapChainFailed, "ビューポートのスワップチェーンを作れませんでした: {}", "Could not create the viewport swap chain: {}")
+STUDIO_MESSAGE(OffscreenTargetFailed,   "オフスクリーンの描画先を作れませんでした: {}", "Could not create the offscreen render target: {}")

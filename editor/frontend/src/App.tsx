@@ -137,6 +137,7 @@ export function App() {
         if (ready.protocol !== PROTOCOL_VERSION) {
           studioStore.setConnError(`プロトコルのバージョンが違います (UI ${PROTOCOL_VERSION}, エディター ${ready.protocol})`);
         }
+        studioStore.setTexts(await call('app.texts'));
         studioStore.setInfo(await call('app.info'));
         studioStore.setProject(await call('project.info'));
         studioStore.setEdit(await call('edit.state'));

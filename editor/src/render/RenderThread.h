@@ -19,6 +19,7 @@
 
 #include "OrbitCamera.h"
 #include "ViewportRenderer.h"
+#include "services/Text.h"
 #include "viewport/FloatingWindow.h"
 #include "viewport/ViewportWindow.h"
 
@@ -73,7 +74,7 @@ namespace Studio
 			std::function<void(GfxMessageSeverity, int32_t id, const std::string& text)> message;   // エンジンのデバッグメッセージ
 			std::function<void(const InitResult&)>                                       init;      // エンジンの初期化の結果
 			std::function<void(const FrameStats&)>                                       stats;     // 約 0.5 秒ごと
-			std::function<void(const std::string& level, const std::string& text)>       log;       // ビューポートの状態など
+			std::function<void(const std::string& level, const Text& text)>       log;       // ビューポートの状態など
 			std::function<void(uint64_t revision)>                                       graphChanged;   // グラフが切り替わった (読み直し / 編集)
 			// リソースビューアー: カーソルの下のピクセルの値 (probe.valid = false なら値はない) と、表示できない理由 (約 10 回 / 秒)
 			std::function<void(const ResourceViewer::Probe& probe, const std::string& status)> viewer;

@@ -6,7 +6,7 @@
 // ============================================================
 #include "EditorApp.h"
 
-#include "services/Language.h"
+#include "services/Text.h"
 
 #include "gfx/schema/GfxSchema.h"
 
@@ -130,7 +130,7 @@ namespace Studio
 		registerLinkageMethods();
 		m_recent.load();
 		if (!m_options.smokeTest) {   // 自動テストは、使う人の設定に左右されない
-			setLogLanguage(loadLogLanguage(settingsFile()));
+			setCurrentLanguage(loadLanguage(settingsFile()));
 		}
 
 		// ---- エンジン (描画スレッド) ----
@@ -145,7 +145,7 @@ namespace Studio
 		callbacks.message = [this](GfxMessageSeverity s, int32_t id, const std::string& text) { onEngineMessage(s, id, text); };
 		callbacks.init    = [this](const RenderThread::InitResult& r) { onEngineInit(r); };
 		callbacks.stats   = [this](const RenderThread::FrameStats& st) { onStats(st); };
-		callbacks.log     = [this](const std::string& level, const std::string& text) {
+		callbacks.log     = [this](const std::string& level, const Text& text) {
 			if (level == "error") {
 				++m_viewportErrors;   // スモークテスト: テンプレートのシェーダー / パイプラインが動くか
 			}
@@ -219,7 +219,7 @@ namespace Studio
 		} else if (!m_options.projectFile.empty()) {
 			m_host.bridge().callLocal("project.open", { { "file", pathToUtf8(m_options.projectFile) } }, [this](int status, const Json& r) {
 				if (status != 0) {
-					m_host.post([this, r] { log("error", "project", tr("プロジェクトを開けません: {}", "Cannot open the project: {}", r.value("message", r.dump()))); });
+					m_host.post([this, r] { log("error", "project", tr(Msg::ProjectOpenFailed, r.value("message", r.dump()))); });
 				}
 			});
 		}
@@ -233,7 +233,7 @@ namespace Studio
 			}
 		} else {
 			log("info", "app", m_options.uiDevUrl.empty() ? "UI: " + m_options.uiIndex.string()
-			                                                 : tr("UI (開発サーバー): {}", "UI (dev server): {}", m_options.uiDevUrl));
+			                                                 : tr(Msg::UiDevServer, m_options.uiDevUrl));
 		}
 
 		// ---- スモークテストの時間切れ ----
@@ -290,19 +290,23 @@ namespace Studio
 			checkSmokeTest();
 		});
 
-		// ログの言語。次に出すログから変わり、次の起動でも使う
-		b.registerMethod("log.getLanguage", [](const Json&, Bridge::Reply r) {
-			r.ok({ { "language", languageCode(logLanguage()) } });
+		// 言語と、文のテーブル。UI は受け取った文 (ID と値) を、選んでいる言語で出す
+		b.registerMethod("app.texts", [](const Json&, Bridge::Reply r) {
+			Json languages = Json::array();
+			for (const LanguageInfo& l : k_Languages) {
+				languages.push_back({ { "code", l.code }, { "name", l.name } });
+			}
+			r.ok({ { "language", languageCode(currentLanguage()) }, { "languages", languages }, { "messages", messageTableJson() } });
 		});
-		b.registerMethod("log.setLanguage", [this](const Json& p, Bridge::Reply r) {
+		b.registerMethod("app.setLanguage", [this](const Json& p, Bridge::Reply r) {
 			const auto language = languageFromCode(p.value("language", std::string()));
 			if (!language) {
-				return r.error(BridgeError::InvalidParams, "language は ja か en です");
+				return r.error(BridgeError::InvalidParams, "language が正しくありません");
 			}
-			setLogLanguage(*language);
+			setCurrentLanguage(*language);
 			std::string error;
-			if (!m_options.smokeTest && !saveLogLanguage(settingsFile(), *language, error)) {
-				log("warning", "app", tr("ログの言語を設定に保存できません: {}", "Could not save the log language: {}", error));
+			if (!m_options.smokeTest && !saveLanguage(settingsFile(), *language, error)) {
+				log("warning", "app", tr(Msg::LanguageSaveFailed, error));
 			}
 			r.ok({ { "language", languageCode(*language) } });
 		});
@@ -397,9 +401,9 @@ namespace Studio
 			status         = engineJson();
 		}
 		if (result.ok) {
-			log("info", "engine", tr("エンジンを初期化しました: {} / {}", "Engine initialized: {} / {}", result.adapter, std::string(apiName(result.api))));
+			log("info", "engine", tr(Msg::EngineReady, result.adapter, std::string(apiName(result.api))));
 		} else {
-			log("error", "engine", tr("エンジンを初期化できませんでした: {}", "Could not initialize the engine: {}", result.error));
+			log("error", "engine", tr(Msg::EngineInitFailed, result.error));
 		}
 		m_host.emit("engine.status", status);
 
@@ -447,10 +451,10 @@ namespace Studio
 		});
 	}
 
-	void EditorApp::log(const char* level, const char* source, const std::string& text, int32_t id)
+	void EditorApp::log(const char* level, const char* source, const Text& text, int32_t id)
 	{
 		const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - m_startTime).count();
-		std::cerr << "[" << source << " " << level << "] " << text << "\n";
-		m_host.emit("log", { { "timeMs", ms }, { "level", level }, { "source", source }, { "id", id }, { "text", text } });
+		std::cerr << "[" << source << " " << level << "] " << text.str() << "\n";
+		m_host.emit("log", { { "timeMs", ms }, { "level", level }, { "source", source }, { "id", id }, { "text", text.json() } });
 	}
 } // namespace Studio

@@ -8,7 +8,7 @@
 // ============================================================
 #include "EditorApp.h"
 #include "EditOutcome.h"
-#include "services/Language.h"
+#include "services/Text.h"
 #include "services/PassLinkage.h"
 #include "services/SchemaJson.h"
 
@@ -348,7 +348,7 @@ namespace Studio
 				if (changed) {
 					recordEdit({ label, "pipelineAsset", id, std::move(o.before), std::move(o.after) });
 					m_host.emit("pipeline.changed", { { "id", id } });
-					log("info", "inspector", tr("{}: 入力の場所 (param {} の {} 番目) を確保しました", "{}: reserved an input slot (param {}, offset {})", id, outParam, outOffset));
+					log("info", "inspector", tr(Msg::InputSlotReserved, id, outParam, outOffset));
 				}
 				r.ok({ { "param", outParam }, { "offset", outOffset }, { "changed", changed } });
 			});
@@ -363,7 +363,7 @@ namespace Studio
 				if (!scene->pipelines().save(id)) {
 					return r.error(BridgeError::Internal, "保存できませんでした: " + id + " (理由はログ)");
 				}
-				log("info", "inspector", tr("保存しました: {}", "Saved: {}", id));
+				log("info", "inspector", tr(Msg::Saved, id));
 				r.ok({ { "id", id } });
 			});
 		});

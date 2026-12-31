@@ -2,16 +2,12 @@
 // ============================================================
 //  editor/src/services/Language.h
 //
-//  ログの言語 (日本語 / 英語)。ログの文は両方をその場に書く:
-//    tr("保存しました: {}", "Saved: {}", path)
-//  {} は std::format の書き方 (語順が違えば {1} {0} のように番号で書ける)。書き方や数の間違いはコンパイルエラーになる。
-//
-//  言語はアプリに 1 つ。どのスレッドから呼んでもよい (UI スレッドで変え、描画スレッドも読む)。
-//  出したあとの文は変わらないので、切り替えは次に作る文から効く。
+//  アプリの言語と、その保存。文のテーブルは services/Messages.def、文の型は services/Text.h。
+//  言語はアプリに 1 つ。どのスレッドから呼んでもよい。
 //  GPU も webview も使わないので単体テストできる。
 // ============================================================
+#include <array>
 #include <filesystem>
-#include <format>
 #include <optional>
 #include <string>
 
@@ -19,21 +15,21 @@ namespace Studio
 {
 	enum class Language { Japanese, English };
 
-	void     setLogLanguage(Language language);
-	Language logLanguage();
-
-	// 設定と UI での書き方 ("ja" / "en")。知らない文字列は nullopt
-	const char*             languageCode(Language language);
-	std::optional<Language> languageFromCode(const std::string& code);
-
-	template<class... Args>
-	std::string tr(std::format_string<const Args&...> japanese, std::format_string<const Args&...> english, const Args&... args)
+	struct LanguageInfo
 	{
-		return std::vformat((logLanguage() == Language::English ? english : japanese).get(), std::make_format_args(args...));
-	}
+		const char* code;   // 設定と UI での書き方
+		const char* name;   // 選ぶ欄に出す、その言語での名前
+	};
+	inline constexpr std::array<LanguageInfo, 2> k_Languages { { { "ja", "日本語" }, { "en", "English" } } };   // Language の順
 
-	// アプリの設定 (settings.json) の logLanguage。ファイルがない、壊れているときは日本語
+	void     setCurrentLanguage(Language language);
+	Language currentLanguage();
+
+	const char*             languageCode(Language language);
+	std::optional<Language> languageFromCode(const std::string& code);   // 知らない文字列は nullopt
+
+	// アプリの設定 (settings.json) の language。ファイルがない、壊れているときは日本語
 	std::filesystem::path settingsFile();   // %LOCALAPPDATA%/SunsetStudio/settings.json
-	Language loadLogLanguage(const std::filesystem::path& file);
-	bool     saveLogLanguage(const std::filesystem::path& file, Language language, std::string& error);   // ほかの項目は残す
+	Language loadLanguage(const std::filesystem::path& file);
+	bool     saveLanguage(const std::filesystem::path& file, Language language, std::string& error);   // ほかの項目は残す
 } // namespace Studio

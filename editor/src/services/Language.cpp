@@ -14,9 +14,9 @@ namespace Studio
 	{
 		using Json = nlohmann::json;
 
-		constexpr const char* k_LogLanguageKey = "logLanguage";
+		constexpr const char* k_LanguageKey = "language";
 
-		std::atomic<Language> g_logLanguage { Language::Japanese };
+		std::atomic<Language> g_language { Language::Japanese };
 
 		// 設定のファイル。ない、壊れている、オブジェクトでないときは空のオブジェクト
 		Json readSettings(const std::filesystem::path& file)
@@ -30,15 +30,16 @@ namespace Studio
 		}
 	} // namespace
 
-	void setLogLanguage(Language language) { g_logLanguage = language; }
-	Language logLanguage() { return g_logLanguage; }
+	void setCurrentLanguage(Language language) { g_language = language; }
+	Language currentLanguage() { return g_language; }
 
-	const char* languageCode(Language language) { return language == Language::English ? "en" : "ja"; }
+	const char* languageCode(Language language) { return k_Languages[static_cast<size_t>(language)].code; }
 
 	std::optional<Language> languageFromCode(const std::string& code)
 	{
-		if (code == "ja") { return Language::Japanese; }
-		if (code == "en") { return Language::English; }
+		for (size_t i = 0; i < k_Languages.size(); ++i) {
+			if (code == k_Languages[i].code) { return static_cast<Language>(i); }
+		}
 		return std::nullopt;
 	}
 
@@ -47,20 +48,20 @@ namespace Studio
 		return RecentProjects::defaultFile().parent_path() / "settings.json";
 	}
 
-	Language loadLogLanguage(const std::filesystem::path& file)
+	Language loadLanguage(const std::filesystem::path& file)
 	{
 		const Json j  = readSettings(file);
-		const auto it = j.find(k_LogLanguageKey);
+		const auto it = j.find(k_LanguageKey);
 		if (it == j.end() || !it->is_string()) {
 			return Language::Japanese;
 		}
 		return languageFromCode(it->get<std::string>()).value_or(Language::Japanese);
 	}
 
-	bool saveLogLanguage(const std::filesystem::path& file, Language language, std::string& error)
+	bool saveLanguage(const std::filesystem::path& file, Language language, std::string& error)
 	{
 		Json j = readSettings(file);
-		j[k_LogLanguageKey] = languageCode(language);
+		j[k_LanguageKey] = languageCode(language);
 		return writeTextAtomic(file, j.dump(2) + "\n", error);
 	}
 } // namespace Studio

@@ -6,7 +6,7 @@
 //  描画スレッドでエンジンを動かす。JS から呼べるメソッド (Bridge) と、JS に送るイベントをここで登録する。
 //
 //  メソッド:  ui.ready / app.info / app.ping / viewport.setRect /
-//             log.getLanguage / log.setLanguage                                (ログの言語)
+//             app.texts / app.setLanguage                                      (言語と、文のテーブル)
 //             schema.types / schema.describe /
 //             pipeline.list / pipeline.get / pipeline.update / pipeline.allocInput / pipeline.save   (パイプラインのアセット)
 //             graph.get / graph.set / graph.save                               (ビューポートのレンダーグラフ)
@@ -44,6 +44,7 @@
 #include "services/ProjectAssets.h"
 #include "services/Project.h"
 #include "services/Scene.h"
+#include "services/Text.h"
 #include "services/UndoStack.h"
 #include "render/RenderThread.h"
 #include "viewport/FloatingWindow.h"
@@ -201,7 +202,7 @@ namespace Studio
 		void onEngineMessage(GfxMessageSeverity severity, int32_t id, const std::string& text);      // どのスレッドからでもよい
 		void onStats(const RenderThread::FrameStats& stats);                                         // 描画スレッド
 		// UI の log パネルと stderr に出す (どのスレッドからでもよい)
-		void log(const char* level, const char* source, const std::string& text, int32_t id = 0);
+		void log(const char* level, const char* source, const Text& text, int32_t id = 0);
 
 		// ---- プロジェクト (EditorProject.cpp / EditorProjectFiles.cpp) ----
 		Json projectJson() const;
