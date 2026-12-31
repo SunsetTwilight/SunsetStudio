@@ -26,10 +26,10 @@ include(FetchContent)
 # ※ ブランチを指定した場合、URL が変わらないので 2 回目以降は再ダウンロードされない。
 #    最新を取り込むには build/<preset>/_deps を削除するか --fresh で構成し直す。
 set(STUDIO_GITHUB_OWNER "SunsetTwilight" CACHE STRING "自作ライブラリの GitHub のオーナー")
-set(STUDIO_GFX_TAG      "v0.4.6"         CACHE STRING "SunsetGraphicsEngine のタグ / ブランチ / コミット")
+set(STUDIO_GFX_TAG      "v0.5.0"         CACHE STRING "SunsetGraphicsEngine のタグ / ブランチ / コミット")
 set(STUDIO_MATHLIB_TAG  "v0.1.0"         CACHE STRING "SunsetMathLib のタグ / ブランチ / コミット")
 # SunsetAsset はまだタグがないので、コミットで固定する (v0.1.0 のタグを作ったら差し替える)
-set(STUDIO_ASSET_TAG    "8b8d1a984c166f63a656d9d28567c8c50d325b92" CACHE STRING "SunsetAsset のタグ / ブランチ / コミット")
+set(STUDIO_ASSET_TAG    "4862ad8c1068d8cbf8b0a07dbb162120ac7c29f2" CACHE STRING "SunsetAsset のタグ / ブランチ / コミット")
 set(STUDIO_GFX_URL      "https://github.com/${STUDIO_GITHUB_OWNER}/SunsetGraphicsEngine/archive/${STUDIO_GFX_TAG}.tar.gz"
     CACHE STRING "SunsetGraphicsEngine の取得元 (アーカイブの URL)")
 set(STUDIO_MATHLIB_URL  "https://github.com/${STUDIO_GITHUB_OWNER}/SunsetMathLib/archive/${STUDIO_MATHLIB_TAG}.tar.gz"
@@ -40,7 +40,7 @@ set(STUDIO_ASSET_URL    "https://github.com/${STUDIO_GITHUB_OWNER}/SunsetAsset/a
 FetchContent_Declare(SunsetGraphicsEngine
     URL              ${STUDIO_GFX_URL}
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-    FIND_PACKAGE_ARGS 0.4
+    FIND_PACKAGE_ARGS 0.5
 )
 FetchContent_Declare(SunsetMathLib
     URL              ${STUDIO_MATHLIB_URL}
