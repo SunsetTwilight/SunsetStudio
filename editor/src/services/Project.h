@@ -86,6 +86,9 @@ namespace Studio
 	// プロジェクトの名前として使えるか (ファイル名に使えない文字、空、長すぎる)
 	bool isValidProjectName(const std::string& name, std::string* why = nullptr);
 
+	// 一時ファイルに書いてから置き換える (途中で止まっても、元のファイルは壊れない)。フォルダがなければ作る
+	bool writeTextAtomic(const std::filesystem::path& file, const std::string& text, std::string& error);
+
 	// 最近のプロジェクト (新しい順、最大 maxCount 件)。保存先は file (%LOCALAPPDATA%/SunsetStudio/recent.json)
 	class RecentProjects
 	{

@@ -11,6 +11,7 @@
 #include "EditorApp.h"
 
 #include "services/AssetFiles.h"
+#include "services/Language.h"
 #include "services/LightTypes.h"
 #include "services/MaterialMigration.h"
 
@@ -43,7 +44,7 @@ namespace Studio
 		// ライトの種類の関数と影のシェーダーが include する共通の定数 (空のテンプレートにはない)
 		copyIfMissing(tmpl / "shaders" / "common.hlsli", "shaders/common.hlsli");
 		if (!added.empty()) {
-			std::string text = "ライトに要るファイルをテンプレートから足しました:";
+			std::string text = tr("ライトに要るファイルをテンプレートから足しました:", "Added the files the lights need from the template:");
 			for (const auto& a : added) { text += " " + a; }
 			log("info", "project", text);
 		}
@@ -116,10 +117,10 @@ namespace Studio
 			std::string list;
 			for (const auto& w : written) { list += (list.empty() ? "" : ", ") + w; }
 			if (!written.empty()) {
-				log("info", "project", "マテリアルなしの描画に移しました: " + list);
+				log("info", "project", tr("マテリアルなしの描画に移しました: {}", "Moved to rendering without materials: {}", list));
 			}
 			for (const auto& m : plan.manual) {
-				log("warning", "project", "手で直してください: " + m);
+				log("warning", "project", tr("手で直してください: {}", "Please fix by hand: {}", m));
 			}
 			m_host.emit("project.changed", projectJson());
 			if (!ok) {

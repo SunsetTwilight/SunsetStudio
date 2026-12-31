@@ -15,6 +15,8 @@
 // ============================================================
 #include "EditorApp.h"
 
+#include "services/Language.h"
+
 #include "gfx/rendergraph/GraphJson.h"
 
 namespace Studio
@@ -129,7 +131,7 @@ namespace Studio
 			m_host.post([this, done, saved, error]() mutable {
 				auto finish = [this, done, saved](std::string err) {
 					for (const auto& s : saved) {
-						log("info", "project", "保存しました: " + s.get<std::string>());
+						log("info", "project", tr("保存しました: {}", "Saved: {}", s.get<std::string>()));
 					}
 					refreshUnsaved();
 					if (!err.empty()) {

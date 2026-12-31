@@ -5,6 +5,8 @@
 //    graph.get / graph.set / graph.save
 // ============================================================
 #include "EditorApp.h"
+
+#include "services/Language.h"
 #include "EditOutcome.h"
 
 #include "gfx/rendergraph/GraphJson.h"
@@ -157,7 +159,7 @@ namespace Studio
 				if (!ok) {
 					return r.error(BridgeError::Internal, message);
 				}
-				log("info", "graph", "保存しました: " + g.file().filename().string());
+				log("info", "graph", tr("保存しました: {}", "Saved: {}", g.file().filename().string()));
 				r.ok({ { "revision", g.revision() } });
 			});
 		});

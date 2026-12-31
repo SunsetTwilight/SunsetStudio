@@ -2,7 +2,8 @@
 //  ログのパネル: エンジンのデバッグメッセージ (シェーダーのエラー、D3D12 の検証) とアプリのメッセージ
 // ============================================================
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { LogLevel } from '../bridge/protocol';
+import { call } from '../bridge/client';
+import type { LogLanguage, LogLevel } from '../bridge/protocol';
 import { studioStore, useStudio } from '../state/store';
 
 const LEVELS: LogLevel[] = ['error', 'warning', 'info'];
@@ -17,6 +18,10 @@ export function LogPanel() {
   const entries = useStudio((s) => s.logs);
   const [enabled, setEnabled] = useState<Record<LogLevel, boolean>>({ error: true, warning: true, info: true });
   const [query, setQuery] = useState('');
+  const [language, setLanguage] = useState<LogLanguage>('ja'); // C++ 側が持つ (設定に保存する)
+  useEffect(() => {
+    call('log.getLanguage', {}).then((r) => setLanguage(r.language)).catch(() => {});
+  }, []);
   const listRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
 
@@ -58,6 +63,19 @@ export function LogPanel() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+        <select
+          className="log-language"
+          title="ログの言語。次に出るログから変わります"
+          value={language}
+          onChange={(e) => {
+            call('log.setLanguage', { language: e.target.value as LogLanguage })
+              .then((r) => setLanguage(r.language))
+              .catch(() => {});
+          }}
+        >
+          <option value="ja">日本語</option>
+          <option value="en">English</option>
+        </select>
         <button onClick={studioStore.clearLogs}>クリア</button>
       </header>
       <div

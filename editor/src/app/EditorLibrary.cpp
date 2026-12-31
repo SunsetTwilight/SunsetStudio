@@ -13,6 +13,7 @@
 //  シーンが "asset:<ID>" のモデルを使うと、まだ読んでいなければ読む (requestSceneModels)。
 // ============================================================
 #include "EditorApp.h"
+#include "services/Language.h"
 #include "services/NodeParams.h"
 
 #include "host/FileDialog.h"
@@ -110,7 +111,7 @@ namespace Studio
 			st.status = "error";
 			st.error  = !rec ? "アセットがありません (assets/ に .meta がない)" : rec->missing ? "元のファイルがありません: " + rec->path
 			                                                                        : "モデルではありません: " + rec->path;
-			log("warning", "library", "モデル " + id + ": " + st.error);
+			log("warning", "library", tr("モデル {}: {}", "Model {}: {}", id, st.error));
 			m_render.postScene([id](GraphicsEngine& engine, ViewportRenderer* scene) {
 				if (scene) { scene->setModel(engine, id, nullptr); }
 			});
@@ -146,7 +147,7 @@ namespace Studio
 			st.status = "error";
 			st.error.clear();
 			for (const auto& e : diag.errors) { st.error += (st.error.empty() ? "" : "\n") + e; }
-			log("error", "library", "モデルを読めません: " + st.error);
+			log("error", "library", tr("モデルを読めません: {}", "Could not read the model: {}", st.error));
 		} else {
 			st.status = "ready";
 			st.error.clear();
@@ -154,8 +155,8 @@ namespace Studio
 			st.imported = importedSlotValues(id, *model);
 			st.info["loadMs"] = std::round(ms * 10) / 10;
 			const sa::AssetRecord* rec = m_library.assets.find(id);
-			log("info", "library", "モデルを読みました: " + (rec ? rec->path : id) + " (" + std::to_string(st.info["triangles"].get<size_t>()) +
-			                       " 三角形、" + std::to_string(static_cast<int>(ms)) + " ms)");
+			log("info", "library", tr("モデルを読みました: {} ({} 三角形、{} ms)", "Model loaded: {} ({} triangles, {} ms)",
+			                          rec ? rec->path : id, st.info["triangles"].get<size_t>(), static_cast<int>(ms)));
 		}
 		m_render.postScene([id, model, imported = st.imported](GraphicsEngine& engine, ViewportRenderer* scene) {
 			if (scene) { scene->setModel(engine, id, model.get(), imported); }
@@ -200,8 +201,10 @@ namespace Studio
 		const sa::AssetRecord* rec = m_library.assets.find(id);
 		if (!rec || rec->missing || rec->meta.importer != "texture") {
 			st.status = "error";
-			log("warning", "library", "テクスチャ " + id + ": " + (!rec ? std::string("アセットがありません") : rec->missing ? "元のファイルがありません: " + rec->path
-			                                                                                                    : "テクスチャではありません: " + rec->path));
+			const std::string reason = !rec         ? tr("アセットがありません", "the asset does not exist")
+			                         : rec->missing ? tr("元のファイルがありません: {}", "the source file is missing: {}", rec->path)
+			                                        : tr("テクスチャではありません: {}", "not a texture: {}", rec->path);
+			log("warning", "library", tr("テクスチャ {}: {}", "Texture {}: {}", id, reason));
 			m_render.postScene([id](GraphicsEngine& engine, ViewportRenderer* scene) {
 				if (scene) { scene->nodeResources().setTexture(engine, id, nullptr); }
 			});
@@ -222,7 +225,7 @@ namespace Studio
 				}
 				it->second.status = texture ? "ready" : "error";
 				for (const auto& w : diag.warnings) { log("warning", "library", w); }
-				for (const auto& e : diag.errors)   { log("error", "library", "テクスチャを読めません: " + e); }
+				for (const auto& e : diag.errors)   { log("error", "library", tr("テクスチャを読めません: {}", "Could not read the texture: {}", e)); }
 				m_render.postScene([id, texture](GraphicsEngine& engine, ViewportRenderer* scene) {
 					if (scene) { scene->nodeResources().setTexture(engine, id, texture); }
 				});
@@ -268,8 +271,12 @@ namespace Studio
 			for (const auto& w : result.warnings) {
 				log("warning", "library", w);
 			}
-			log("info", "library", (mode == "copy" ? "取り込みました: " : "外部のファイルを参照しました: ") + result.path +
-			                       (result.copied.empty() ? "" : " (ほかに " + std::to_string(result.copied.size()) + " ファイルをコピー)"));
+			std::string done = mode == "copy" ? tr("取り込みました: {}", "Imported: {}", result.path)
+			                                  : tr("外部のファイルを参照しました: {}", "Linked an external file: {}", result.path);
+			if (!result.copied.empty()) {
+				done += tr(" (ほかに {} ファイルをコピー)", " (other files copied: {})", result.copied.size());
+			}
+			log("info", "library", done);
 			m_host.emit("library.changed", Json::object());
 			r.ok({ { "id", result.id }, { "path", result.path }, { "copied", result.copied }, { "warnings", result.warnings } });
 		});

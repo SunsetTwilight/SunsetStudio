@@ -50,6 +50,7 @@ add_executable(studio_tests_unit
     test_project.cpp
     test_undo.cpp
     test_asset_files.cpp
+    test_language.cpp
     test_scene.cpp
     test_project_assets.cpp
     test_material_migration.cpp

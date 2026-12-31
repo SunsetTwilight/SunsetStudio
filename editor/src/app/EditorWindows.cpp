@@ -13,6 +13,8 @@
 // ============================================================
 #include "EditorApp.h"
 
+#include "services/Language.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -142,14 +144,14 @@ namespace Studio
 					m_viewport.reparent(frame->nativeHandle());
 					m_windows.viewportFrame = std::move(frame);
 					m_viewport.setRect(0, 0, static_cast<int>(m_windows.viewportFrame->width()), static_cast<int>(m_windows.viewportFrame->height()), true);
-					log("info", "viewport", "ビューポートを別ウィンドウにしました");
+					log("info", "viewport", tr("ビューポートを別ウィンドウにしました", "Viewport moved to its own window"));
 				} else {
 					m_viewport.reparent(m_host.nativeWindow());
 					m_windows.viewportFrame.reset();
 					// 最後に受け取った Web のパネルの矩形に戻す (パネルも viewport.changed を受けて送り直す)
 					const auto& rc = m_windows.viewportWebRect;
 					m_viewport.setRect(rc.x, rc.y, rc.w, rc.h, rc.visible);
-					log("info", "viewport", "ビューポートをメインのウィンドウに戻しました");
+					log("info", "viewport", tr("ビューポートをメインのウィンドウに戻しました", "Viewport returned to the main window"));
 				}
 				m_render.wake();
 				m_host.emit("viewport.changed", { { "floating", floating } });

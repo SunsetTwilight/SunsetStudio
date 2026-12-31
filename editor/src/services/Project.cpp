@@ -134,29 +134,6 @@ namespace Studio
 	// ============================================================
 	namespace
 	{
-		bool writeTextAtomic(const fs::path& p, const std::string& text, std::string& error)
-		{
-			std::error_code ec;
-			if (p.has_parent_path()) {
-				fs::create_directories(p.parent_path(), ec);
-			}
-			fs::path tmp = p;
-			tmp += ".tmp";
-			{
-				std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-				if (!f || !(f << text)) {
-					error = "書き込めません: " + pathToUtf8(tmp);
-					return false;
-				}
-			}
-			fs::rename(tmp, p, ec);
-			if (ec) {
-				fs::remove(tmp, ec);
-				error = "置き換えに失敗しました: " + pathToUtf8(p);
-				return false;
-			}
-			return true;
-		}
 
 		// Saved/ と Cache/ はエディターが作るもの (git で管理しない)
 		const char* k_GitIgnore = "Saved/\nCache/\n";
@@ -176,6 +153,30 @@ namespace Studio
 			}
 		}
 	} // namespace
+
+	bool writeTextAtomic(const fs::path& p, const std::string& text, std::string& error)
+	{
+		std::error_code ec;
+		if (p.has_parent_path()) {
+			fs::create_directories(p.parent_path(), ec);
+		}
+		fs::path tmp = p;
+		tmp += ".tmp";
+		{
+			std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+			if (!f || !(f << text)) {
+				error = "書き込めません: " + pathToUtf8(tmp);
+				return false;
+			}
+		}
+		fs::rename(tmp, p, ec);
+		if (ec) {
+			fs::remove(tmp, ec);
+			error = "置き換えに失敗しました: " + pathToUtf8(p);
+			return false;
+		}
+		return true;
+	}
 
 	bool loadProject(const fs::path& file, Project& out, ProjectDiagnostics& diag, const std::string& currentEngine)
 	{

@@ -7,6 +7,8 @@
 //    dialog.openProject / dialog.pickFolder
 // ============================================================
 #include "EditorApp.h"
+
+#include "services/Language.h"
 #include "host/FileDialog.h"
 
 #include "gfx/rendergraph/GraphAsset.h"
@@ -74,7 +76,7 @@ namespace Studio
 					emitEditState();
 					loadProjectScene();
 					m_host.setTitle(project.desc.name + " - SunsetEditor");
-					log("info", "project", "プロジェクトを開きました: " + pathToUtf8(project.file));
+					log("info", "project", tr("プロジェクトを開きました: {}", "Project opened: {}", pathToUtf8(project.file)));
 					const Json info = projectJson();
 					m_host.emit("project.changed", info);
 					done(true, info, {});
@@ -161,9 +163,9 @@ namespace Studio
 					if (migrated) {
 						std::string list;
 						for (const auto& m : moved) { list += (list.empty() ? "" : ", ") + m; }
-						log("info", "project", "新しい構成に移しました (Assets/ から直下へ: " + list + ")");
+						log("info", "project", tr("新しい構成に移しました (Assets/ から直下へ: {})", "Moved to the new layout (from Assets/ to the project root: {})", list));
 					} else {
-						log("error", "project", "新しい構成に移せませんでした: " + error);
+						log("error", "project", tr("新しい構成に移せませんでした: {}", "Could not move to the new layout: {}", error));
 					}
 					// 移せても移せなくても開き直す
 					openProject(p.file, [this, r, reply, migrated, error](bool ok, const Json& result, const std::string& err) {
@@ -194,7 +196,7 @@ namespace Studio
 			if (!createProject(location, name, m_options.templateRoot / pathFromUtf8(tmpl), STUDIO_GFX_VERSION, created, error)) {
 				return r.error(BridgeError::InvalidParams, error);
 			}
-			log("info", "project", "プロジェクトを作りました: " + pathToUtf8(created.file));
+			log("info", "project", tr("プロジェクトを作りました: {}", "Project created: {}", pathToUtf8(created.file)));
 			openProject(created.file, [this, r, reply, remember](bool ok, const Json& result, const std::string& err) {
 				if (ok && remember) {
 					m_recent.add(*m_project);

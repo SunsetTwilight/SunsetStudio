@@ -24,6 +24,8 @@ export interface AppInfo {
 
 export type LogLevel = 'error' | 'warning' | 'info';
 
+export type LogLanguage = 'ja' | 'en';
+
 export interface LogEntry {
   timeMs: number;
   level: LogLevel;
@@ -524,6 +526,8 @@ export interface Methods {
   'scene.set': { params: { scene: SceneJson; label?: string }; result: { revision: number; dirty: boolean; warnings: string[] } };
   'scene.save': { params: Record<string, never>; result: { revision: number; dirty: boolean } };
   'scene.select': { params: { id: string }; result: { id: string } };
+  'log.getLanguage': { params: Record<string, never>; result: { language: LogLanguage } };
+  'log.setLanguage': { params: { language: LogLanguage }; result: { language: LogLanguage } };
   'gizmo.get': { params: Record<string, never>; result: GizmoState & { handles: Record<string, [number, number]> } };
   'gizmo.set': { params: Partial<GizmoState>; result: GizmoState };
   'scene.pickAt': { params: { x: number; y: number }; result: { id: string } };

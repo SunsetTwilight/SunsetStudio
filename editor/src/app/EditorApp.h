@@ -6,6 +6,7 @@
 //  描画スレッドでエンジンを動かす。JS から呼べるメソッド (Bridge) と、JS に送るイベントをここで登録する。
 //
 //  メソッド:  ui.ready / app.info / app.ping / viewport.setRect /
+//             log.getLanguage / log.setLanguage                                (ログの言語)
 //             schema.types / schema.describe /
 //             pipeline.list / pipeline.get / pipeline.update / pipeline.allocInput / pipeline.save   (パイプラインのアセット)
 //             graph.get / graph.set / graph.save                               (ビューポートのレンダーグラフ)
