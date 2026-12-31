@@ -103,6 +103,10 @@ add_executable(SunsetEditor
     src/render/OrbitCamera.h
     src/render/ViewportRenderer.h
     src/render/ViewportRenderer.cpp
+    src/render/FrameConstants.h
+    src/render/FrameConstants.cpp
+    src/render/ViewportGizmo.h
+    src/render/ViewportGizmo.cpp
     src/render/ResourceViewer.h
     src/render/ResourceViewer.cpp
     src/render/NodeResources.h

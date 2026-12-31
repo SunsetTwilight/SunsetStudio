@@ -6,7 +6,6 @@
 #include "services/ProjectAssets.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 
 namespace Studio
@@ -16,23 +15,12 @@ namespace Studio
 		const char* k_ShadowPass = "Shadow";   // 影のパスの drawList の layer (描画レイヤーによらず、影を落とす物体を描く)
 		const char* k_GridLayer  = "Grid";     // エディターのグリッド (物体は描かない)
 
-		// assets/shaders/common.hlsli の Frame と合わせる
-		struct FrameConstants
-		{
-			Mat4  viewProj;
-			Mat4  invViewProj;
-			float cameraPos[4];
-			float lightDir[4];
-			float viewportSize[4];
-			float time[4];   // x: 起動してからの秒数
-		};
-
 		// assets/shaders/common.hlsli の Object と合わせる
 		struct ObjectConstants
 		{
 			Mat4     world;
 			float    color[4];
-			uint32_t lightMask[4];   // x = ライトリンクのマスク (M5-5。G-Buffer に書く)
+			uint32_t lightMask[4];   // x = ライトリンクのマスク (G-Buffer に書く)
 		};
 
 		// 面ごとに法線の違う 24 頂点の立方体 (-0.5〜0.5)。UV は面ごとに 0〜1、接線は u の向き
@@ -72,13 +60,15 @@ namespace Studio
 		m_executor  = std::make_unique<Gfx::Rg::Executor>(engine, *m_pipelines);
 		m_options.bindingLayout = [this](const std::string& p) { return m_pipelines->bindingLayout(p); };
 
-		// ライトの種類 (M5-5): Lighting シェーダーが include する shaders/generated/lights.hlsli を先に書く
-		{
-			std::string lightError;
-			if (!m_lights.init(engine, assetRoot, lightError)) {
-				m_viewerError += (m_viewerError.empty() ? "" : "\n") + lightError;
-			}
-		}
+		// 重ねて描くものやライトは、作れなくてもビューポートは描く (理由はログに出す)
+		auto optional = [&](auto& part, auto&&... args) {
+			std::string reason;
+			const bool ok = part.init(engine, args..., reason);
+			if (!ok) { addError(reason); }
+			return ok;
+		};
+		// ライトの種類: Lighting シェーダーが include する shaders/generated/lights.hlsli を先に書く
+		optional(m_lights, assetRoot);
 
 		m_graph = std::make_unique<Gfx::Rg::GraphAsset>(assetRoot / Gfx::Rg::pathFromUtf8(graphFile));
 		if (!m_graph->load(m_options)) {
@@ -89,14 +79,7 @@ namespace Studio
 			return false;
 		}
 
-		// ---- リソースビューアー (作れなくてもビューポートは描く) ----
-		{
-			std::string viewerError;
-			m_viewerOk = m_viewer.init(engine, viewerError);
-			if (!m_viewerOk) {
-				m_viewerError = viewerError;
-			}
-		}
+		m_viewerOk = optional(m_viewer);
 
 		// ---- メッシュと定数バッファ ----
 		std::vector<MeshVertex> vertices;
@@ -104,31 +87,14 @@ namespace Studio
 		makeCube(vertices, indices);
 		m_vb = engine.createBuffer({ vertices.size() * sizeof(MeshVertex), BufferUsage::Vertex, vertices.data(), sizeof(MeshVertex) });
 		m_ib = engine.createBuffer({ indices.size() * sizeof(uint16_t), BufferUsage::Index, indices.data(), sizeof(uint16_t) });
-		m_frameCB = engine.createBuffer({ sizeof(FrameConstants), BufferUsage::Uniform });
-		m_shadowFrameCB = engine.createBuffer({ sizeof(FrameConstants), BufferUsage::Uniform });
-		if (!m_vb.valid() || !m_ib.valid() || !m_frameCB.valid()) {
+		if (!m_frame.init(engine) || !m_vb.valid() || !m_ib.valid()) {
 			error = "ビューポートのバッファを作れませんでした";
 			return false;
 		}
 
-		// ---- 選択の印 (作れなくてもビューポートは描く) ----
-		{
-			std::string outlineError;
-			m_outlineOk = m_outline.init(engine, outlineError);
-			if (!m_outlineOk) {
-				m_viewerError += (m_viewerError.empty() ? "" : "\n") + outlineError;
-			}
-			std::string gizmoError;
-			m_gizmoOk = m_gizmoOverlay.init(engine, gizmoError);
-			if (!m_gizmoOk) {
-				m_viewerError += (m_viewerError.empty() ? "" : "\n") + gizmoError;
-			}
-			std::string overlayError;
-			m_unassignedOk = m_unassigned.init(engine, overlayError);
-			if (!m_unassignedOk) {
-				m_viewerError += (m_viewerError.empty() ? "" : "\n") + overlayError;
-			}
-		}
+		m_outlineOk    = optional(m_outline);
+		m_unassignedOk = optional(m_unassigned);
+		optional(m_gizmo);
 		m_engine = &engine;
 		m_nodeRes.init(engine, shaders, *m_pipelines);
 		// 物体はシーンのファイルから (setScene)
@@ -137,18 +103,7 @@ namespace Studio
 
 	void ViewportRenderer::shutdown(GraphicsEngine& engine)
 	{
-		for (auto& [name, cb] : m_passFrameCBs) {
-			if (cb.valid()) { engine.destroyBuffer(cb); }
-		}
-		m_passFrameCBs.clear();
-		m_ownFrame.clear();
-		for (auto& [key, c] : m_customCBs) {
-			if (c.buffer.valid()) { engine.destroyBuffer(c.buffer); }
-		}
-		m_customCBs.clear();
-		if (m_zeroCB.valid()) { engine.destroyBuffer(m_zeroCB); }
-		m_zeroCB = {};
-		m_constRevision = ~0ull;
+		m_frame.shutdown(engine);
 		m_imageRevision = ~0ull;
 		if (m_executor)  { m_executor->clear(); }
 		if (m_pipelines) { m_pipelines->clear(); }
@@ -159,10 +114,7 @@ namespace Studio
 		m_viewerOk = false;
 		m_outline.shutdown(engine);
 		m_outlineOk = false;
-		m_gizmoOverlay.shutdown(engine);
-		m_gizmoOk = false;
-		m_drag.end();
-		m_gizmoHot = GizmoPart::None;
+		m_gizmo.shutdown(engine);
 		m_unassigned.shutdown(engine);
 		m_unassignedOk = false;
 		m_sceneDesc = {};
@@ -178,12 +130,7 @@ namespace Studio
 		m_engine = nullptr;
 		engine.destroyBuffer(m_vb);
 		engine.destroyBuffer(m_ib);
-		engine.destroyBuffer(m_frameCB);
-		if (m_shadowFrameCB.valid()) {
-			engine.destroyBuffer(m_shadowFrameCB);
-		}
-		m_shadowFrameCB = {};
-		m_vb = m_ib = m_frameCB = {};
+		m_vb = m_ib = {};
 	}
 
 	ViewportRenderer::PollResult ViewportRenderer::pollAssets()
@@ -211,12 +158,17 @@ namespace Studio
 		return r;
 	}
 
+	void ViewportRenderer::addError(const std::string& message)
+	{
+		m_errors += (m_errors.empty() ? "" : "\n") + message;
+	}
+
 	std::vector<std::string> ViewportRenderer::takeNewErrors()
 	{
 		std::vector<std::string> out;
-		if (!m_viewerError.empty()) {
-			out.push_back(m_viewerError);
-			m_viewerError.clear();
+		if (!m_errors.empty()) {
+			out.push_back(m_errors);
+			m_errors.clear();
 		}
 		if (!m_pipelines || !m_executor) {
 			return out;
@@ -255,24 +207,24 @@ namespace Studio
 	bool ViewportRenderer::usePoints()
 	{
 		std::vector<ResultPoint> points = m_previewPoints;
-		if (m_viewerOk && m_viewer.settings().enabled) {
+		if (viewerActive()) {
 			points.push_back(ResourceViewer::point(m_viewer.settings()));
 		}
 		std::erase_if(points, [](const ResultPoint& p) { return p.after.empty(); });
 		if (points.empty()) {
 			return false;
 		}
-		if (points != m_points || m_pointsRevision != m_graph->revision()) {
-			m_points         = std::move(points);
-			m_pointsRevision = m_graph->revision();
-			m_pointsDesc     = m_graph->desc();
-			m_pointsOk       = addResultPoints(m_pointsDesc, m_points, GfxFormat::B8G8R8A8_Unorm);   // ビューポートとオフスクリーンの形式
-			if (m_pointsOk) {
-				m_pointsCompiled = Gfx::Rg::compile(m_pointsDesc, m_options);
-				m_pointsOk       = m_pointsCompiled.ok;
+		if (points != m_points.points || m_points.revision != m_graph->revision()) {
+			m_points.points   = std::move(points);
+			m_points.revision = m_graph->revision();
+			m_points.desc     = m_graph->desc();
+			m_points.ok       = addResultPoints(m_points.desc, m_points.points, GfxFormat::B8G8R8A8_Unorm);   // ビューポートとオフスクリーンの形式
+			if (m_points.ok) {
+				m_points.compiled = Gfx::Rg::compile(m_points.desc, m_options);
+				m_points.ok       = m_points.compiled.ok;
 			}
 		}
-		return m_pointsOk;
+		return m_points.ok;
 	}
 
 	void ViewportRenderer::render(GraphicsEngine& engine, IRenderTarget* rt, uint32_t width, uint32_t height, const OrbitCamera& camera,
@@ -282,51 +234,7 @@ namespace Studio
 			return;
 		}
 
-		FrameConstants fc;
-		fc.viewProj    = camera.projection(static_cast<float>(width) / static_cast<float>(height)) * camera.view();
-		fc.invViewProj = Mat4::inverse(fc.viewProj);
-		const Float3 eye = camera.eye();
-		fc.cameraPos[0] = eye.x; fc.cameraPos[1] = eye.y; fc.cameraPos[2] = eye.z; fc.cameraPos[3] = 1;
-		// 最初の平行光源の向き (ライトの定数を使わない古いシェーダー用。ライトがなければ今までの向き)
-		fc.lightDir[0] = m_sunDirection.x; fc.lightDir[1] = m_sunDirection.y; fc.lightDir[2] = m_sunDirection.z; fc.lightDir[3] = 0;
-		fc.viewportSize[0] = static_cast<float>(width);
-		fc.viewportSize[1] = static_cast<float>(height);
-		fc.viewportSize[2] = 1.0f / static_cast<float>(width);
-		fc.viewportSize[3] = 1.0f / static_cast<float>(height);
-		static const auto start = std::chrono::steady_clock::now();
-		fc.time[0] = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
-		fc.time[1] = fc.time[2] = fc.time[3] = 0;
-		engine.updateBuffer(m_frameCB, &fc, sizeof(fc));
-		// 最初の平行光源が照らさないパス: 照らす平行光源の向き (なければ 0 = 光なし)
-		m_ownFrame.clear();
-		for (const auto& pass : m_graph->desc().passes) {
-			auto lit = [&](const Sun& s) { return std::find(s.excludePasses.begin(), s.excludePasses.end(), pass.name) == s.excludePasses.end(); };
-			if (m_suns.empty() || lit(m_suns.front())) {
-				continue;
-			}
-			BufferHandle& cb = m_passFrameCBs[pass.name];
-			if (!cb.valid()) {
-				cb = engine.createBuffer({ sizeof(FrameConstants), BufferUsage::Uniform });
-			}
-			if (!cb.valid()) {
-				continue;
-			}
-			const auto sun = std::find_if(m_suns.begin(), m_suns.end(), lit);
-			FrameConstants pc = fc;
-			const Float3 d = sun != m_suns.end() ? sun->direction : Float3{ 0, 0, 0 };
-			pc.lightDir[0] = d.x; pc.lightDir[1] = d.y; pc.lightDir[2] = d.z;
-			engine.updateBuffer(cb, &pc, sizeof(pc));
-			m_ownFrame.insert(pass.name);
-		}
-		// 影のパス (view "shadow") のフレームの定数: 光の視点の view × projection
-		{
-			FrameConstants sc = fc;
-			sc.viewProj    = m_shadowViewProj;
-			sc.invViewProj = Mat4::inverse(m_shadowViewProj);
-			if (m_shadowFrameCB.valid()) {
-				engine.updateBuffer(m_shadowFrameCB, &sc, sizeof(sc));
-			}
-		}
+		const Mat4 viewProj = m_frame.update(engine, camera, width, height, m_graph->desc());
 
 		Gfx::Rg::FrameInputs in;
 		in.width    = width;
@@ -341,52 +249,18 @@ namespace Studio
 		}
 		cb->begin();
 		if (usePoints()) {
-			m_executor->record(cb, m_pointsDesc, m_pointsCompiled, in);
+			m_executor->record(cb, m_points.desc, m_points.compiled, in);
 		} else {
 			m_executor->record(cb, m_graph->desc(), m_graph->compiled(), in);
 		}
-		// どの描画ノードにも入らないメッシュ (レイヤーが空か、グラフにないレイヤーだけ) をピンクで重ねる
-		if (m_unassignedOk && !(m_viewerOk && m_viewer.settings().enabled)) {
-			std::vector<std::string> graphLayers;
-			for (const auto& p : m_graph->desc().passes) {
-				if (p.enabled && p.content.kind == Gfx::Rg::ContentKind::DrawList && p.content.drawList.layer != k_ShadowPass &&
-				    p.content.drawList.layer != k_GridLayer) {
-					graphLayers.push_back(p.content.drawList.layer);
-				}
-			}
-			std::vector<UnassignedOverlay::Mesh> pink;
-			for (const Object& o : m_objects) {
-				if (o.visible && !o.light) {
-					for (const DrawItem& d : o.draws) {
-						if (std::none_of(d.layers.begin(), d.layers.end(), [&](const std::string& l) {
-							    return std::find(graphLayers.begin(), graphLayers.end(), l) != graphLayers.end(); })) {
-							pink.push_back({ d.vb, d.ib, d.indexFormat, d.indexCount, d.indexOffset, d.world });
-						}
-					}
-				}
-			}
-			m_unassigned.record(engine, cb, rt, width, height, fc.viewProj, pink);
-		}
-		// ライトの印 (薄い黄) と、選んでいる物体の印 (橙)。リソースビューアーで別のものを表示しているときは描かない
-		if (m_outlineOk && !(m_viewerOk && m_viewer.settings().enabled)) {
-			static const float lightColor[4] = { 0.95f, 0.85f, 0.35f, 1.0f };
-			for (const Object& o : m_objects) {
-				if (o.light && o.visible && o.id != m_selection) {
-					m_outline.record(cb, rt, width, height, fc.viewProj, o.box, lightColor);
-				}
-			}
-			if (!m_selection.empty()) {
-				for (const Object& o : m_objects) {
-					if (o.id == m_selection && o.visible) {
-						m_outline.record(cb, rt, width, height, fc.viewProj, o.box);
-					}
-				}
-			}
+		// リソースビューアーで別のものを表示しているときは、印を描かない
+		if (!viewerActive()) {
+			recordUnassigned(engine, cb, rt, width, height, viewProj);
+			recordMarks(cb, rt, width, height, viewProj);
 		}
 		// 選んでいるライトの範囲と、ギズモ
-		if (m_gizmoOk && !m_selection.empty()) {
-			const GizmoView v = GizmoView::from(camera, width, height, m_gizmoPixel);
-			m_gizmoOverlay.record(engine, cb, rt, width, height, gizmoShapes(v, m_drag.active() ? m_drag.part() : m_gizmoHot));
+		if (m_gizmo.ok() && !m_selection.empty()) {
+			m_gizmo.record(engine, cb, rt, width, height, camera, gizmoTarget());
 		}
 		if (m_viewerOk) {
 			m_viewer.record(engine, cb, *m_executor, rt, width, height, cursorX, cursorY, camera.zNear(), camera.zFar());
@@ -394,6 +268,53 @@ namespace Studio
 		cb->end();
 		engine.submitCommandBuffers({ cb });
 		cb->release();
+	}
+
+	void ViewportRenderer::recordUnassigned(GraphicsEngine& engine, ICommandBuffer* cb, IRenderTarget* rt, uint32_t width, uint32_t height,
+	                                        const Mat4& viewProj)
+	{
+		if (!m_unassignedOk) {
+			return;
+		}
+		std::vector<std::string> graphLayers;
+		for (const auto& p : m_graph->desc().passes) {
+			if (p.enabled && p.content.kind == Gfx::Rg::ContentKind::DrawList && p.content.drawList.layer != k_ShadowPass &&
+			    p.content.drawList.layer != k_GridLayer) {
+				graphLayers.push_back(p.content.drawList.layer);
+			}
+		}
+		std::vector<UnassignedOverlay::Mesh> pink;
+		for (const Object& o : m_objects) {
+			if (o.visible && !o.light) {
+				for (const DrawItem& d : o.draws) {
+					if (std::none_of(d.layers.begin(), d.layers.end(), [&](const std::string& l) {
+						    return std::find(graphLayers.begin(), graphLayers.end(), l) != graphLayers.end(); })) {
+						pink.push_back({ d.vb, d.ib, d.indexFormat, d.indexCount, d.indexOffset, d.world });
+					}
+				}
+			}
+		}
+		m_unassigned.record(engine, cb, rt, width, height, viewProj, pink);
+	}
+
+	void ViewportRenderer::recordMarks(ICommandBuffer* cb, IRenderTarget* rt, uint32_t width, uint32_t height, const Mat4& viewProj)
+	{
+		if (!m_outlineOk) {
+			return;
+		}
+		static const float lightColor[4] = { 0.95f, 0.85f, 0.35f, 1.0f };
+		for (const Object& o : m_objects) {
+			if (o.light && o.visible && o.id != m_selection) {
+				m_outline.record(cb, rt, width, height, viewProj, o.box, lightColor);
+			}
+		}
+		if (!m_selection.empty()) {
+			for (const Object& o : m_objects) {
+				if (o.id == m_selection && o.visible) {
+					m_outline.record(cb, rt, width, height, viewProj, o.box);
+				}
+			}
+		}
 	}
 
 	void ViewportRenderer::setScene(GraphicsEngine& engine, const SceneDesc& scene)
@@ -408,7 +329,7 @@ namespace Studio
 		if (model) {
 			std::string error;
 			if (!m_models.set(engine, id, *model, error)) {
-				m_viewerError += (m_viewerError.empty() ? "" : "\n") + error;
+				addError(error);
 			}
 			m_imported[id] = std::move(imported);
 		} else {
@@ -431,6 +352,142 @@ namespace Studio
 		}
 	}
 
+	// 物体の描くもの 1 つ (立方体、またはモデルの (ノード, サブメッシュ))
+	struct ViewportRenderer::DrawSource
+	{
+		BufferHandle vb, ib;
+		GfxFormat    format = GfxFormat::R32_Uint;
+		uint32_t     count = 0, offset = 0;
+		Mat4         world;
+		std::vector<std::string> layers;
+		std::string  slot;
+		const Json*  imported = nullptr;
+	};
+
+	std::vector<ViewportRenderer::DrawSource> ViewportRenderer::drawSources(const SceneObject& so, Object& o) const
+	{
+		std::vector<DrawSource> out;
+		if (so.model == "builtin:cube") {
+			out.push_back({ m_vb, m_ib, GfxFormat::R16_Uint, 36, 0, o.world, drawLayersOf(so, "Default"), "Default", nullptr });
+		} else if (const auto modelId = assetIdOfModel(so.model)) {
+			if (const ModelCache::Gpu* gpu = m_models.find(*modelId)) {
+				o.box = o.world * gpu->box;
+				for (const ModelCache::Draw& d : gpu->draws) {
+					const std::string slot = d.slot < gpu->slotNames.size() ? gpu->slotNames[d.slot] : std::string();
+					const ModelCache::Mesh& mesh = gpu->meshes[d.mesh];
+					const Json* imported = nullptr;
+					if (const auto im = m_imported.find(*modelId); im != m_imported.end() && d.slot < im->second.size()) {
+						imported = &im->second[d.slot];
+					}
+					out.push_back({ mesh.vb, mesh.ib, GfxFormat::R32_Uint, d.indexCount, d.indexOffset, o.world * d.node,
+					                  drawLayersOf(so, slot), slot, imported });
+				}
+			}
+		}
+		return out;
+	}
+
+	void ViewportRenderer::updateDraws(GraphicsEngine& engine, const SceneObject& so, uint32_t lightMask, Object& o)
+	{
+		const std::vector<DrawSource> wants = drawSources(so, o);
+		releaseDraws(engine, o, wants.size());
+		o.draws.resize(wants.size());
+		for (size_t k = 0; k < wants.size(); ++k) {
+			DrawItem&         d = o.draws[k];
+			const DrawSource& w = wants[k];
+			d.vb          = w.vb;
+			d.ib          = w.ib;
+			d.indexFormat = w.format;
+			d.indexCount  = w.count;
+			d.indexOffset = w.offset;
+			d.layers      = w.layers;
+			d.slot        = w.slot;
+			d.imported    = w.imported;
+			d.objectParams.clear();
+			d.slotParams.clear();
+			for (const auto& [layer, v] : so.nodeParams) {
+				d.objectParams[layer] = v;
+			}
+			if (const auto sp = so.slotNodeParams.find(w.slot); sp != so.slotNodeParams.end()) {
+				for (const auto& [layer, v] : sp->second) {
+					d.slotParams[layer] = v;
+				}
+			}
+			d.world       = w.world;
+			if (!d.cb.valid()) {
+				d.cb = engine.createBuffer({ sizeof(ObjectConstants), BufferUsage::Uniform });
+			}
+			ObjectConstants c;
+			c.world = w.world;
+			std::copy(so.color.begin(), so.color.end(), c.color);
+			c.lightMask[0] = lightMask;
+			c.lightMask[1] = c.lightMask[2] = c.lightMask[3] = 0;
+			if (d.cb.valid()) {
+				engine.updateBuffer(d.cb, &c, sizeof(c));
+			}
+		}
+	}
+
+	// シーンのライトを、ライトの定数、平行光源の向き、影に渡す
+	void ViewportRenderer::updateLights(const std::vector<Matrix>& world, const std::vector<bool>& visible, const LightLinks& links)
+	{
+		std::vector<LightSystem::Light>  lights;
+		std::vector<FrameConstants::Sun> suns;
+		const SceneLight*    shadowLight = nullptr;
+		std::array<float, 3> shadowDir {};
+		for (size_t i = 0; i < m_sceneDesc.objects.size(); ++i) {
+			const SceneObject& so = m_sceneDesc.objects[i];
+			if (!so.light || !visible[i]) {
+				continue;
+			}
+			const auto d = lightDirection(world[i]);
+			LightSystem::Light l;
+			l.type      = so.light->type;
+			l.position  = { world[i][12], world[i][13], world[i][14] };
+			l.direction = { d[0], d[1], d[2] };
+			l.params    = so.light->params;
+			l.mask      = links.lightMasks[i];
+			l.excludePasses = so.light->excludePasses;
+			const LightTypeDef* t = m_lights.type(so.light->type);
+			const bool directional = t && (t->shape == "directional" || t->id == "directional");
+			if (directional) {
+				suns.push_back({ { d[0], d[1], d[2] }, so.light->excludePasses });
+			}
+			// 影: 影を落とす設定の、最初の平行光源 (今はこれだけ)
+			if (directional && so.light->shadow.enabled && !shadowLight) {
+				l.shadow    = true;
+				shadowLight = &*so.light;
+				shadowDir   = d;
+			}
+			lights.push_back(std::move(l));
+		}
+		m_frame.setSuns(std::move(suns));
+		m_lights.setLights(std::move(lights));
+		m_shadowActive = shadowLight != nullptr;
+		if (shadowLight) {
+			updateShadow(*shadowLight, shadowDir);
+		}
+	}
+
+	// 影の行列: 影を落とす (描くものがある) 物体全体の箱に合わせる
+	void ViewportRenderer::updateShadow(const SceneLight& light, const std::array<float, 3>& direction)
+	{
+		std::vector<Matrix> boxes;
+		for (size_t i = 0; i < m_objects.size(); ++i) {
+			const Object& o = m_objects[i];
+			if (o.visible && !o.light && o.castShadow && !o.draws.empty()) {
+				Matrix b;
+				std::copy(o.box.m, o.box.m + 16, b.begin());
+				boxes.push_back(b);
+			}
+		}
+		const Matrix m = directionalShadowMatrix(direction, boxes);
+		Mat4 viewProj;
+		std::copy(m.begin(), m.end(), viewProj.m);
+		m_frame.setShadowView(viewProj);
+		m_lights.setShadow(viewProj, light.shadow.bias, light.shadow.normalBias, light.shadow.softness);
+	}
+
 	void ViewportRenderer::updateObjects(GraphicsEngine& engine)
 	{
 		++m_paramsVersion;   // 物体ごとのリソースの値を詰め直す
@@ -438,11 +495,6 @@ namespace Studio
 		const std::vector<Matrix> world   = worldMatrices(scene);
 		const std::vector<bool>   visible = effectiveVisibility(scene);
 		const LightLinks          links   = computeLightLinks(scene);
-		std::vector<LightSystem::Light> lights;
-		bool sunFound = false;
-		m_suns.clear();
-		const SceneLight*    shadowLight = nullptr;
-		std::array<float, 3> shadowDir {};
 		// 定数バッファは使い回し、足りなければ作り、余れば消す (エンジンが GPU の使い終わりまで解放を遅らせる)
 		while (m_objects.size() > scene.objects.size()) {
 			releaseDraws(engine, m_objects.back(), 0);
@@ -458,280 +510,55 @@ namespace Studio
 			o.box   = o.world;
 			o.light = so.light.has_value();
 			o.castShadow = so.castShadow;
-
-			// ライト (M5-5): 描かず、印の箱 (0.5) と、ライトの定数に入れる
-			if (so.light) {
+			if (o.light) {   // 描かず、印の箱 (0.5) だけ
 				releaseDraws(engine, o, 0);
 				o.box = o.world * Mat4::translateScale({ 0, 0, 0 }, { 0.5f, 0.5f, 0.5f });
-				if (visible[i]) {
-					const auto d = lightDirection(world[i]);
-					LightSystem::Light l;
-					l.type      = so.light->type;
-					l.position  = { o.world.m[12], o.world.m[13], o.world.m[14] };
-					l.direction = { d[0], d[1], d[2] };
-					l.params    = so.light->params;
-					l.mask      = links.lightMasks[i];
-					l.excludePasses = so.light->excludePasses;
-					const LightTypeDef* t = m_lights.type(so.light->type);
-					const bool directional = t && (t->shape == "directional" || t->id == "directional");
-					// 影: 影を落とす設定の、最初の平行光源 (今はこれだけ)
-					if (directional && so.light->shadow.enabled && !shadowLight) {
-						l.shadow      = true;
-						shadowLight   = &*so.light;
-						shadowDir     = d;
-					}
-					lights.push_back(std::move(l));
-					if (directional) {
-						m_suns.push_back({ { d[0], d[1], d[2] }, so.light->excludePasses });
-					}
-					if (!sunFound && directional) {
-						m_sunDirection = { d[0], d[1], d[2] };
-						sunFound = true;
-					}
-				}
-				continue;
+			} else {
+				updateDraws(engine, so, links.objectMasks[i], o);
 			}
-
-			// 描くもの: 立方体は 1 つ (スロット "Default")、モデルは (ノード, サブメッシュ) ごと
-			struct Want
-			{
-				BufferHandle vb, ib;
-				GfxFormat    format = GfxFormat::R32_Uint;
-				uint32_t     count = 0, offset = 0;
-				Mat4         world;
-				std::vector<std::string> layers;
-				std::string  slot;
-				const Json*  imported = nullptr;
-			};
-			std::vector<Want> wants;
-			if (so.model == "builtin:cube") {
-				wants.push_back({ m_vb, m_ib, GfxFormat::R16_Uint, 36, 0, o.world, drawLayersOf(so, "Default"), "Default", nullptr });
-			} else if (const auto modelId = assetIdOfModel(so.model)) {
-				if (const ModelCache::Gpu* gpu = m_models.find(*modelId)) {
-					o.box = o.world * gpu->box;
-					for (const ModelCache::Draw& d : gpu->draws) {
-						const std::string slot = d.slot < gpu->slotNames.size() ? gpu->slotNames[d.slot] : std::string();
-						const ModelCache::Mesh& mesh = gpu->meshes[d.mesh];
-						const Json* imported = nullptr;
-						if (const auto im = m_imported.find(*modelId); im != m_imported.end() && d.slot < im->second.size()) {
-							imported = &im->second[d.slot];
-						}
-						wants.push_back({ mesh.vb, mesh.ib, GfxFormat::R32_Uint, d.indexCount, d.indexOffset, o.world * d.node,
-						                  drawLayersOf(so, slot), slot, imported });
-					}
-				}
-			}
-			releaseDraws(engine, o, wants.size());
-			o.draws.resize(wants.size());
-			for (size_t k = 0; k < wants.size(); ++k) {
-				DrawItem&   d = o.draws[k];
-				const Want& w = wants[k];
-				d.vb          = w.vb;
-				d.ib          = w.ib;
-				d.indexFormat = w.format;
-				d.indexCount  = w.count;
-				d.indexOffset = w.offset;
-				d.layers      = w.layers;
-				d.slot        = w.slot;
-				d.imported    = w.imported;
-				d.objectParams.clear();
-				d.slotParams.clear();
-				for (const auto& [layer, v] : so.nodeParams) {
-					d.objectParams[layer] = v;
-				}
-				if (const auto sp = so.slotNodeParams.find(w.slot); sp != so.slotNodeParams.end()) {
-					for (const auto& [layer, v] : sp->second) {
-						d.slotParams[layer] = v;
-					}
-				}
-				d.world       = w.world;
-				if (!d.cb.valid()) {
-					d.cb = engine.createBuffer({ sizeof(ObjectConstants), BufferUsage::Uniform });
-				}
-				ObjectConstants c;
-				c.world = w.world;
-				std::copy(so.color.begin(), so.color.end(), c.color);
-				c.lightMask[0] = links.objectMasks[i];
-				c.lightMask[1] = c.lightMask[2] = c.lightMask[3] = 0;
-				if (d.cb.valid()) {
-					engine.updateBuffer(d.cb, &c, sizeof(c));
-				}
-			}
-		}
-		if (!sunFound) {
-			m_sunDirection = normalize({ -0.45f, -1.0f, -0.30f });
 		}
 		for (const auto& w : links.warnings) {
-			m_viewerError += (m_viewerError.empty() ? "" : "\n") + w;
+			addError(w);
 		}
-		m_lights.setLights(std::move(lights));
-		// 影の行列: 影を落とす (描くものがある) 物体全体の箱に合わせる
-		m_shadowActive = shadowLight != nullptr;
-		if (shadowLight) {
-			std::vector<Matrix> boxes;
-			for (size_t i = 0; i < m_objects.size(); ++i) {
-				const Object& o = m_objects[i];
-				if (o.visible && !o.light && o.castShadow && !o.draws.empty()) {
-					Matrix b;
-					std::copy(o.box.m, o.box.m + 16, b.begin());
-					boxes.push_back(b);
-				}
-			}
-			const Matrix m = directionalShadowMatrix(shadowDir, boxes);
-			std::copy(m.begin(), m.end(), m_shadowViewProj.m);
-			m_lights.setShadow(m_shadowViewProj, shadowLight->shadow.bias, shadowLight->shadow.normalBias, shadowLight->shadow.softness);
-		}
+		updateLights(world, visible, links);   // 影は物体の箱を使うので、物体のあと
 	}
 
 	// ---- ギズモ ----
-	const SceneObject* ViewportRenderer::gizmoObject() const
+	ViewportGizmo::Target ViewportRenderer::gizmoTarget() const
 	{
-		if (!m_gizmoOk || m_selection.empty() || (m_viewerOk && m_viewer.settings().enabled)) {
-			return nullptr;
+		ViewportGizmo::Target t;
+		t.scene = &m_sceneDesc;
+		if (!m_gizmo.ok() || m_selection.empty() || viewerActive()) {
+			return t;
 		}
-		for (const Object& o : m_objects) {
-			if (o.id == m_selection) {
-				return o.visible ? m_sceneDesc.find(m_selection) : nullptr;
-			}
+		const auto o = std::find_if(m_objects.begin(), m_objects.end(), [&](const Object& x) { return x.id == m_selection; });
+		if (o == m_objects.end() || !o->visible) {
+			return t;
 		}
-		return nullptr;
-	}
-
-	std::vector<GizmoShape> ViewportRenderer::gizmoShapes(const GizmoView& v, GizmoPart hot) const
-	{
-		std::vector<GizmoShape> out;
-		const SceneObject* o = gizmoObject();
-		if (!o) {
-			return out;
+		t.object = m_sceneDesc.find(m_selection);
+		std::copy(o->world.m, o->world.m + 16, t.world.begin());
+		if (t.object && t.object->light) {
+			t.lightType = m_lights.type(t.object->light->type);
 		}
-		const Matrix     parent = parentMatrix(m_sceneDesc, *o);
-		const GizmoFrame f      = gizmoFrame(*o, parent, m_gizmo, v);
-		if (o->light) {
-			if (const LightTypeDef* t = m_lights.type(o->light->type)) {
-				const std::vector<float> values = packLightParams(*t, o->light->params);
-				auto param = [&](const char* name) {
-					for (const LightParamDef& p : t->params) {
-						if (p.name == name && p.offset < values.size()) {
-							return values[p.offset];
-						}
-					}
-					return 0.0f;
-				};
-				GizmoLight l;
-				l.shape    = t->shape.empty() ? t->id : t->shape;
-				l.position = f.origin;
-				for (const Object& w : m_objects) {
-					if (w.id == o->id) {
-						Matrix m;
-						std::copy(w.world.m, w.world.m + 16, m.begin());
-						const auto d = lightDirection(m);
-						l.direction = { d[0], d[1], d[2] };
-					}
-				}
-				l.range = param("range");
-				l.inner = param("innerAngle");
-				l.outer = param("outerAngle");
-				out.push_back(buildLightShape(l, v));
-			}
-		}
-		if (o->light && m_gizmo.mode == GizmoMode::Scale) {
-			return out;   // ライトの大きさは意味がない
-		}
-		for (GizmoShape& s : buildGizmo(f, m_gizmo.mode, v, hot)) {
-			out.push_back(std::move(s));
-		}
-		return out;
-	}
-
-	void ViewportRenderer::setGizmo(const GizmoSettings& s)
-	{
-		if (!m_drag.active()) {
-			m_gizmo = s;
-		}
-	}
-
-	void ViewportRenderer::gizmoHover(const GizmoView& v, float x, float y)
-	{
-		m_gizmoPixel = v.pixel;
-		m_gizmoHot   = x < 0 || y < 0 ? GizmoPart::None : hitGizmo(gizmoShapes(v, GizmoPart::None), x, y, v.pixel);
-	}
-
-	bool ViewportRenderer::gizmoBegin(const GizmoView& v, float x, float y)
-	{
-		const GizmoPart part = hitGizmo(gizmoShapes(v, GizmoPart::None), x, y, v.pixel);
-		const SceneObject* o = gizmoObject();
-		if (part == GizmoPart::None || !o) {
-			return false;
-		}
-		const Matrix parent = parentMatrix(m_sceneDesc, *o);
-		m_drag.begin(part, m_gizmo, gizmoFrame(*o, parent, m_gizmo, v), v, x, y, *o, parent);
-		return m_drag.active();
+		return t;
 	}
 
 	bool ViewportRenderer::gizmoMove(GraphicsEngine& engine, const GizmoView& v, float x, float y, bool snap)
 	{
-		if (!m_drag.active()) {
+		if (!m_gizmo.move(m_sceneDesc, v, x, y, snap)) {
 			return false;
 		}
-		for (SceneObject& o : m_sceneDesc.objects) {
-			if (o.id == m_drag.original().id) {
-				const SceneObject before = o;
-				if (!m_drag.update(v, x, y, snap, o) ||
-				    (o.position == before.position && o.rotation == before.rotation && o.scale == before.scale)) {
-					return false;
-				}
-				updateObjects(engine);
-				return true;
-			}
-		}
-		m_drag.end();   // 物体がなくなった
-		return false;
+		updateObjects(engine);
+		return true;
 	}
 
 	const SceneObject* ViewportRenderer::gizmoEnd(GraphicsEngine& engine, bool cancel)
 	{
-		if (!m_drag.active()) {
-			return nullptr;
+		const SceneObject* o = m_gizmo.end(m_sceneDesc, cancel);
+		if (o && cancel) {
+			updateObjects(engine);
 		}
-		const SceneObject start = m_drag.original();
-		m_drag.end();
-		for (SceneObject& o : m_sceneDesc.objects) {
-			if (o.id == start.id) {
-				if (cancel) {
-					o.position = start.position;
-					o.rotation = start.rotation;
-					o.scale    = start.scale;
-					updateObjects(engine);
-				}
-				return &o;
-			}
-		}
-		return nullptr;
-	}
-
-	Json ViewportRenderer::gizmoHandles(const GizmoView& v) const
-	{
-		Json j = Json::object();
-		const SceneObject* o = gizmoObject();
-		if (!o || (o->light && m_gizmo.mode == GizmoMode::Scale)) {
-			return j;
-		}
-		const auto shapes = buildGizmo(gizmoFrame(*o, parentMatrix(m_sceneDesc, *o), m_gizmo, v), m_gizmo.mode, v);
-		for (const GizmoShape& s : shapes) {
-			if (s.part == GizmoPart::None) {
-				continue;
-			}
-			// その部分として掴める点を 1 つ選ぶ (先のほうから)
-			for (auto p = s.prims.rbegin(); p != s.prims.rend(); ++p) {
-				const bool  tri = p->half < 0;
-				const float x = tri ? (p->ax + p->bx + p->cx) / 3 : (p->ax + p->bx) / 2, y = tri ? (p->ay + p->by + p->cy) / 3 : (p->ay + p->by) / 2;
-				if (hitGizmo(shapes, x, y, v.pixel) == s.part) {
-					j[toString(s.part)] = { x, y };
-					break;
-				}
-			}
-		}
-		return j;
+		return o;
 	}
 
 	std::string ViewportRenderer::pick(int x, int y, uint32_t width, uint32_t height, const OrbitCamera& camera) const
@@ -943,65 +770,19 @@ namespace Studio
 
 	BufferHandle ViewportRenderer::constants(const std::string& source, const Gfx::Rg::DrawContext& ctx)
 	{
+		const Gfx::Rg::PassDesc& pass = ctx.pass->desc;
 		if (source == "frame") {
-			if (ctx.view() == "shadow") {
-				return m_shadowFrameCB;
-			}
-			return m_ownFrame.count(ctx.pass->desc.name) ? m_passFrameCBs[ctx.pass->desc.name] : m_frameCB;
-		}
-		if (source == "lights" && m_engine) {   // M5-5: シーンのライト (cbuffer Lights)
-			return m_lights.constants(*m_engine, ctx.pass->desc.name);
+			return m_frame.frame(pass.name, ctx.view() == "shadow");
 		}
 		if (source == "object" || !m_engine) {
 			return {};   // draw の中でオブジェクトごとにつなぐ
 		}
+		if (source == "lights") {   // シーンのライト (cbuffer Lights)
+			return m_lights.constants(*m_engine, pass.name);
+		}
 		if (source.rfind("const:", 0) == 0) {
-			return customConstants(source, ctx);
+			return m_frame.custom(*m_engine, source, pass, *m_graph, m_nodeRes);
 		}
-		if (!m_zeroCB.valid()) {
-			const std::vector<uint8_t> zero(65536, 0);
-			m_zeroCB = m_engine->createBuffer({ zero.size(), BufferUsage::Uniform });
-			if (m_zeroCB.valid()) {
-				m_engine->updateBuffer(m_zeroCB, zero.data(), zero.size());
-			}
-		}
-		return m_zeroCB;   // "zero" (つないでいない) と、知らない名前
-	}
-
-	BufferHandle ViewportRenderer::customConstants(const std::string& source, const Gfx::Rg::DrawContext& ctx)
-	{
-		const uint64_t rev = m_graph->revision();
-		if (m_constRevision != rev) {
-			const Json editor = Json::parse(m_graph->desc().editor, nullptr, false);
-			m_constNodes    = editor.is_object() ? editor.value("constants", Json::object()) : Json::object();
-			m_constRevision = rev;
-		}
-		const size_t at = source.rfind("@b");
-		if (at == std::string::npos) {
-			return {};
-		}
-		CustomCB& c = m_customCBs[ctx.pass->desc.pipeline + "|" + source];
-		if (c.buffer.valid() && c.revision == rev && c.generation == m_nodeRes.generation()) {
-			return c.buffer;
-		}
-		const std::string name = source.substr(6, at - 6);
-		const CBufferLayout l = m_nodeRes.cbufferLayout(ctx.pass->desc, static_cast<uint32_t>(std::strtoul(source.c_str() + at + 2, nullptr, 10)), 0);
-		const Json node = m_constNodes.is_object() ? m_constNodes.value(name, Json::object()) : Json::object();
-		std::vector<uint8_t> bytes = packCBuffer(l, node.is_object() ? node.value("values", Json::object()) : Json::object());
-		bytes.resize(l.size, 0);
-		if (c.size != l.size && c.buffer.valid()) {
-			m_engine->destroyBuffer(c.buffer);
-			c.buffer = {};
-		}
-		if (!c.buffer.valid()) {
-			c.buffer = m_engine->createBuffer({ l.size, BufferUsage::Uniform });
-		}
-		if (c.buffer.valid()) {
-			m_engine->updateBuffer(c.buffer, bytes.data(), bytes.size());
-		}
-		c.size       = l.size;
-		c.revision   = rev;
-		c.generation = m_nodeRes.generation();
-		return c.buffer;
+		return m_frame.zero(*m_engine);   // "zero" (つないでいない) と、知らない名前
 	}
 } // namespace Studio

@@ -16,7 +16,7 @@
 //  描画スレッドだけが使う。
 // ============================================================
 
-#include "GizmoOverlay.h"
+#include "FrameConstants.h"
 #include "LightSystem.h"
 #include "ModelCache.h"
 #include "NodeResources.h"
@@ -24,6 +24,7 @@
 #include "ResourceViewer.h"
 #include "SelectionOutline.h"
 #include "UnassignedOverlay.h"
+#include "ViewportGizmo.h"
 #include "services/Scene.h"
 
 #include "gfx/core/GraphicsEngine.h"
@@ -36,7 +37,6 @@
 #include <filesystem>
 #include <map>
 #include <memory>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -72,9 +72,9 @@ namespace Studio
 		                 const ResourceViewer::Settings& settings, ResourceViewer::ViewCache& cache, const OrbitCamera& camera,
 		                 std::string& status);
 
-		// シーンの物体を置き換える (M5-2)。asset:<ID> のモデルは setModel で届いてから描く。届くまでは何も描かない
+		// シーンの物体を置き換える 。asset:<ID> のモデルは setModel で届いてから描く。届くまでは何も描かない
 		void setScene(GraphicsEngine& engine, const SceneDesc& scene);
-		// 取り込んだモデルを入れる / 入れ替える (M5-3)。model が nullptr なら外す。
+		// 取り込んだモデルを入れる / 入れ替える 。model が nullptr なら外す。
 		// imported はスロットごとの取り込んだ値 (services/NodeParams の importedValues。描画ノードのリソースの既定)
 		void setModel(GraphicsEngine& engine, const std::string& id, const Sunset::Asset::Model* model,
 		              std::vector<Json> imported = {});
@@ -88,21 +88,20 @@ namespace Studio
 		// ビューポートのピクセル (x, y) の下の物体の id (なければ空)
 		std::string pick(int x, int y, uint32_t width, uint32_t height, const OrbitCamera& camera) const;
 
-		// ---- ギズモ (選んでいる物体を動かす。形と計算は services/Gizmo) ----
-		void          setGizmo(const GizmoSettings& s);
-		GizmoSettings gizmo() const { return m_gizmo; }
-		bool          gizmoDragging() const { return m_drag.active(); }
+		// ---- ギズモ (ViewportGizmo。ここでは選んでいる物体に出し、動かしたら描く物体に反映する) ----
+		void setGizmo(const GizmoSettings& s) { m_gizmo.set(s); }
+		bool gizmoDragging() const { return m_gizmo.dragging(); }
 		// カーソルの下を明るくする (毎フレーム。x < 0 なら外)
-		void          gizmoHover(const GizmoView& v, float x, float y);
+		void gizmoHover(const GizmoView& v, float x, float y) { m_gizmo.hover(gizmoTarget(), v, x, y); }
 		// 掴めるところなら始めて true
-		bool          gizmoBegin(const GizmoView& v, float x, float y);
+		bool gizmoBegin(const GizmoView& v, float x, float y) { return m_gizmo.begin(gizmoTarget(), v, x, y); }
 		// 動かして、描く物体に反映する。変わったら true
-		bool          gizmoMove(GraphicsEngine& engine, const GizmoView& v, float x, float y, bool snap);
+		bool gizmoMove(GraphicsEngine& engine, const GizmoView& v, float x, float y, bool snap);
 		// 終わる。cancel なら始める前に戻す。動かした物体 (いなければ nullptr) を返す
 		const SceneObject* gizmoEnd(GraphicsEngine& engine, bool cancel);
-		const SceneObject* gizmoObject() const;
+		const SceneObject* gizmoObject() const { return gizmoTarget().object; }
 		// 掴めるところの画面の位置 (テスト用): { "x": [px, py], … }
-		Json          gizmoHandles(const GizmoView& v) const;
+		Json gizmoHandles(const GizmoView& v) const { return m_gizmo.handles(gizmoTarget(), v); }
 
 		ResourceViewer& viewer() { return m_viewer; }
 		// プレビューが表示する途中の時点。ビューポートの分は viewer() の設定から取る。render の前に呼ぶ
@@ -130,9 +129,6 @@ namespace Studio
 		void invalidateResources() { m_nodeRes.invalidate(); }
 
 	private:
-		// 自作の定数のノード: "const:<名前>@b<番号>"。値はグラフの editor.constants.<名前>.values (変数名で合わせる)
-		BufferHandle customConstants(const std::string& source, const Gfx::Rg::DrawContext& ctx);
-
 		// 1 回の描画 (立方体、またはモデルの (ノード, サブメッシュ))
 		struct DrawItem
 		{
@@ -155,12 +151,52 @@ namespace Studio
 			Mat4                  world;
 			Mat4                  box;   // 選択の判定と印の箱 (単位の箱をワールドへ)
 			std::vector<DrawItem> draws;
-			bool                  light = false;   // ライトの物体 (描かず、印を描く。M5-5)
+			bool                  light = false;   // ライトの物体 (描かず、印を描く)
 			bool                  castShadow = true;
 		};
-		static void releaseDraws(GraphicsEngine& engine, Object& o, size_t keep);
-		void updateObjects(GraphicsEngine& engine);   // m_sceneDesc と m_models から m_objects を作り直す
+		struct DrawSource;   // ViewportRenderer.cpp
+		// グラフのリソースに指定した画像 (editor.images)
+		struct GraphImage
+		{
+			std::string resource, asset;
+			bool        srgb = true;
+		};
+		// 途中の時点の写しを取るグラフ (見ているときだけ。グラフか時点が変わったら作り直す)
+		struct PointGraph
+		{
+			std::vector<ResultPoint> points;
+			uint64_t                 revision = 0;
+			bool                     ok = false;
+			Gfx::Rg::GraphDesc       desc;
+			Gfx::Rg::CompiledGraph   compiled;
+		};
 
+		void addError(const std::string& message);   // takeNewErrors で出す
+		// リソースビューアーで、グラフの結果の代わりに別のものを表示している
+		bool viewerActive() const { return m_viewerOk && m_viewer.settings().enabled; }
+
+		// ---- シーンの物体 (m_sceneDesc と m_models から m_objects を作り直す) ----
+		void updateObjects(GraphicsEngine& engine);
+		void updateDraws(GraphicsEngine& engine, const SceneObject& so, uint32_t lightMask, Object& o);
+		void updateLights(const std::vector<Matrix>& world, const std::vector<bool>& visible, const LightLinks& links);
+		void updateShadow(const SceneLight& light, const std::array<float, 3>& direction);
+		// 物体の描くもの。モデルなら o.box も合わせる
+		std::vector<DrawSource> drawSources(const SceneObject& so, Object& o) const;
+		static void releaseDraws(GraphicsEngine& engine, Object& o, size_t keep);
+
+		// ---- 描画 ----
+		bool usePoints();   // 途中の時点を見ているなら m_points を用意して true
+		void importImages(GraphicsEngine& engine, Gfx::Rg::FrameInputs& in);
+		// どの描画ノードにも入らないメッシュ (レイヤーが空か、グラフにないレイヤーだけ) をピンクで重ねる
+		void recordUnassigned(GraphicsEngine& engine, ICommandBuffer* cb, IRenderTarget* rt, uint32_t width, uint32_t height,
+		                      const Mat4& viewProj);
+		// ライトの印 (薄い黄) と、選んでいる物体の印 (橙)
+		void recordMarks(ICommandBuffer* cb, IRenderTarget* rt, uint32_t width, uint32_t height, const Mat4& viewProj);
+		ViewportGizmo::Target gizmoTarget() const;   // 出さないときは object が nullptr
+
+		GraphicsEngine* m_engine = nullptr;   // draw の中で使う (init から shutdown まで)
+
+		// プロジェクトのアセット
 		std::filesystem::path                     m_root;
 		std::string                               m_graphFile;
 		std::unique_ptr<Gfx::Rg::PipelineLibrary> m_pipelines;
@@ -168,58 +204,37 @@ namespace Studio
 		std::unique_ptr<Gfx::Rg::GraphAsset>      m_graph;
 		Gfx::Rg::CompileOptions                   m_options;
 
-		ResourceViewer      m_viewer;
-		// 途中の時点の写しを取るグラフ (見ているときだけ。グラフか時点が変わったら作り直す)
-		bool                      usePoints();
-		std::vector<ResultPoint>  m_previewPoints, m_points;
-		uint64_t                  m_pointsRevision = 0;
-		bool                      m_pointsOk = false;
-		Gfx::Rg::GraphDesc        m_pointsDesc;
-		Gfx::Rg::CompiledGraph    m_pointsCompiled;
-		bool                m_viewerOk = false;
-		SelectionOutline    m_outline;
-		bool                m_outlineOk = false;
-		GizmoOverlay        m_gizmoOverlay;
-		bool                m_gizmoOk = false;
-		GizmoSettings       m_gizmo;
-		GizmoDrag           m_drag;
-		GizmoPart           m_gizmoHot = GizmoPart::None;
-		float               m_gizmoPixel = 1;                    // 画面の拡大率 (gizmoHover で覚える)
-		std::vector<GizmoShape> gizmoShapes(const GizmoView& v, GizmoPart hot) const;   // 出さないときは空
-		UnassignedOverlay   m_unassigned;
-		bool                m_unassignedOk = false;
-		SceneDesc           m_sceneDesc;     // 選択の判定に使う
+		// シーン
+		SceneDesc           m_sceneDesc;
 		std::string         m_selection;
-		std::string         m_viewerError;
-		BufferHandle        m_vb, m_ib, m_frameCB;
 		std::vector<Object> m_objects;
+		BufferHandle        m_vb, m_ib;   // 立方体
 		ModelCache          m_models;
-		LightSystem         m_lights;
-		NodeResources       m_nodeRes;
 		std::map<std::string, std::vector<Json>> m_imported;   // モデルの ID → スロットごとの取り込んだ値
 		uint64_t            m_paramsVersion = 1;                // 物体を作り直すたびに上げる (リソースの値の版)
-		Float3              m_sunDirection { -0.396f, -0.880f, -0.264f };   // フレームの gLightDir (最初の平行光源。古いシェーダー用)
-		// 平行光源の向きと照らさないパス (シーンの順)。最初の平行光源が照らさないパスには、照らすものの向きを入れたフレームの定数を渡す
-		struct Sun { Float3 direction; std::vector<std::string> excludePasses; };
-		std::vector<Sun>                    m_suns;
-		std::map<std::string, BufferHandle> m_passFrameCBs;   // パスの名前
-		std::set<std::string>               m_ownFrame;       // 今 m_passFrameCBs を使うパス
-		// 影 (平行光源 1 つ、シーン全体に 1 枚): パスの view が "shadow" のとき、フレームの定数を光の視点にする
-		bool                m_shadowActive = false;
-		Mat4                m_shadowViewProj = Mat4::identity();
-		BufferHandle        m_shadowFrameCB;
-		struct CustomCB { BufferHandle buffer; uint32_t size = 0; uint64_t revision = 0, generation = 0; };
-		std::map<std::string, CustomCB> m_customCBs;   // パイプライン + source
-		// グラフのリソースに指定した画像 (editor.images) を渡す
-		void importImages(GraphicsEngine& engine, Gfx::Rg::FrameInputs& in);
-		struct GraphImage { std::string resource, asset; bool srgb = true; };
+
+		// パスに渡すもの
+		FrameConstants          m_frame;
+		LightSystem             m_lights;
+		NodeResources           m_nodeRes;
 		std::vector<GraphImage> m_images;
 		uint64_t                m_imageRevision = ~0ull;
-		Json                m_constNodes;               // editor.constants
-		uint64_t            m_constRevision = ~0ull;
-		BufferHandle        m_zeroCB;                   // つないでいない定数 (すべて 0)
-		GraphicsEngine*     m_engine = nullptr;   // draw の中で使う (init から shutdown まで)
-		size_t              m_reportedPipelineErrors = 0;
-		size_t              m_reportedExecutorErrors = 0;
+		bool                    m_shadowActive  = false;   // 影を落とすライトがある (平行光源 1 つ、シーン全体に 1 枚)
+
+		// 重ねて描くもの、途中の結果の表示
+		ResourceViewer           m_viewer;
+		bool                     m_viewerOk = false;
+		SelectionOutline         m_outline;
+		bool                     m_outlineOk = false;
+		UnassignedOverlay        m_unassigned;
+		bool                     m_unassignedOk = false;
+		ViewportGizmo            m_gizmo;
+		std::vector<ResultPoint> m_previewPoints;
+		PointGraph               m_points;
+
+		// ログに出すエラー
+		std::string m_errors;
+		size_t      m_reportedPipelineErrors = 0;
+		size_t      m_reportedExecutorErrors = 0;
 	};
 } // namespace Studio
