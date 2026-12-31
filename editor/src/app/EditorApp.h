@@ -106,9 +106,11 @@ private:
 	enum class EngineStatus { Starting, Ready, Failed };
 
 	void registerMethods();
-	void registerProjectMethods();
-	void registerEditMethods();
-	void registerViewerMethods();
+	void registerPipelineMethods(); // EditorPipelines.cpp
+	void registerGraphMethods();    // EditorGraph.cpp
+	void registerProjectMethods();  // EditorProject.cpp
+	void registerEditMethods();     // EditorEdit.cpp
+	void registerViewerMethods();   // EditorViewer.cpp
 	void registerWindowMethods();   // EditorWindows.cpp
 	void registerAssetMethods();    // EditorAssets.cpp
 	void registerSceneMethods();    // EditorScene.cpp
@@ -168,7 +170,8 @@ private:
 	// UI の log パネルと stderr に出す (どのスレッドからでもよい)
 	void log(const char* level, const char* source, const std::string& text, int32_t id = 0);
 
-	void checkSmokeTest();   // UI スレッドから呼ぶ
+	// ---- 自動テスト (EditorSmokeTest.cpp、UI スレッド) ----
+	void checkSmokeTest();
 	void runInspectorSelfCheck(std::function<void(bool ok, const std::string& error)> done);
 	void runGraphSelfCheck(std::function<void(bool ok, const std::string& error)> done);
 	void runShaderSelfCheck(std::function<void(bool ok, const std::string& error)> done);

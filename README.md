@@ -196,7 +196,7 @@ Ctrl+S で保存するとコンパイルして描画に反映し、エラーは�
 
 パネルはタブをドラッグして移動 / 分割できます。ビューポートの上には Web の UI を重ねられないため、ドラッグ中はビューポートを隠します。
 
-C++ と JS の間のメソッドとイベントの型は `editor/frontend/src/bridge/protocol.ts`、C++ 側の登録は `editor/src/app/EditorApp.cpp` にあります。
+C++ と JS の間のメソッドとイベントの型は `editor/frontend/src/bridge/protocol.ts`、C++ 側の登録は `editor/src/app/` の `Editor*.cpp` に、役割ごとに分けてあります (一覧は `EditorApp.h` の先頭)。
 
 ---
 

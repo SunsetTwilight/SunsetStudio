@@ -69,6 +69,13 @@ add_executable(SunsetEditor
     src/main.cpp
     src/app/EditorApp.h
     src/app/EditorApp.cpp
+    src/app/EditOutcome.h
+    src/app/EditorPipelines.cpp
+    src/app/EditorGraph.cpp
+    src/app/EditorProject.cpp
+    src/app/EditorEdit.cpp
+    src/app/EditorViewer.cpp
+    src/app/EditorSmokeTest.cpp
     src/app/EditorWindows.cpp
     src/app/EditorAssets.cpp
     src/app/EditorScene.cpp
