@@ -18,6 +18,7 @@ export interface ShaderNodeData extends Record<string, unknown> {
   outs: OutPin[];
   linkedOuts: string[];
   samplers: string[];
+  lights: string[]; // ライトの種類
   error?: string;
   used: boolean;
 }
@@ -67,6 +68,16 @@ export function ShaderNodeView({ id, data, selected }: NodeProps & { data: Shade
           <input type="color" value={toHex(values)} onChange={(e) => act.value(id, 'v', fromHex(e.target.value, values[3] ?? 1))} />
           <span className="muted">a</span>
           <NumberBox value={values[3] ?? 1} min={0} step={0.1} onCommit={(v) => setAt(3, v, 4)} />
+        </div>
+      )}
+      {node.kind === 'light' && (
+        <div className="sg-setting sg-light nodrag" title={tr('lightNodeTitle')}>
+          <select value={node.name} onChange={(e) => act.patch(id, { name: e.target.value })}>
+            {[...new Set([node.name ?? '', ...data.lights])].map((l) => (
+              <option key={l}>{l}</option>
+            ))}
+          </select>
+          <NumberBox value={node.values?.index?.[0] ?? 1} min={1} step={1} onCommit={(v) => act.value(id, 'index', [Math.max(1, Math.round(v))])} />
         </div>
       )}
       {node.kind === 'lighting' && !ins.some((p) => p.id === 'roughness') && (

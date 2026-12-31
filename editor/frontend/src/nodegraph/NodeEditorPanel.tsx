@@ -530,7 +530,7 @@ function NodeEditor() {
       if (!info) return setStatus({ kind: 'error', text: tr('noPixelShader', link.pass) });
       const keep = use ? lightsOf(cur, link.pass, use, lightTypes).map((o) => o.id) : [];
       setStatus({ kind: 'busy', text: tr('enablingLights', link.pass) });
-      void enableLights(info.ps, info.vs, info.mesh, link.pass)
+      void enableLights(info.ps, info.vs, info.mesh, link.pass, obj.light?.type ?? 'directional')
         .then(async (text) => {
           const now = studioStore.get().scene?.scene ?? cur;
           const r = connectFirstLight(disconnectLights(now, cut, lightUses, lightTypes), link, keep);

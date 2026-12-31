@@ -33,7 +33,7 @@ struct PSOut { float4 color : SV_Target0; };
 const VS = `struct VSIn { float3 pos : POSITION; };
 struct VSOut { float4 pos : SV_Position; float3 normal : NORMAL; nointerpolation float2 uv : TEXCOORD0; };
 VSOut main(VSIn v) { VSOut o; return o; }`;
-const mesh: ShaderContext = { decls: parseDecls(IO), varyings: parseVaryings(VS), mesh: true };
+const mesh: ShaderContext = { decls: parseDecls(IO), varyings: parseVaryings(VS), mesh: true, lights: [{ id: 'directional', label: '平行光源', params: [{ name: 'color', type: 'float3' }, { name: 'intensity', type: 'float' }] }, { id: 'point', label: 'ポイント', params: [{ name: 'range', type: 'float' }] }] };
 const head = { shader: 'shaders/a.ps.hlsl', io: 'shaders/a.io.hlsli', vs: 'shaders/a.vs.hlsl', entry: 'main', includes: ['common.hlsli'] };
 const empty = (): ShaderGraph => ({ version: 1, ...head, nodes: [{ id: OUT, kind: 'out', x: 0, y: 0 }], links: [] });
 const build = (list: Omit<ShaderNode, 'id' | 'x' | 'y'>[]) => list.reduce((g, n) => addNode(g, { ...n, x: 0, y: 0 }).graph, empty());
@@ -178,19 +178,32 @@ describe('光', () => {
     g = connect(g, ['n2', 'rgb'], ['n1', 'normal']);
     expect(lineOf(generate(g, world).text, 'n1')).toContain('nodeLighting(i.worldPos, n2.rgb, ');
   });
-  it('トゥーン: Lighting の Brightness を 2 段に分けて色に掛ける', () => {
-    const g = initialGraph(head, world, true);
+  it('Light: cbuffer の値をそのまま出す。種類ごとの値と、何番目か', () => {
+    let g = connect(build([{ kind: 'light', name: 'point', values: { index: [2] } }]), ['n1', 'params.range'], [OUT, 'color']);
     const r = generate(g, world);
-    expect(r.text).toMatch(/lerp\(float\(0\.5\), 1, smoothstep\(.*n\d+\.brightness\)\)/);
-    expect(g.links.some((l) => l.to[0] === g.nodes.find((n) => n.kind === 'lighting')!.id)).toBe(false);
-    expect(Object.values(r.info).every((i) => i.used && !i.error)).toBe(true);
+    expect(lineOf(r.text, 'n1')).toBe('const NodeLight_point n1 = nodeLight_point(1, gLightMask.x);');
+    expect(r.info.n1.outs.map((o) => o.label)).toEqual(['position', 'direction', 'range']);
+    expect(r.text).toContain('n1.params.range');
+    expect(r.text).toContain('r.params    = unpackLight_point(gLights[k]);');
+    expect(r.text).not.toContain('nodeLight_directional');
+    expect(r.text).not.toContain('nodeLighting');
+    expect(usesLights(generate(build([{ kind: 'light', name: 'point' }]), world).text)).toBe(true); // つないでいなくても読む
+    g = connect(build([{ kind: 'light', name: 'gone' }]), ['n1', 'direction'], [OUT, 'color']);
+    expect(generate(g, world).info.n1.error).toContain('gone');
+    const labels = menuItems(world).map((m) => m.label);
+    expect(labels).toContain('Light (directional)');
+    expect(labels.some((l) => l === 'Lighting' || l === 'Main Light')).toBe(false);
+  });
+  it('最初の形: 平行光源の値から照らす。トゥーンは 2 段に分ける', () => {
+    for (const toon of [false, true]) {
+      const r = generate(initialGraph(head, world, toon), world);
+      expect(r.text).toContain('nodeLight_directional(0, gLightMask.x)');
+      expect(r.text.includes('smoothstep(')).toBe(toon);
+      expect(/n\d+\.params\.intensity/.test(r.text)).toBe(!toon);
+      expect(Object.values(r.info).every((i) => i.used && !i.error)).toBe(true);
+    }
     const flat: ShaderContext = { ...world, varyings: world.varyings.filter((v) => v.name !== 'normal') };
     expect(() => initialGraph(head, flat, true)).toThrow();
-  });
-  it('描画ノードの最初の形は、つないだライト全部で照らす', () => {
-    const r = generate(initialGraph(head, world), world);
-    expect(r.text).toContain('nodeLighting(');
-    expect(Object.values(r.info).every((i) => i.used && !i.error)).toBe(true);
   });
 });
 

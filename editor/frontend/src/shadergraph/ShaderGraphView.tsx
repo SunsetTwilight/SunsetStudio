@@ -269,6 +269,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
             outs: info?.outs ?? [],
             linkedOuts: graph.links.filter((l) => l.from[0] === n.id).map((l) => l.from[1]),
             samplers: context.decls.samplers,
+            lights: (context.lights ?? []).map((l) => l.id),
             error: info?.error,
             used: info?.used ?? false,
           },

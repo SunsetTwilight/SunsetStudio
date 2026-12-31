@@ -2,7 +2,8 @@
 //  シェーダーのノードの種類。〇の型は、つないだ相手から決まる
 //
 //    入力      頂点からの値、位置、視線、時間、定数の変数、テクスチャ、数値、色
-//    光        外のノードエディターで Light の〇につないだライト (Lighting = 全部の合計、Main Light = 最初の平行光源)
+//    光        外のノードエディターで Light の〇につないだライト。〇は cbuffer Lights の gLights に入っている値そのもの (種類と、その何番目か)
+//              Lighting (全部の合計) と Main Light (最初の平行光源) は前の形。一覧には出さないが、使っているグラフのために残す
 //    計算      四則、内積、混ぜる、範囲を切る …
 //    組み換え  成分に分ける、まとめる、型の変換
 //  1 つのノードは、HLSL の変数 1 つになる (generate.ts)。
@@ -13,10 +14,16 @@ import type { ShaderNode } from './graph';
 import { baseOf, convert, dimOf, floatN, literalOf, withDim } from './types';
 import { tr, type MsgId } from '../i18n';
 
+export interface LightKind {
+  id: string;
+  label: string;
+  params: { name: string; type: string }[]; // type は HLSL の型
+}
 export interface ShaderContext {
   decls: ShaderDecls;
   varyings: Varying[];
   mesh: boolean; // メッシュを描くノード (false = 全画面)
+  lights?: LightKind[]; // ライトの種類と、cbuffer Lights に入る値
 }
 export interface InPin {
   id: string;
@@ -175,8 +182,6 @@ function surfaceOf(c: ShaderContext, input: InputOf): { normal: string; position
   };
 }
 
-// トゥーンを組めるか (照らす面が分かる)
-export const canLight = (c: ShaderContext) => worldNormal(c) !== null && worldPos(c) !== null;
 // Lighting に前からつないである線の〇。線を切ると消える
 export const oldPins = (n: ShaderNode): InPin[] => (n.kind === 'lighting' ? [pin('normal', 'Normal'), pin('position', 'Position'), pin('roughness', 'Roughness')] : []);
 
@@ -193,8 +198,7 @@ export function menuItems(c: ShaderContext): MenuItem[] {
   input(tr('catValue'), 'Number', { kind: 'number', type: 'float' }, tr('valNumber'));
   input(tr('catValue'), 'Color', { kind: 'color', values: { v: [1, 1, 1, 1] } }, tr('color'));
   input(tr('catValue'), 'Time', { kind: 'time' }, tr('valTime'));
-  input(tr('catLight'), 'Lighting', { kind: 'lighting' }, tr('nodeLighting'));
-  input(tr('catLight'), 'Main Light', { kind: 'mainLight' }, tr('nodeMainLight'));
+  for (const l of c.lights ?? []) input(tr('catLight'), `Light (${l.id})`, { kind: 'light', name: l.id }, tr('nodeLight', l.label));
   for (const v of c.decls.vars) if (v.name !== 'gTime') input(tr('constants'), varLabel(v.name), { kind: 'var', name: v.name }, withHint(varLabel(v.name), `${v.cbuffer}.${v.name} (${v.type})`));
   for (const [kind, op] of Object.entries(OPS)) out.push({ group: 'calc', section: tr('catMath'), label: op.label, hint: tr(op.hint), node: { kind } });
   out.push({ group: 'shape', section: tr('catShape'), label: 'Split', hint: tr('opSplit'), node: { kind: 'split' } });
@@ -208,8 +212,10 @@ export function groupOf(kind: string): Group {
   if (OPS[kind]) return 'calc';
   return kind === 'split' || kind === 'combine' || kind === 'convert' ? 'shape' : 'input';
 }
+// つないだライトを読むノード (前の形も含む)
+export const LIGHT_KINDS = ['light', 'lighting', 'mainLight'];
 // ライト関係のノード (黄色で出す)
-export const isLightNode = (n: Pick<ShaderNode, 'kind' | 'name'>) => n.kind === 'lighting' || n.kind === 'mainLight' || (n.kind === 'var' && n.name === 'gLightDir');
+export const isLightNode = (n: Pick<ShaderNode, 'kind' | 'name'>) => LIGHT_KINDS.includes(n.kind) || (n.kind === 'var' && n.name === 'gLightDir');
 
 export function titleOf(n: ShaderNode, c: ShaderContext): string {
   switch (n.kind) {
@@ -218,6 +224,7 @@ export function titleOf(n: ShaderNode, c: ShaderContext): string {
     case 'worldPos': return 'World Position';
     case 'view': return 'View Direction';
     case 'time': return 'Time';
+    case 'light': return 'Light';
     case 'lighting': return 'Lighting';
     case 'mainLight': return 'Main Light';
     case 'var': return varLabel(n.name ?? '');
@@ -267,6 +274,14 @@ export function evaluate(n: ShaderNode, c: ShaderContext, input: InputOf): Evalu
     case 'view': {
       const w = worldPos(c);
       return w && hasVar(c, 'gCameraPos') ? val('float3', `normalize(gCameraPos.xyz - ${w})`) : lost('float3', [whole('float3')], tr('noViewSource'));
+    }
+    case 'light': {
+      const kind = c.lights?.find((l) => l.id === n.name);
+      const base = (['position', 'direction'] as const).map((k): OutPin => ({ id: k, label: k, type: 'float3', suffix: `.${k}` }));
+      if (!kind) return { type: 'NodeLightBase', expr: '(NodeLightBase)0', outs: base, error: tr('noLightType', n.name) };
+      const params = kind.params.map((p): OutPin => ({ id: `params.${p.name}`, label: p.name, type: p.type, suffix: `.params.${p.name}` }));
+      const nth = Math.max(0, Math.round(n.values?.index?.[0] ?? 1) - 1);
+      return { type: `NodeLight_${kind.id}`, expr: `nodeLight_${kind.id}(${nth}, ${lightMask(c)})`, outs: [...base, ...params] };
     }
     case 'lighting': {
       const s = surfaceOf(c, input);

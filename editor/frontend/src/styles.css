@@ -1825,3 +1825,14 @@ input.faint {
 .sg-menu-list { overflow-y: auto; }
 .sg-menu-list button { display: flex; align-items: baseline; gap: 8px; width: 100%; }
 .sg-menu-list button .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: 10px; }
+
+/* Light ノード: 種類を広く、番号を狭く */
+.sg-setting.sg-light select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sg-setting.sg-light input {
+  flex: 0 0 40px;
+  width: 40px;
+  min-width: 0;
+}

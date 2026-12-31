@@ -17,8 +17,8 @@ import { generate, graphPathFor, isEdited, isGenerated, lightsInclude, toHandwri
 import { loadPortTypes, syncPorts } from '../state/portTypes';
 import { addNode, graphText, parseGraph, type ShaderGraph } from './graph';
 import { initialGraph } from './initial';
-import type { ShaderContext } from './nodes';
-import { tr } from '../i18n';
+import { LIGHT_KINDS, type LightKind, type ShaderContext } from './nodes';
+import { plain, tr } from '../i18n';
 
 export const readText = async (path: string) => (await call('asset.read', { path })).text;
 export const writeText = (path: string, text: string, create = false) => call('asset.write', { path, text, ...(create ? { create } : {}) });
@@ -44,6 +44,12 @@ async function readInclude(dir: string, name: string, seen: Set<string>) {
   return [];
 }
 
+// ライトの種類と、cbuffer Lights に入る値 (generated/lights.hlsli の LightParams_<種類>)
+async function lightKinds(): Promise<LightKind[]> {
+  const { types } = await call('light.types');
+  return types.filter((t) => !t.error).map((t) => ({ id: t.id, label: plain(t.label), params: t.params.map((p) => ({ name: p.name, type: p.type === 'color' ? 'float3' : p.type })) }));
+}
+
 export interface LoadedContext {
   context: ShaderContext;
   frameFile: string; // cbuffer Frame を書いてあるファイル (なければ空)
@@ -59,7 +65,7 @@ export async function loadContext(g: ShaderGraph, mesh: boolean): Promise<Loaded
   // 頂点シェーダーも同じレイアウトを使うので、番号が重ならないように一緒に数える
   decls.cbuffers = [...decls.cbuffers, ...parseCbuffers(join(vs))];
   return {
-    context: { decls, varyings: parseVaryings(join(vs)), mesh },
+    context: { decls, varyings: parseVaryings(join(vs)), mesh, lights: await lightKinds() },
     frameFile: list.find((x) => /\bcbuffer\s+Frame\b/.test(stripComments(x.text)))?.path ?? '',
   };
 }
@@ -128,9 +134,9 @@ export async function createNodeShader(o: NewNodeShader): Promise<string> {
   return shader;
 }
 
-// ノードで作ったシェーダーには Lighting ノードを足し、手書きなら #include を足す。どちらも、中で使うまで絵は変わらない。
+// ノードで作ったシェーダーには、つないだライト (種類 type) の Light ノードを足し、手書きなら #include を足す。どちらも、中で使うまで絵は変わらない。
 // 返すのは、このあとにすることの説明
-export async function enableLights(shader: string, vs: string, mesh: boolean, pass: string): Promise<string> {
+export async function enableLights(shader: string, vs: string, mesh: boolean, pass: string, type: string): Promise<string> {
   if (dirtyFiles.has(shader)) throw new Error(tr('saveFirst', fileName(shader)));
   const text = await readText(shader);
   const usage = (await call('shader.usages', { path: shader })).usages.find((u) => u.stage === 'ps');
@@ -144,8 +150,8 @@ export async function enableLights(shader: string, vs: string, mesh: boolean, pa
   if (isGenerated(text)) {
     if (isEdited(text)) throw new Error(tr('lightsHandEdited', fileName(shader)));
     let g = await loadGraphOf(shader);
-    if (!g.nodes.some((n) => n.kind === 'lighting' || n.kind === 'mainLight'))
-      g = addNode(g, { kind: 'lighting', x: Math.min(...g.nodes.map((n) => n.x)), y: Math.max(...g.nodes.map((n) => n.y)) + 180 }).graph;
+    if (!g.nodes.some((n) => LIGHT_KINDS.includes(n.kind)))
+      g = addNode(g, { kind: 'light', name: type, x: Math.min(...g.nodes.map((n) => n.x)), y: Math.max(...g.nodes.map((n) => n.y)) + 180 }).graph;
     const { context } = await loadContext(g, mesh);
     await write(g, generate(g, context).text);
     await writeText(graphPathFor(shader), graphText(g));

@@ -5,7 +5,7 @@
 //  ハッシュが本体と合わなければ、あとから手で書き換えられている (上書きする前に確かめる)。
 // ============================================================
 import type { ShaderContext, OutPin } from './nodes';
-import { evaluate, inputPins, titleOf } from './nodes';
+import { evaluate, inputPins, LIGHT_KINDS, titleOf } from './nodes';
 import { linkTo, OUT, type ShaderGraph } from './graph';
 import { convert } from './types';
 
@@ -55,6 +55,45 @@ export function lightsInclude(c: Pick<ShaderContext, 'decls'>, shader: string): 
   const up = '../'.repeat(Math.max(0, shader.split('/').length - 2));
   return [...(reg !== 2 ? [`#define LIGHTS_REGISTER b${reg}   // b2 は、ほかの cbuffer が使っている`] : []), `#include "${up}generated/lights.hlsli"`];
 }
+// Light ノード: gLights から、その種類の n 番目 (0 から) を取り出す。値は変えない。なければすべて 0
+function lightReaders(c: ShaderContext, lines: string[]): string[] {
+  const out: string[] = [];
+  if (lines.some((l) => l.includes('(NodeLightBase)0'))) out.push('struct NodeLightBase { float3 position; float3 direction; };', '');
+  for (const k of c.lights ?? []) {
+    const id = k.id;
+    if (!lines.some((l) => l.includes(` nodeLight_${id}(`))) continue;
+    const ones = k.params.filter((p) => p.name === 'color' || p.name === 'intensity');
+    out.push(
+      `// cbuffer Lights に入っている値 (${id})`,
+      `struct NodeLight_${id} { float3 position; float3 direction; LightParams_${id} params; };`,
+      `NodeLight_${id} nodeLight_${id}(uint n, uint mask)`,
+      '{',
+      `\tNodeLight_${id} r = (NodeLight_${id})0;`,
+      '\tfor (uint k = 0; k < gLightCount.x; ++k)',
+      '\t{',
+      `\t\tif (gLights[k].info.x != LIGHT_TYPE_${id})`,
+      '\t\t\tcontinue;',
+      '\t\tif (gLights[k].info.y != 0xFFFFFFFFu && (gLights[k].info.y & mask) == 0)',
+      '\t\t\tcontinue;   // ライトリンク: この物体は照らさない',
+      '\t\tif (n-- > 0)',
+      '\t\t\tcontinue;',
+      '\t\tr.position  = gLights[k].position.xyz;',
+      '\t\tr.direction = gLights[k].direction.xyz;',
+      `\t\tr.params    = unpackLight_${id}(gLights[k]);`,
+      '\t\treturn r;',
+      '\t}',
+      // シーンにライトがまだなければ、仮の向きから照らす (手書きの描画ノードと同じ)
+      ...(id === 'directional' && c.decls.vars.some((v) => v.name === 'gLightDir')
+        ? ['\tif (gLightCount.y == 0 && n == 0)', '\t{', '\t\tr.direction = gLightDir.xyz;', ...ones.map((p) => `\t\tr.params.${p.name} = 1;`), '\t}']
+        : []),
+      '\treturn r;',
+      '}',
+      '',
+    );
+  }
+  return out;
+}
+// 前の形のノード (Lighting、Main Light) の計算
 function lightFunctions(c: ShaderContext): string[] {
   const has = (name: string) => c.decls.vars.some((v) => v.name === name);
   const skip = ['\t\tif (gLights[k].info.y != 0xFFFFFFFFu && (gLights[k].info.y & mask) == 0)', '\t\t\tcontinue;   // ライトリンク: この物体は照らさない'];
@@ -166,7 +205,7 @@ export function generate(g: ShaderGraph, c: ShaderContext): Generated {
   const st = c.decls.outStruct;
   const lit = lines.some((l) => /\bnode(Lighting|MainLight)\(/.test(l));
   // ノードがあれば、まだどこにもつないでいなくても読む (外のノードに Light の〇を出し、先にライトをつなげるように)
-  const reads = lit || g.nodes.some((n) => n.kind === 'lighting' || n.kind === 'mainLight');
+  const reads = lit || g.nodes.some((n) => LIGHT_KINDS.includes(n.kind));
   const body = [
     `// ノードから自動で作った HLSL。ここを書き換えても、次にノードを変えたときに消える (手で書くなら「手書きに切り替える」)`,
     ...g.includes.filter((i) => !LIGHTS.test(i)).map((i) => `#include "${i}"`),
@@ -182,6 +221,7 @@ export function generate(g: ShaderGraph, c: ShaderContext): Generated {
     ...(lines.some((l) => l.includes('worldPosition('))
       ? ['// 画面の位置と深度から、ワールドの位置を戻す', 'float3 worldPosition(float4 pos)', '{', '\tconst float2 ndc = pos.xy * gViewportSize.zw * float2(2, -2) + float2(-1, 1);', '\tconst float4 w = mul(gInvViewProj, float4(ndc, pos.z, 1));', '\treturn w.xyz / w.w;', '}', '']
       : []),
+    ...lightReaders(c, lines),
     ...(lit ? lightFunctions(c) : []),
     `${st} ${g.entry}(PSIn i)`,
     '{',

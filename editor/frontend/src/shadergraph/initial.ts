@@ -1,11 +1,11 @@
 // ============================================================
 //  新しく作るシェーダーのノードの、最初の形。宣言にあるもので、すぐ見える絵になるように組む
 //    メッシュ   色 = 基本色 × テクスチャ × 物体の色 (照らすのは、出力が 1 つのときだけ)、法線、ライトのマスク
-//               トゥーンなら、明るさを Toon ノードで 2 段に分けて掛ける
+//               トゥーンなら、最初の平行光源の当たり方を Toon ノードで 2 段に分けて掛ける
 //    全画面     最初の色のテクスチャをそのまま出す
 // ============================================================
 import { addNode, connect, OUT, patchNode, type PinRef, type ShaderGraph, type ShaderNode } from './graph';
-import { canLight, type ShaderContext } from './nodes';
+import type { ShaderContext } from './nodes';
 import { baseOf, dimOf } from './types';
 import { tr } from '../i18n';
 
@@ -53,37 +53,41 @@ export function initialGraph(head: Pick<ShaderGraph, 'shader' | 'io' | 'vs' | 'e
       link(f, [m, 'b']);
       at = [m, 'v'];
     });
-    const lit = c.varyings.some((v) => /world.*pos/i.test(v.name));
-    if (toon) {
-      if (outputs.length !== 1 || !canLight(c)) throw new Error(tr('toonNotPossible'));
-      const t = add(670, 260, { kind: 'toon' });
-      link([add(450, 300, { kind: 'lighting' }), 'brightness'], [t, 'x']);
-      const m = add(900, 120, { kind: 'mul' });
-      link(at, [m, 'a']);
-      link([t, 'v'], [m, 'b']);
-      at = [m, 'v'];
-    } else if (outputs.length === 1 && normal && lit) {
-      // 手書きの描画ノードと同じ: 0.25 + 0.75 × つないだライト全部の明るさ
-      const s = add(450, 300, { kind: 'lighting' });
-      const l = add(670, 240, { kind: 'lerp', values: { a: [0.25], b: [1] } });
-      link([s, 'diffuse'], [l, 't']);
-      const m = add(900, 120, { kind: 'mul' });
-      link(at, [m, 'a']);
-      link([l, 'v'], [m, 'b']);
-      at = [m, 'v'];
-    } else if (outputs.length === 1 && normal && has('gLightDir')) {
+    const sun = c.lights?.find((l) => l.id === 'directional');
+    const gives = (name: string) => !!sun?.params.some((p) => p.name === name);
+    if (toon && (outputs.length !== 1 || !normal || !sun)) throw new Error(tr('toonNotPossible'));
+    if (outputs.length === 1 && normal && (sun || has('gLightDir'))) {
+      // 面の向きと、光へ向かう向き (ライトの direction は光の進む向きなので、逆にする) の内積
+      const light = sun ? add(0, 440, { kind: 'light', name: sun.id }) : add(0, 440, { kind: 'var', name: 'gLightDir' });
+      const flip = add(230, 470, { kind: 'negate' });
+      link([light, sun ? 'direction' : 'rgb'], [flip, 'x']);
       const d = add(450, 390, { kind: 'dot' });
       link([add(230, 380, { kind: 'varying', name: normal.name }), 'v'], [d, 'a']);
-      const flip = add(230, 470, { kind: 'negate' });
-      link([add(0, 440, { kind: 'var', name: 'gLightDir' }), 'rgb'], [flip, 'x']);
       link([flip, 'v'], [d, 'b']);
-      const s = add(670, 390, { kind: 'saturate' });
-      link([d, 'v'], [s, 'x']);
-      const l = add(670, 240, { kind: 'lerp', values: { a: [0.25], b: [1] } });
-      link([s, 'v'], [l, 't']);
-      const m = add(900, 120, { kind: 'mul' });
+      let shade: PinRef;
+      if (toon) {
+        const t = add(670, 260, { kind: 'toon' });
+        link([d, 'v'], [t, 'x']);
+        shade = [t, 'v'];
+      } else {
+        const s = add(670, 390, { kind: 'saturate' });
+        link([d, 'v'], [s, 'x']);
+        let bright: PinRef = [s, 'v'];
+        for (const [i, name] of ['color', 'intensity'].filter(gives).entries()) {
+          const m = add(890 + i * 220, 390 + i * 60, { kind: 'mul' });
+          link(bright, [m, 'a']);
+          link([light, `params.${name}`], [m, 'b']);
+          bright = [m, 'v'];
+        }
+        const l = add(1330, 260, { kind: 'lerp', values: { a: [0.25], b: [1] } });
+        link(bright, [l, 't']);
+        shade = [l, 'v'];
+      }
+      const right = toon ? 900 : 1550;
+      g = patchNode(g, OUT, { x: right + 220 });
+      const m = add(right, 120, { kind: 'mul' });
       link(at, [m, 'a']);
-      link([l, 'v'], [m, 'b']);
+      link(shade, [m, 'b']);
       at = [m, 'v'];
     }
     // ほかの出力もあるとき (G-Buffer) のアルファは、色ではなく別の値 (金属度など) に使う。0 にしておく
