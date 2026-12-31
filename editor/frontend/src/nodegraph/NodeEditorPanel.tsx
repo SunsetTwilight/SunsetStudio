@@ -553,7 +553,7 @@ function NodeEditor() {
   };
 
   // 線の端をドラッグして、別の〇へつなぎ替える
-  const onConnectRef = useRef<(c: Connection) => void>(() => {});
+  const onConnectRef = useRef<(c: Connection, moved?: JsonObject) => void>(() => {});
   const onReconnect = useCallback(
     (old0: Edge, c0: Connection) => {
       const [old, c] = [{ ...old0, ...realLink(old0) }, realLink(c0)];
@@ -568,8 +568,9 @@ function NodeEditor() {
         return;
       }
       if (!graph || (c.target === old.target && c.targetHandle === old.targetHandle)) return;
-      if (c.targetHandle === 'in:new' || isViewId(c.source)) return onConnectRef.current(c); // 〇を足してつなぐ (元の線は残る)
+      if (isViewId(c.source)) return onConnectRef.current(c);
       const rest = removeEdges(graph.graph, [old.id], typeOf);
+      if (c.targetHandle === 'in:new') return onConnectRef.current(c, rest); // 元の線を外したグラフに、〇を足してつなぐ (足せなければ元のまま)
       const r = connectSource(rest, c.source, c.target, c.targetHandle ?? '') ?? connect(rest, c.source, c.sourceHandle ?? '', c.target, c.targetHandle ?? '', typeOf);
       if ('error' in r) return setStatus({ kind: 'error', text: r.error });
       void apply(r.graph, msg('relinkLabel', r.label));
@@ -792,9 +793,11 @@ function NodeEditor() {
     [graph, model, portTypes, apply, flow, nodes, linkMesh, meshView, picked, view, typeOf],
   );
 
+  // moved: 線のつなぎ替えのとき、元の線を外したグラフ
   const onConnect = useCallback(
-    (c0: Connection) => {
+    (c0: Connection, moved?: JsonObject) => {
       if (!graph) return;
+      const base = moved ?? graph.graph;
       const c = realLink(c0);
       if (parseLightId(c.source) !== null) return linkLightRef.current(c.source, c.target);
       if (isMeshSource(c.source)) return meshView ? linkMeshTo(meshSource(meshView, c.source, c.sourceHandle ?? 'out', picked), c.target) : undefined;
@@ -815,10 +818,10 @@ function NodeEditor() {
       const src = parseSourceId(c.source);
       if (src && toNew) {
         const link = src.kind === 'const' ? `const:${src.name}` : src.name;
-        return requestPort({ pass: c.target.slice(5), kind: src.kind === 'sampler' ? 'sampler' : 'constant', name: src.kind === 'builtin' ? `${src.name}Constants` : src.name, link });
+        return requestPort({ pass: c.target.slice(5), kind: src.kind === 'sampler' ? 'sampler' : 'constant', name: src.kind === 'builtin' ? `${src.name}Constants` : src.name, link, graph: moved });
       }
       if (src) {
-        const linked = connectSource(graph.graph, c.source, c.target, c.targetHandle ?? '');
+        const linked = connectSource(base, c.source, c.target, c.targetHandle ?? '');
         if (linked) void apply(linked.graph, linked.label);
         return;
       }
@@ -826,13 +829,13 @@ function NodeEditor() {
       if (toNew && sp?.kind === 'pass' && tp?.kind === 'pass') {
         const d = model?.nodes.find((n) => n.id === c.target)?.data;
         const copy = d?.kind === 'pass' && d.type === 'Copy';
-        const r = connectNewInput(graph.graph, sp.name, c.sourceHandle ?? '', tp.name, typeOf, copy ? 'CopySrc' : undefined);
+        const r = connectNewInput(base, sp.name, c.sourceHandle ?? '', tp.name, typeOf, copy ? 'CopySrc' : undefined);
         if ('error' in r) return setStatus({ kind: 'error', text: r.error });
         if (copy) return void apply(r.graph, msg('connectLabel', r.label));
         return requestPort({ pass: tp.name, kind: 'input', name: r.res, link: r.res, graph: r.graph });
       }
       const from = model?.nodes.find((n) => n.id === c.source)?.data;
-      if (from?.kind === 'resource' && from.resKind === 'texture' && !isWritten(graph.graph, from.name))
+      if (from?.kind === 'resource' && from.resKind === 'texture' && !isWritten(base, from.name))
         return setStatus({ kind: 'error', text: tr('textureStillEmpty', from.name, from.name) });
       // 「＋」につないだら、シェーダーに宣言を書き足して〇を作る (Copy のパスと、深度に書く出力は宣言がいらない)
       const passName = parseNodeId(toNew ? c.target : c.source);
@@ -841,9 +844,9 @@ function NodeEditor() {
       if (passName && resName && pd?.kind === 'pass' && pd.type !== 'Copy' && (toNew || c.sourceHandle === 'out:new')) {
         const res = model?.nodes.find((n) => n.id === `res:${resName.name}`)?.data;
         const depth = res?.kind === 'resource' && res.format.startsWith('D');
-        if (toNew || !depth) return requestPort({ pass: passName.name, kind: toNew ? 'input' : 'output', name: resName.name.replace(/^\$/, ''), link: resName.name });
+        if (toNew || !depth) return requestPort({ pass: passName.name, kind: toNew ? 'input' : 'output', name: resName.name.replace(/^\$/, ''), link: resName.name, graph: moved });
       }
-      const r = connect(graph.graph, c.source, c.sourceHandle ?? '', c.target, c.targetHandle ?? '', typeOf);
+      const r = connect(base, c.source, c.sourceHandle ?? '', c.target, c.targetHandle ?? '', typeOf);
       if ('error' in r) return setStatus({ kind: 'error', text: r.error });
       const label = msg('connectLabel', r.label);
       // 新しい入力 (「+ 入力」へつないだ) は、パイプラインのテーブルが足りなければ広げてから送る
