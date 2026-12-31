@@ -16,10 +16,12 @@ import type { LightTypeInfo, SceneObjectJson } from '../bridge/protocol';
 import { addObject, applyScene, duplicateObject, loadScene, newObject, removeObject, sceneTree, toHex, updateObject } from '../state/scene';
 import { studioStore, useStudio } from '../state/store';
 import { listenAll } from '../state/windows';
+import { msg, plain, useTr } from '../i18n';
 
 type Status = { kind: 'idle' | 'busy' | 'ok' | 'error'; text: string };
 
 export function ScenePanel() {
+  const tr = useTr();
   const info = useStudio((s) => s.scene);
   const library = useStudio((s) => s.library);
   const lightTypes = useStudio((s) => s.lightTypes);
@@ -29,7 +31,7 @@ export function ScenePanel() {
   const lightColor = (o: SceneObjectJson) => lightParam(o, lightTypes.find((t) => t.id === o.light?.type), 'color');
   const modelLabel = (model: string) => {
     const a = assetOfModel(library, model);
-    return a ? assetName(a.path) : model.startsWith('asset:') ? '(ないモデル)' : model.replace(/^builtin:/, '');
+    return a ? assetName(a.path) : model.startsWith('asset:') ? tr('missingModel') : model.replace(/^builtin:/, '');
   };
   const selection = useStudio((s) => s.selection);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -73,36 +75,36 @@ export function ScenePanel() {
     return listenAll('keydown', onKey);
   });
 
-  if (!isConnected()) return <div className="panel"><div className="placeholder">エディターの中で表示されます</div></div>;
-  if (!info) return <div className="panel"><div className="placeholder">シーンを読み込んでいます…</div></div>;
+  if (!isConnected()) return <div className="panel"><div className="placeholder">{tr('onlyInEditor')}</div></div>;
+  if (!info) return <div className="panel"><div className="placeholder">{tr('sceneLoading')}</div></div>;
   const scene = info.scene;
   const rows = sceneTree(scene, collapsed);
   const selected = scene.objects.find((o) => o.id === selectedId);
 
   const addLight = async (t: LightTypeInfo) => {
     const l = newLight(scene, t, selected ? selected.parent : null);
-    if (await apply(`${l.name} を追加`, addObject(scene, l))) studioStore.select({ kind: 'object', id: l.id });
+    if (await apply(msg('addName', l.name), addObject(scene, l))) studioStore.select({ kind: 'object', id: l.id });
   };
   const add = async () => {
     const obj = newObject(scene);
     if (selected) obj.parent = selected.parent;
-    if (await apply(`${obj.id} を追加`, addObject(scene, obj))) studioStore.select({ kind: 'object', id: obj.id });
+    if (await apply(msg('addName', obj.id), addObject(scene, obj))) studioStore.select({ kind: 'object', id: obj.id });
   };
   const duplicate = async () => {
     if (!selected) return;
     const r = duplicateObject(scene, selected.id);
-    if (r && (await apply(`${selected.name} を複製`, r.scene))) studioStore.select({ kind: 'object', id: r.id });
+    if (r && (await apply(msg('duplicateName', selected.name), r.scene))) studioStore.select({ kind: 'object', id: r.id });
   };
   async function remove() {
     if (!selected) return;
-    if (await apply(`${selected.name} を削除`, removeObject(scene, selected.id))) studioStore.select(null);
+    if (await apply(msg('deleteName', selected.name), removeObject(scene, selected.id))) studioStore.select(null);
   }
   const save = async () => {
     try {
       await call('scene.save');
       const cur = studioStore.get().scene;
       if (cur) studioStore.setScene({ ...cur, dirty: false });
-      setStatus({ kind: 'ok', text: `保存しました (${info.file})` });
+      setStatus({ kind: 'ok', text: tr('savedTo', info.file) });
     } catch (e) {
       setStatus({ kind: 'error', text: errorText(e) });
     }
@@ -115,32 +117,32 @@ export function ScenePanel() {
           {info.file}
           {info.dirty ? ' ●' : ''}
         </span>
-        <span className="muted">{scene.objects.length} 個</span>
+        <span className="muted">{scene.objects.length}{tr('itemCountSuffix')}</span>
         <span className="spacer" />
-        <button onClick={() => void add()} title="立方体を加える (選んでいる物と同じ親に)">＋ 立方体</button>
+        <button onClick={() => void add()} title={tr('addCubeTitle')}>{tr('addCube')}</button>
         <select
           className="scene-add-light"
           value=""
-          title="ライトを加える (選んでいる物と同じ親に。種類は lights/*.light.json)"
+          title={tr('addLightTitle')}
           onFocus={() => void loadLightTypes()}
           onChange={(e) => {
             const t = lightTypes.find((x) => x.id === e.target.value);
             if (t) void addLight(t);
           }}
         >
-          <option value="">＋ ライト</option>
+          <option value="">{tr('addLight')}</option>
           {lightTypes.map((t) => (
             <option key={t.id} value={t.id} disabled={!!t.error}>
               {t.label}
             </option>
           ))}
         </select>
-        <button onClick={() => void duplicate()} disabled={!selected} title="選んでいる物を複製する">複製</button>
-        <button onClick={() => void remove()} disabled={!selected} title="選んでいる物を消す (Delete)。子は親につなぎ直す">削除</button>
-        <button onClick={() => void save()} title="シーンのファイルに書く">保存</button>
+        <button onClick={() => void duplicate()} disabled={!selected} title={tr('duplicateTitle')}>{tr('duplicate')}</button>
+        <button onClick={() => void remove()} disabled={!selected} title={tr('deleteTitle')}>{tr('delete')}</button>
+        <button onClick={() => void save()} title={tr('writeSceneFile')}>{tr('save')}</button>
       </header>
       {info.error && <div className="inspector-status error">{info.error}</div>}
-      {status.text && <div className={`inspector-status ${status.kind}`}>{status.text}</div>}
+      {status.text && <div className={`inspector-status ${status.kind}`}>{plain(status.text)}</div>}
       <div className="scene-body">
         {rows.map(({ obj, depth, hasChildren }) => (
           <div
@@ -167,20 +169,20 @@ export function ScenePanel() {
               style={{ background: toHex(obj.light ? lightColor(obj) : obj.color) }}
             />
             <span className="scene-name">{obj.name || obj.id}</span>
-            <span className="scene-model muted">{obj.light ? `ライト: ${lightTypeLabel(lightTypes, obj.light.type)}` : modelLabel(obj.model)}</span>
+            <span className="scene-model muted">{obj.light ? tr('lightColon', lightTypeLabel(lightTypes, obj.light.type)) : modelLabel(obj.model)}</span>
             <button
               className="scene-eye"
-              title={obj.visible ? '表示中 (クリックで隠す)' : '非表示 (クリックで表示)'}
+              title={obj.visible ? tr('visibleTitle') : tr('hiddenTitle')}
               onClick={(e) => {
                 e.stopPropagation();
-                void apply(`${obj.name} を${obj.visible ? '隠す' : '表示'}`, updateObject(scene, obj.id, { visible: !obj.visible }));
+                void apply(msg('setVisible', obj.name, obj.visible ? msg('hide') : msg('show')), updateObject(scene, obj.id, { visible: !obj.visible }));
               }}
             >
               {obj.visible ? '◉' : '○'}
             </button>
           </div>
         ))}
-        {rows.length === 0 && <div className="placeholder">物体がありません (＋ 立方体で加える)</div>}
+        {rows.length === 0 && <div className="placeholder">{tr('noObjects')}</div>}
       </div>
     </div>
   );

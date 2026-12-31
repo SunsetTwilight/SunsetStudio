@@ -3,6 +3,7 @@
 //  (GPU / webview 不要)
 // ============================================================
 #include <doctest/doctest.h>
+#include "services/Language.h"
 #include "services/LightTypes.h"
 #include "services/PassLinkage.h"
 #include "services/Scene.h"
@@ -231,4 +232,25 @@ TEST_CASE("影: 平行光源の影の行列は、すべての箱を 0〜1 の深
 	CHECK(transformPoint(down, { 0, 3, 0 })[2] < transformPoint(down, { 0, 0, 0 })[2]);
 	// 箱がなければ単位行列
 	CHECK(directionalShadowMatrix(dir, {})[0] == 1.0f);
+}
+
+TEST_CASE("ライトの種類: 言語ごとの表示名")
+{
+	Json json = k_Spot;
+	json["labels"] = { { "en", "Spot" } };
+	json["params"][0]["label"]  = "色";
+	json["params"][0]["labels"] = { { "en", "Color" } };
+	LightTypeDef t;
+	LightTypeDiagnostics diag;
+	REQUIRE(lightTypeFromJson("spot", json, t, diag));
+	CHECK(diag.warnings.empty());
+	CHECK(lightTypeToJson(t)["label"] == "スポット");   // 日本語の名前がなければ label
+	setCurrentLanguage(Language::English);
+	const Json english = lightTypeToJson(t);
+	setCurrentLanguage(Language::Japanese);
+	CHECK(english["label"] == "Spot");
+	CHECK(english["params"][0]["label"] == "Color");
+	CHECK(english["params"][1]["label"] == "intensity");
+	json["labels"] = "Spot";
+	CHECK_FALSE(lightTypeFromJson("spot", json, t, diag));
 }

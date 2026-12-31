@@ -159,7 +159,7 @@ namespace Studio
 			m_scene.dirty = true;
 			++m_scene.revision;
 			pushSceneToRenderer();
-			recordEdit({ (o.name.empty() ? o.id : o.name) + (moved ? ": 移動" : turned ? ": 回転" : ": 拡大"), "scene", m_scene.file,
+			recordEdit({ tr(moved ? Msg::EditMoved : turned ? Msg::EditRotated : Msg::EditScaled, o.name.empty() ? o.id : o.name), "scene", m_scene.file,
 			             std::move(before), sceneToJson(m_scene.data) });
 			emitSceneChanged();
 			return;
@@ -248,7 +248,7 @@ namespace Studio
 				m_scene.selection.clear();
 			}
 			pushSceneToRenderer();
-			recordEdit({ p.value("label", std::string("シーンを編集")), "scene", m_scene.file, std::move(before), std::move(after) });
+			recordEdit({ editLabel(p, tr(Msg::EditScene)), "scene", m_scene.file, std::move(before), std::move(after) });
 			emitSceneChanged();
 			r.ok({ { "revision", m_scene.revision }, { "dirty", m_scene.dirty }, { "warnings", diag.warnings } });
 		});

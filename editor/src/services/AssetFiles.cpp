@@ -375,16 +375,16 @@ void main(uint3 id : SV_DispatchThreadID)
 	const std::vector<AssetTemplate>& assetTemplates()
 	{
 		static const std::vector<AssetTemplate> list = {
-			{ "shader.fullscreen.ps", "shader",   "全画面の PS",        "shaders",   ".ps.hlsl", "ps", "テクスチャを読んで全画面に描く (Lighting / Composite のようなパス)" },
-			{ "shader.raster.vs",     "shader",   "メッシュの VS",      "shaders",   ".vs.hlsl", "vs", "頂点を変換する (GBuffer のようなパス)" },
-			{ "shader.raster.ps",     "shader",   "メッシュの PS",      "shaders",   ".ps.hlsl", "ps", "メッシュの色を出す" },
-			{ "shader.compute.cs",    "shader",   "Compute",            "shaders",   ".cs.hlsl", "cs", "テクスチャを読んで UAV に書く" },
-			{ "shader.draw.vs",       "shader",   "描画ノードの VS",    "shaders",   ".vs.hlsl", "vs", "メッシュの頂点を変換する (位置 / 法線 / UV を渡す)" },
-			{ "shader.draw.ps",       "shader",   "描画ノードの PS",    "shaders",   ".ps.hlsl", "ps", "基本色 × テクスチャ × 物体の色をシーンのライトで照らす (基本色とテクスチャは物体ごとに設定できる)" },
-			{ "pipeline.fullscreen",  "pipeline", "全画面のパイプライン", "pipelines", ".json",    "",   "fullscreen.vs.hlsl + 選んだ PS、SRV 1 つ" },
-			{ "pipeline.compute",     "pipeline", "Compute のパイプライン", "pipelines", ".json",    "",   "選んだ CS、SRV 1 つ + UAV 1 つ" },
-			{ "pipeline.draw",        "pipeline", "描画ノードのパイプライン", "pipelines", ".json",    "",   "選んだ VS / PS、物体 (b0)、フレーム (b1)、ライト (b2)、物体ごとのリソース (b3 の定数と t0 のテクスチャ)" },
-			{ "pipeline.draw.nodepth", "pipeline", "描画ノードのパイプライン (深度なし)", "pipelines", ".json", "", "上と同じで深度を使わない (いつも手前に重ねるとき)" },
+			{ "shader.fullscreen.ps", "shader",   tr(Msg::TemplateFullscreenPs),        "shaders",   ".ps.hlsl", "ps", tr(Msg::TemplateFullscreenPsNote) },
+			{ "shader.raster.vs",     "shader",   tr(Msg::TemplateRasterVs),      "shaders",   ".vs.hlsl", "vs", tr(Msg::TemplateRasterVsNote) },
+			{ "shader.raster.ps",     "shader",   tr(Msg::TemplateRasterPs),      "shaders",   ".ps.hlsl", "ps", tr(Msg::TemplateRasterPsNote) },
+			{ "shader.compute.cs",    "shader",   tr(Msg::TemplateComputeCs),            "shaders",   ".cs.hlsl", "cs", tr(Msg::TemplateComputeCsNote) },
+			{ "shader.draw.vs",       "shader",   tr(Msg::TemplateDrawVs),    "shaders",   ".vs.hlsl", "vs", tr(Msg::TemplateDrawVsNote) },
+			{ "shader.draw.ps",       "shader",   tr(Msg::TemplateDrawPs),    "shaders",   ".ps.hlsl", "ps", tr(Msg::TemplateDrawPsNote) },
+			{ "pipeline.fullscreen",  "pipeline", tr(Msg::TemplatePipelineFullscreen), "pipelines", ".json",    "",   tr(Msg::TemplatePipelineFullscreenNote) },
+			{ "pipeline.compute",     "pipeline", tr(Msg::TemplatePipelineCompute), "pipelines", ".json",    "",   tr(Msg::TemplatePipelineComputeNote) },
+			{ "pipeline.draw",        "pipeline", tr(Msg::TemplatePipelineDraw), "pipelines", ".json",    "",   tr(Msg::TemplatePipelineDrawNote) },
+			{ "pipeline.draw.nodepth", "pipeline", tr(Msg::TemplatePipelineDrawNoDepth), "pipelines", ".json", "", tr(Msg::TemplatePipelineDrawNoDepthNote) },
 		};
 		return list;
 	}

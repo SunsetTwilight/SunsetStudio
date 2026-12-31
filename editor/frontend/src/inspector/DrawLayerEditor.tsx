@@ -20,6 +20,7 @@ import {
   withSlotLayers,
 } from '../state/layers';
 import { useStudio } from '../state/store';
+import { msg, useTr } from '../i18n';
 
 interface Props {
   scene: SceneJson;
@@ -33,30 +34,31 @@ const OBJECT = '__object';
 const NONE = '__none';
 
 export function DrawLayerEditor({ scene, obj, slots, apply }: Props) {
+  const tr = useTr();
   const graph = useStudio((s) => s.graph);
   const available = graphDrawLayers(graph?.graph);
   const layers = objectDrawLayers(obj);
-  const setObject = (next: string[] | undefined, label: string) => void apply(withObjectLayers(scene, obj.id, next), `描画レイヤー: ${label}`);
+  const setObject = (next: string[] | undefined, label: string) => void apply(withObjectLayers(scene, obj.id, next), msg('drawLayerColon', label));
   const setSlot = (slot: string, next: string[] | undefined, label: string) =>
-    void apply(withSlotLayers(scene, obj.id, slot, next), `${slot} の描画レイヤー: ${label}`);
+    void apply(withSlotLayers(scene, obj.id, slot, next), msg('slotDrawLayerColon', slot, label));
 
   return (
     <>
-      <div className="form-section muted" title="この物体のメッシュを描く描画ノード (グラフの drawList の layer)。影は「影を落とす」で決まる">
-        描画レイヤー
+      <div className="form-section muted" title={tr('drawLayerTitle')}>
+        {tr('drawLayer')}
       </div>
       <div className="form-row">
-        <span className="form-label">物体</span>
+        <span className="form-label">{tr('object')}</span>
         <LayerRows
           layers={obj.layers ?? null}
           effective={layers}
           special={obj.layers === undefined ? DEFAULT : NONE}
           specials={[
-            { value: DEFAULT, label: `既定 (${DEFAULT_DRAW_LAYER})` },
-            { value: NONE, label: '(なし: どこにも描かない)' },
+            { value: DEFAULT, label: tr('defaultParen', DEFAULT_DRAW_LAYER) },
+            { value: NONE, label: tr('noneDrawnNowhere') },
           ]}
           available={available}
-          onSpecial={(v) => (v === DEFAULT ? setObject(undefined, `既定 (${DEFAULT_DRAW_LAYER}) に戻す`) : setObject([], 'なし'))}
+          onSpecial={(v) => (v === DEFAULT ? setObject(undefined, msg('backToDefault', DEFAULT_DRAW_LAYER)) : setObject([], msg('none')))}
           onLayers={setObject}
         />
       </div>
@@ -66,17 +68,17 @@ export function DrawLayerEditor({ scene, obj, slots, apply }: Props) {
         return (
           <div key={slot}>
             <div className="form-row">
-              <span className="form-label" title={`${slot}: このスロット (サブメッシュ) だけ別の描画ノードで描く`}>{slot}</span>
+              <span className="form-label" title={tr('slotLayerTitle', slot)}>{slot}</span>
               <LayerRows
                 layers={override ?? null}
                 effective={override ?? layers}
                 special={override === undefined ? OBJECT : NONE}
                 specials={[
-                  { value: OBJECT, label: '物体と同じ' },
-                  { value: NONE, label: '(なし: どこにも描かない)' },
+                  { value: OBJECT, label: tr('sameAsObject') },
+                  { value: NONE, label: tr('noneDrawnNowhere') },
                 ]}
                 available={available}
-                onSpecial={(v) => (v === OBJECT ? setSlot(slot, undefined, '物体と同じに戻す') : setSlot(slot, [], 'なし'))}
+                onSpecial={(v) => (v === OBJECT ? setSlot(slot, undefined, msg('backToSameAsObject')) : setSlot(slot, [], msg('none')))}
                 onLayers={(next, label) => setSlot(slot, next, label)}
               />
             </div>
@@ -89,7 +91,8 @@ export function DrawLayerEditor({ scene, obj, slots, apply }: Props) {
 }
 
 function UndrawnNote() {
-  return <div className="inspector-status error">どの描画ノードにも入りません (ビューポートではピンクで表示)</div>;
+  const tr = useTr();
+  return <div className="inspector-status error">{tr('inNoDrawNode')}</div>;
 }
 
 interface RowsProps {
@@ -104,19 +107,20 @@ interface RowsProps {
 
 // 1 行に 1 つのドロップダウン。最後の行の横に「＋」、2 行以上なら各行に「×」 (ない所は空けて、行の幅をそろえる)
 function LayerRows({ layers, effective, special, specials, available, onSpecial, onLayers }: RowsProps) {
+  const tr = useTr();
   const next = nextUnusedLayer(effective, available);
   const add = (
     <button
       className="draw-layer-add"
       disabled={!next}
-      onClick={() => next && onLayers([...effective, next], `${next} を足す`)}
-      title={next ? `描画ノードを足す (${next})` : '足せるレイヤーがありません'}
+      onClick={() => next && onLayers([...effective, next], msg('addToName', next))}
+      title={next ? tr('addDrawNodeName', next) : tr('noLayersToAdd')}
     >
       ＋
     </button>
   );
   const option = (a: DrawLayerInfo) => (
-    <option key={a.layer} value={a.layer} title={`描くノード: ${a.passes.join(', ')}`}>
+    <option key={a.layer} value={a.layer} title={tr('drawingNodes', a.passes.join(', '))}>
       {a.passes.length === 1 && a.passes[0] === a.layer ? a.layer : `${a.layer} (${a.passes.join(', ')})`}
     </option>
   );
@@ -162,11 +166,11 @@ function LayerRows({ layers, effective, special, specials, available, onSpecial,
                   </option>
                 ))}
               {available.filter((a) => a.layer === layer || !layers.includes(a.layer)).map(option)}
-              {!known && <option value={layer}>{layer} (グラフにない)</option>}
+              {!known && <option value={layer}>{layer}{tr('notInGraph')}</option>}
             </select>
             {i === layers.length - 1 ? add : <span className="draw-layer-spacer" />}
             {layers.length > 1 ? (
-              <button className="draw-layer-remove" onClick={() => onLayers(removeLayerAt(layers, i), `${layer} を外す`)} title={`${layer} を外す`}>
+              <button className="draw-layer-remove" onClick={() => onLayers(removeLayerAt(layers, i), msg('removeName', layer))} title={tr('removeName', layer)}>
                 ×
               </button>
             ) : (

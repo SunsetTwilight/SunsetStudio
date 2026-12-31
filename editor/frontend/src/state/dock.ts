@@ -16,6 +16,7 @@ import { errorText } from './graph';
 import { studioStore } from './store';
 import { trackPopout } from './windows';
 import { resultLabel } from '../nodegraph/results';
+import { tr, type MsgId } from '../i18n';
 
 let dockApi: DockviewApi | null = null;
 
@@ -24,63 +25,82 @@ export function setDockApi(api: DockviewApi | null) {
   patchWindowOpen(); // 保存した配置の popout を開き直すときにも要る
 }
 
-export const PANEL_TITLES: Record<string, string> = {
-  viewport: 'ビューポート',
-  graph: 'レンダーグラフ',
-  inspector: 'インスペクター',
-  log: 'ログ',
-  viewer: 'リソースビューアー',
-  nodes: 'ノードエディター',
-  scene: 'シーン',
-  library: 'ライブラリ',
+export const PANEL_TITLES: Record<string, MsgId> = {
+  viewport: 'panelViewport',
+  graph: 'panelGraph',
+  inspector: 'panelInspector',
+  log: 'panelLog',
+  viewer: 'panelViewer',
+  nodes: 'panelNodes',
+  scene: 'scene',
+  library: 'panelLibrary',
 };
+
+const panelTitle = (id: string) => (PANEL_TITLES[id] ? tr(PANEL_TITLES[id]) : id);
+
+// タブの題名を今の言語にする。題名はレイアウトと一緒に保存されるので、復元したときと言語を変えたときに呼ぶ
+export function retitlePanels(api: DockviewApi | null = dockApi) {
+  for (const p of api?.panels ?? []) {
+    const params = (p.params ?? {}) as { resource?: string; after?: string; group?: string };
+    const title = PANEL_TITLES[p.id]
+      ? panelTitle(p.id)
+      : p.id.startsWith(PIPELINE_PREFIX)
+        ? pipelineTitle(p.id.slice(PIPELINE_PREFIX.length))
+        : p.id.startsWith(PREVIEW_PREFIX) && params.resource
+          ? previewTitle(params.resource, params.after, params.group)
+          : p.title;
+    if (title && title !== p.title) p.api.setTitle(title);
+  }
+}
+const pipelineTitle = (path: string) => tr('pipelineColon', path.slice(path.lastIndexOf('/') + 1));
+const previewTitle = (resource: string, after = '', group = '') => tr('previewTitle', resultLabel({ resource, after, group }));
 
 // 既定のレイアウト
 export function defaultLayout(api: DockviewApi) {
-  api.addPanel({ id: 'viewport', component: 'viewport', title: 'ビューポート' });
+  api.addPanel({ id: 'viewport', component: 'viewport', title: tr('panelViewport') });
   api.addPanel({
     id: 'graph',
     component: 'graph',
-    title: 'レンダーグラフ',
+    title: tr('panelGraph'),
     position: { referencePanel: 'viewport', direction: 'left' },
     initialWidth: 300,
   });
   api.addPanel({
     id: 'scene',
     component: 'scene',
-    title: 'シーン',
+    title: tr('scene'),
     position: { referencePanel: 'graph', direction: 'within' },
   });
   api.addPanel({
     id: 'library',
     component: 'library',
-    title: 'ライブラリ',
+    title: tr('panelLibrary'),
     position: { referencePanel: 'graph', direction: 'within' },
   });
   api.addPanel({
     id: 'inspector',
     component: 'inspector',
-    title: 'インスペクター',
+    title: tr('panelInspector'),
     position: { referencePanel: 'viewport', direction: 'right' },
     initialWidth: 380,
   });
   api.addPanel({
     id: 'nodes',
     component: 'nodes',
-    title: 'ノードエディター',
+    title: tr('panelNodes'),
     position: { referencePanel: 'viewport', direction: 'below' },
     initialHeight: 380,
   });
   api.addPanel({
     id: 'log',
     component: 'log',
-    title: 'ログ',
+    title: tr('panelLog'),
     position: { referencePanel: 'nodes', direction: 'within' },
   });
   api.addPanel({
     id: 'viewer',
     component: 'viewer',
-    title: 'リソースビューアー',
+    title: tr('panelViewer'),
     position: { referencePanel: 'nodes', direction: 'within' },
   });
   api.getPanel('nodes')?.api.setActive();
@@ -109,7 +129,7 @@ export function showPanel(id: string) {
     dockApi.addPanel({
       id,
       component: id,
-      title: PANEL_TITLES[id],
+      title: panelTitle(id),
       position: below ? { referencePanel: below.id, direction: 'above' } : right ? { referencePanel: right.id, direction: 'left' } : undefined,
     });
     return;
@@ -120,7 +140,7 @@ export function showPanel(id: string) {
   dockApi.addPanel({
     id,
     component: id,
-    title: PANEL_TITLES[id] ?? id,
+    title: panelTitle(id),
     position: ref ? { referencePanel: ref.id, direction: 'within' } : undefined,
   });
 }
@@ -208,7 +228,7 @@ export function openAssetTab(path: string) {
 }
 
 export function openPipelineTab(path: string) {
-  openEditorTab(PIPELINE_PREFIX + path, 'pipeline', `パイプライン: ${path.slice(path.lastIndexOf('/') + 1)}`, { id: path });
+  openEditorTab(PIPELINE_PREFIX + path, 'pipeline', pipelineTitle(path), { id: path });
 }
 
 // リソースのプレビューをタブで開く。同じリソースのタブがあれば前に出す。
@@ -227,7 +247,7 @@ export function openPreviewTab(resource: string, format: string, after = '', gro
   dockApi.addPanel({
     id,
     component: 'preview',
-    title: `プレビュー: ${resultLabel({ resource, after, group })}`,
+    title: previewTitle(resource, after, group),
     params: { resource, format, after, group },
     position: other
       ? { referencePanel: other.id, direction: 'within' }
@@ -256,7 +276,7 @@ export async function popoutPanel(id: string, at?: { x: number; y: number }): Pr
       });
       panel.api.close();
     } catch (e) {
-      logError(`プレビューを別ウィンドウにできません: ${errorText(e)}`);
+      logError(tr('previewPopoutFailed', errorText(e)));
     }
     return;
   }
@@ -266,7 +286,7 @@ export async function popoutPanel(id: string, at?: { x: number; y: number }): Pr
       const r = await call('viewport.float', { floating: true, ...(at ? { x: at.x, y: at.y, dpr: window.devicePixelRatio || 1 } : {}) });
       studioStore.setViewportFloating(r.floating);
     } catch (e) {
-      logError(`ビューポートを別ウィンドウにできません: ${errorText(e)}`);
+      logError(tr('viewportPopoutFailed', errorText(e)));
     }
     return;
   }
@@ -278,7 +298,7 @@ export async function popoutPanel(id: string, at?: { x: number; y: number }): Pr
   const left = at ? Math.round(at.x - width / 2) : window.screenX + 80;
   const top = at ? Math.round(at.y - 12) : window.screenY + 80;
   const ok = await dockApi.addPopoutGroup(panel, { popoutUrl: popoutUrl(), position: { left, top, width, height } });
-  if (!ok) logError(`${PANEL_TITLES[id] ?? id} を別ウィンドウにできませんでした`);
+  if (!ok) logError(tr('panelPopoutFailed', panelTitle(id)));
 }
 
 // タブ (またはグループ) をドラッグして、ウィンドウの外で離したら別ウィンドウにする

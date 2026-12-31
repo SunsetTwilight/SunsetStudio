@@ -15,10 +15,12 @@ import { errorText } from '../state/graph';
 import { assetKindLabel, ensureModel, loadLibrary, modelObject } from '../state/library';
 import { addObject, applyScene, loadScene } from '../state/scene';
 import { studioStore, useStudio } from '../state/store';
+import { msg, plain, useTr } from '../i18n';
 
 type Status = { kind: 'idle' | 'busy' | 'ok' | 'error'; text: string };
 
 export function LibraryPanel() {
+  const tr = useTr();
   const library = useStudio((s) => s.library);
   const selection = useStudio((s) => s.selection);
   const [selectedId, setSelectedId] = useState('');
@@ -28,19 +30,19 @@ export function LibraryPanel() {
     if (isConnected() && !library) void loadLibrary();
   }, [library]);
 
-  if (!isConnected()) return <div className="panel"><div className="placeholder">エディターの中で表示されます</div></div>;
-  if (!library) return <div className="panel"><div className="placeholder">ライブラリを読み込んでいます…</div></div>;
+  if (!isConnected()) return <div className="panel"><div className="placeholder">{tr('onlyInEditor')}</div></div>;
+  if (!library) return <div className="panel"><div className="placeholder">{tr('libraryLoading')}</div></div>;
 
   const importFile = async (mode: 'copy' | 'link') => {
-    setStatus({ kind: 'busy', text: mode === 'copy' ? '取り込んでいます…' : '参照を作っています…' });
+    setStatus({ kind: 'busy', text: mode === 'copy' ? tr('importing') : tr('linking') });
     try {
       const r = await call('library.import', { mode });
       if (r.canceled) return setStatus({ kind: 'idle', text: '' });
       await loadLibrary();
       if (r.id) setSelectedId(r.id);
-      const extra = r.copied?.length ? ` (ほかに ${r.copied.length} ファイルをコピー)` : '';
-      const warn = r.warnings?.length ? ` / 警告 ${r.warnings.length} (ログ)` : '';
-      setStatus({ kind: r.warnings?.length ? 'busy' : 'ok', text: `${mode === 'copy' ? '取り込みました' : '参照しました'}: ${r.path}${extra}${warn}` });
+      const extra = r.copied?.length ? tr('alsoCopied', r.copied.length) : '';
+      const warn = r.warnings?.length ? tr('warningsInLog', r.warnings.length) : '';
+      setStatus({ kind: r.warnings?.length ? 'busy' : 'ok', text: `${mode === 'copy' ? tr('imported') : tr('linked')}: ${r.path}${extra}${warn}` });
     } catch (e) {
       setStatus({ kind: 'error', text: errorText(e) });
     }
@@ -50,8 +52,8 @@ export function LibraryPanel() {
     try {
       const r = await call('library.refresh');
       await loadLibrary();
-      const parts = [r.created ? `新しいファイル ${r.created}` : '', r.reloaded.length ? `読み直し ${r.reloaded.length}` : ''].filter(Boolean);
-      setStatus({ kind: 'ok', text: `更新しました${parts.length ? ` (${parts.join('、')})` : ''}` });
+      const parts = [r.created ? tr('newFiles', r.created) : '', r.reloaded.length ? tr('reloadedCount', r.reloaded.length) : ''].filter(Boolean);
+      setStatus({ kind: 'ok', text: tr('refreshed', parts.length ? ` (${parts.join(', ')})` : '') });
     } catch (e) {
       setStatus({ kind: 'error', text: errorText(e) });
     }
@@ -59,24 +61,24 @@ export function LibraryPanel() {
 
   const place = async (target: LibraryAsset) => {
     // 境界を知るために先に読む (底を地面に合わせる)。読めなくても置く (原点に)
-    setStatus({ kind: 'busy', text: `${target.path} を読み込んでいます…` });
+    setStatus({ kind: 'busy', text: tr('loadingName', target.path) });
     const asset = (await ensureModel(target.id).catch(() => undefined)) ?? target;
     if (!studioStore.get().scene) await loadScene();
     const scene = studioStore.get().scene;
-    if (!scene) return setStatus({ kind: 'error', text: 'シーンを読めません' });
+    if (!scene) return setStatus({ kind: 'error', text: tr('sceneUnreadable') });
     const selected = selection?.kind === 'object' ? scene.scene.objects.find((o) => o.id === selection.id) : undefined;
     const obj = modelObject(scene.scene, asset, selected?.parent ?? null);
-    const err = await applyScene(addObject(scene.scene, obj), `${obj.name} を置く`);
+    const err = await applyScene(addObject(scene.scene, obj), msg('placeName', obj.name));
     if (err) return setStatus({ kind: 'error', text: err });
     studioStore.select({ kind: 'object', id: obj.id });
-    setStatus({ kind: 'ok', text: `シーンに置きました: ${obj.name} (${obj.id})` });
+    setStatus({ kind: 'ok', text: tr('placedInScene', obj.name, obj.id) });
   };
 
   const reimport = async (asset: LibraryAsset) => {
     try {
       await call('library.reimport', { id: asset.id });
       await loadLibrary();
-      setStatus({ kind: 'ok', text: `取り込み直しています: ${asset.path}` });
+      setStatus({ kind: 'ok', text: tr('reimportingName', asset.path) });
     } catch (e) {
       setStatus({ kind: 'error', text: errorText(e) });
     }
@@ -88,19 +90,19 @@ export function LibraryPanel() {
     <div className="panel library-panel">
       <header className="panel-header">
         <span className="panel-title">assets/</span>
-        <span className="muted">{library.assets.length} 個</span>
+        <span className="muted">{library.assets.length}{tr('itemCountSuffix')}</span>
         <span className="spacer" />
-        <button onClick={() => void importFile('copy')} title={`ファイルを assets/ にコピーして取り込む (${library.extensions.join(' ')})`}>
-          取り込む…
+        <button onClick={() => void importFile('copy')} title={tr('importTitle', library.extensions.join(' '))}>
+          {tr('importEllipsis')}
         </button>
-        <button onClick={() => void importFile('link')} title="コピーせず、外部のファイルを参照する (.meta だけを assets/ に作る)">
-          外部を参照…
+        <button onClick={() => void importFile('link')} title={tr('linkTitle')}>
+          {tr('linkEllipsis')}
         </button>
-        <button onClick={() => void refresh()} title="assets/ を読み直し、元のファイルが変わったモデルを取り込み直す">
-          更新
+        <button onClick={() => void refresh()} title={tr('libraryRefreshTitle')}>
+          {tr('refresh')}
         </button>
       </header>
-      {status.text && <div className={`inspector-status ${status.kind}`}>{status.text}</div>}
+      {status.text && <div className={`inspector-status ${status.kind}`}>{plain(status.text)}</div>}
       <div className="library-body">
         {library.assets.map((a) => (
           <div
@@ -111,14 +113,14 @@ export function LibraryPanel() {
               if (a.importer === 'model' && !a.missing && !a.model) void call('library.load', { id: a.id }).catch(() => {});
             }}
             onDoubleClick={() => a.importer === 'model' && !a.missing && void place(a)}
-            title={a.external ? `外部: ${a.source}` : a.path}
+            title={a.external ? tr('externalColon', a.source) : a.path}
           >
             <span className={`library-kind ${a.importer}`}>{assetKindLabel(a.importer)}</span>
             <span className="library-path">{a.path}</span>
-            {a.external && <span className="badge">外部</span>}
-            {a.missing && <span className="badge error">見つからない</span>}
-            {a.model?.status === 'loading' && <span className="badge">読み込み中</span>}
-            {a.model?.status === 'error' && <span className="badge error" title={a.model.error}>エラー</span>}
+            {a.external && <span className="badge">{tr('external')}</span>}
+            {a.missing && <span className="badge error">{tr('notFound')}</span>}
+            {a.model?.status === 'loading' && <span className="badge">{tr('loadingShort')}</span>}
+            {a.model?.status === 'error' && <span className="badge error" title={a.model.error}>{tr('error')}</span>}
             {a.importer === 'model' && !a.missing && (
               <button
                 className="library-place"
@@ -126,14 +128,14 @@ export function LibraryPanel() {
                   e.stopPropagation();
                   void place(a);
                 }}
-                title="シーンに置く (ダブルクリックでも)"
+                title={tr('placeTitle')}
               >
-                置く
+                {tr('place')}
               </button>
             )}
           </div>
         ))}
-        {library.assets.length === 0 && <div className="placeholder">アセットがありません (「取り込む…」で FBX / glTF / OBJ / PMX / PMD / 画像を加える)</div>}
+        {library.assets.length === 0 && <div className="placeholder">{tr('noAssets')}</div>}
       </div>
       {selected && <AssetDetails asset={selected} onReimport={() => void reimport(selected)} />}
     </div>
@@ -141,6 +143,7 @@ export function LibraryPanel() {
 }
 
 function AssetDetails({ asset, onReimport }: { asset: LibraryAsset; onReimport: () => void }) {
+  const tr = useTr();
   const info = asset.model?.info;
   const fmt = (v: number[]) => v.map((x) => Math.round(x * 1000) / 1000).join(', ');
   return (
@@ -151,34 +154,34 @@ function AssetDetails({ asset, onReimport }: { asset: LibraryAsset; onReimport: 
       </div>
       {asset.external && (
         <div className="form-row">
-          <span className="form-label">外部</span>
+          <span className="form-label">{tr('external')}</span>
           <span className="form-control muted text-selectable">{asset.source}</span>
         </div>
       )}
       <div className="form-row">
-        <span className="form-label">キャッシュ</span>
+        <span className="form-label">{tr('cache')}</span>
         <span className="form-control">
-          <span className={asset.cached ? '' : 'muted'}>{asset.cached ? '新しい' : 'まだ / 古い (使うときに作る)'}</span>
-          <button onClick={onReimport} disabled={asset.missing} title="キャッシュを消して取り込み直す">取り込み直す</button>
+          <span className={asset.cached ? '' : 'muted'}>{asset.cached ? tr('cacheFresh') : tr('cacheStale')}</span>
+          <button onClick={onReimport} disabled={asset.missing} title={tr('reimportTitle')}>{tr('reimport')}</button>
         </span>
       </div>
       {asset.model?.status === 'error' && <div className="inspector-status error">{asset.model.error}</div>}
       {info && (
         <>
           <div className="form-row">
-            <span className="form-label">形</span>
+            <span className="form-label">{tr('shape')}</span>
             <span className="form-control muted">
-              ノード {info.nodes}、メッシュ {info.meshes}、頂点 {info.vertices.toLocaleString()}、三角形 {info.triangles.toLocaleString()}
+              {tr('nodesSpace')}{info.nodes}{tr('meshesPart')}{info.meshes}{tr('verticesPart')}{info.vertices.toLocaleString()}{tr('trianglesPart')}{info.triangles.toLocaleString()}
             </span>
           </div>
           <div className="form-row">
-            <span className="form-label">ほか</span>
+            <span className="form-label">{tr('others')}</span>
             <span className="form-control muted">
-              スロット {info.slots}、スキン {info.skins}、モーフ {info.morphs} (読み込み {info.loadMs} ms)
+              {tr('slotsSpace')}{info.slots}{tr('skinsPart')}{info.skins}{tr('morphsPart')}{info.morphs}{tr('loadTimePart')}{info.loadMs} ms)
             </span>
           </div>
           <div className="form-row">
-            <span className="form-label">境界 (m)</span>
+            <span className="form-label">{tr('bounds')}</span>
             <span className="form-control muted">
               [{fmt(info.boundsMin)}] 〜 [{fmt(info.boundsMax)}]
             </span>
@@ -186,7 +189,7 @@ function AssetDetails({ asset, onReimport }: { asset: LibraryAsset; onReimport: 
         </>
       )}
       {asset.importer === 'model' && !info && asset.model?.status !== 'error' && (
-        <div className="muted library-hint">読み込んでいます…</div>
+        <div className="muted library-hint">{tr('loading')}</div>
       )}
     </div>
   );

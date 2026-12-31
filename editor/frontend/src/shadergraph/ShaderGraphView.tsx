@@ -23,6 +23,7 @@ import { generate, graphPathFor, isEdited, isGenerated, usesLights } from './gen
 import { addNode, canConnect, connect, copyNodes, graphText, linkId, linkTo, OUT, pasteNodes, patchNode, removeItems, setValue, type PinRef, type ShaderClip, type ShaderGraph } from './graph';
 import { evaluate, groupOf, inputPins, menuItems, titleOf, type MenuItem } from './nodes';
 import { ShaderActionsContext, ShaderNodeView, type ShaderActions, type ShaderNodeData } from './nodeViews';
+import { msg, useTr } from '../i18n';
 
 type XY = [number, number];
 type FlowNode = Node<ShaderNodeData>;
@@ -48,6 +49,7 @@ const FIT = { padding: { top: '56px', right: '48px', bottom: '48px', left: '56px
 let clipboard: ShaderClip | null = null;
 
 export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode, onLeave }: Props) {
+  const tr = useTr();
   const flow = useReactFlow();
   const flowStore = useStoreApi();
   const wrapper = useRef<HTMLDivElement>(null);
@@ -87,19 +89,19 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
       const { text } = generate(g, l.context);
       if (text === disk.current.hlsl) return setStatus((v) => (v.kind === 'error' ? { kind: 'idle', text: '' } : v));
       const file = await readText(g.shader);
-      if (!isGenerated(file)) return leaveRef.current(false, `${fileName(g.shader)} は手書きに切り替わっています`);
+      if (!isGenerated(file)) return leaveRef.current(false, tr('nowHandWritten', fileName(g.shader)));
       if (isEdited(file)) return setConflict(true);
       const r = await compileText(g, text);
       if (!r.ok) {
         const first = parseShaderMessages(r.messages).find((d) => d.severity === 'error');
-        return setStatus({ kind: 'error', text: `コンパイルできません。ビューポートは前のシェーダーのままです: ${first?.message ?? r.messages}` });
+        return setStatus({ kind: 'error', text: tr('compileFailedReason', first?.message ?? r.messages) });
       }
       await writeText(g.shader, text);
       const lights = usesLights(text) || usesLights(disk.current.hlsl);
       disk.current.hlsl = text;
       // ライトの定数をパイプラインとパスにつなぎ、外の Light の〇を合わせる
       if (lights) await syncPorts().then(loadPortTypes);
-      setStatus({ kind: 'ok', text: '保存して、ビューポートに反映しました' });
+      setStatus({ kind: 'ok', text: tr('savedAndApplied') });
     } catch (e) {
       setStatus({ kind: 'error', text: errorText(e) });
     } finally {
@@ -109,7 +111,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
         void flush();
       }
     }
-  }, []);
+  }, [tr]);
   const schedule = useCallback(() => {
     clearTimeout(saving.current.timer);
     saving.current.timer = window.setTimeout(() => void flush(), 250);
@@ -129,7 +131,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
         setLoaded(l);
         setGraph(g);
       } catch (e) {
-        if (alive) leaveRef.current(false, `シェーダーのノードを開けません: ${errorText(e)}`);
+        if (alive) leaveRef.current(false, tr('shaderNodesOpenFailed', errorText(e)));
       }
     })();
     return () => void (alive = false);
@@ -159,7 +161,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
   const portKey = JSON.stringify([ports?.inputs.map((x) => x.type), ports?.outputs.map((x) => [x.type, x.missing]), ports?.constants, ports?.samplers.map((x) => x.name)]);
   useEffect(() => void reload().catch(() => {}), [portKey, reload]);
 
-  const made = useMemo(() => (graph && loaded ? generate(graph, loaded.context) : null), [graph, loaded]);
+  const made = useMemo(() => (graph && loaded ? generate(graph, loaded.context) : null), [graph, loaded, tr]);
   useEffect(() => {
     if (made && !conflict) schedule();
   }, [made, conflict, schedule]);
@@ -167,23 +169,23 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
   // ---- 編集と履歴 ----
   const past = useRef<{ graph: ShaderGraph; label: string; time: number }[]>([]);
   const future = useRef<ShaderGraph[]>([]);
-  const edit = useCallback((next: ShaderGraph, label: string) => {
+  const edit = useCallback((next: ShaderGraph, label: string, merge = false) => {
     const g = now.current.graph;
     if (!g || next === g) return;
     // 色のドラッグのように続けて変えるものは、1 回の操作にまとめる
     const last = past.current.at(-1);
     const time = Date.now();
-    if (last && last.label === label && label.startsWith('値:') && time - last.time < 700) last.time = time;
+    if (last && last.label === label && merge && time - last.time < 700) last.time = time;
     else past.current.push({ graph: g, label, time });
     if (past.current.length > 200) past.current.shift();
     future.current = [];
     now.current.graph = next;
     setGraph(next);
-  }, []);
+  }, [tr]);
   const undoRedo = (undo: boolean) => {
     const g = now.current.graph;
     const next = undo ? past.current.pop()?.graph : future.current.pop();
-    if (!g || !next) return setStatus({ kind: 'ok', text: undo ? 'これより前には戻せません (この画面を開いてからの操作だけ戻せます)' : 'やり直すものはありません' });
+    if (!g || !next) return setStatus({ kind: 'ok', text: undo ? tr('undoLimit') : tr('nothingToRedo') });
     if (undo) future.current.push(g);
     else past.current.push({ graph: g, label: '', time: 0 });
     now.current.graph = next;
@@ -206,10 +208,10 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
         const first = evaluate(node, c, () => null).outs[0];
         if (first) next = connect(next, [r.id, first.id], m.from.ref);
       }
-      edit(next, `${titleOf(node, c)} を追加`);
+      edit(next, tr('addName', titleOf(node, c)));
       setToSelect([r.id]);
     },
-    [edit],
+    [edit, tr],
   );
   const pick = async (item: MenuItem) => {
     // 入力の〇から引いたときは、作るノードの右端が離した所になるように置く
@@ -219,7 +221,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
       try {
         const file = await addTime(loaded?.frameFile ?? '');
         await reload();
-        setStatus({ kind: 'ok', text: `${file} に gTime を足しました` });
+        setStatus({ kind: 'ok', text: tr('timeAdded', file) });
       } catch (e) {
         return setStatus({ kind: 'error', text: errorText(e) });
       }
@@ -303,10 +305,10 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
   const doConnect = (c: Connection, replaced?: Edge) => {
     const g = now.current.graph;
     if (!g) return;
-    if (!canConnect(g, c.source, c.target)) return setStatus({ kind: 'error', text: 'つなぐと輪になるので、つなげません' });
-    edit(connect(replaced ? removeItems(g, [], [replaced.id]) : g, [c.source, c.sourceHandle ?? ''], [c.target, c.targetHandle ?? '']), 'つなぐ');
+    if (!canConnect(g, c.source, c.target)) return setStatus({ kind: 'error', text: tr('connectionCycle') });
+    edit(connect(replaced ? removeItems(g, [], [replaced.id]) : g, [c.source, c.sourceHandle ?? ''], [c.target, c.targetHandle ?? '']), tr('connect'));
   };
-  const cut = (ids: string[], label = '線を切る') => {
+  const cut = (ids: string[], label = tr('cutLineMenu')) => {
     const g = now.current.graph;
     if (g && ids.length > 0) edit(removeItems(g, [], ids), label);
   };
@@ -367,7 +369,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
       if ((key !== 'delete' && key !== 'backspace') || !take()) return;
       const next = removeItems(g, picked, [...selectedEdges]);
       if (next.nodes.length === g.nodes.length && next.links.length === g.links.length) return;
-      edit(next, '削除');
+      edit(next, tr('delete'));
       setSelectedEdges(new Set());
       flowStore.setState({ nodesSelectionActive: false });
       return;
@@ -383,17 +385,17 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
       if (!clipboard) return;
       const p = pointer.current && flow.screenToFlowPosition(pointer.current);
       const r = pasteNodes(g, clipboard, p ? [Math.round(p.x), Math.round(p.y)] : undefined);
-      edit(r.graph, '貼り付け');
+      edit(r.graph, tr('paste'));
       return setToSelect(r.ids);
     }
     const clip = copyNodes(g, picked);
-    if (!clip) return setStatus({ kind: 'error', text: 'コピーするノードを選んでください (出力はコピーできません)' });
+    if (!clip) return setStatus({ kind: 'error', text: tr('chooseNodesToCopy') });
     if (key === 'c') {
       clipboard = clip;
-      return setStatus({ kind: 'ok', text: `${clip.nodes.length} 個のノードをコピーしました (Ctrl+V で貼り付け)` });
+      return setStatus({ kind: 'ok', text: tr('nodesCopied', clip.nodes.length) });
     }
     const r = pasteNodes(g, clip);
-    edit(r.graph, '複製');
+    edit(r.graph, tr('duplicate'));
     setToSelect(r.ids);
   };
   useEffect(() => {
@@ -405,14 +407,14 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
 
   const actions: ShaderActions = useMemo(
     () => ({
-      value: (id, pin, value) => now.current.graph && edit(setValue(now.current.graph, id, pin, value), `値:${id}.${pin}`),
-      patch: (id, patch) => now.current.graph && edit(patchNode(now.current.graph, id, patch), '設定を変える'),
+      value: (id, pin, value) => now.current.graph && edit(setValue(now.current.graph, id, pin, value), msg('valuePin', id, pin), true),
+      patch: (id, patch) => now.current.graph && edit(patchNode(now.current.graph, id, patch), tr('changeSetting')),
       addOutput: () => setPort({ kind: 'output', at: [0, 0] }),
     }),
-    [edit],
+    [edit, tr],
   );
 
-  const items = useMemo(() => (context ? menuItems(context) : []), [context]);
+  const items = useMemo(() => (context ? menuItems(context) : []), [context, tr]);
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase();
     const side = menu?.from?.side;
@@ -428,7 +430,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
     try {
       await flush();
       await switchToHandwritten(shader);
-      onLeave(false, `${fileName(shader)} を手書きに切り替えました`);
+      onLeave(false, tr('switchedToHand', fileName(shader)));
       openAssetTab(shader);
     } catch (e) {
       setStatus({ kind: 'error', text: errorText(e) });
@@ -438,7 +440,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
   return (
     <div className="panel node-editor shader-graph" ref={wrapper} onClick={() => menu && setMenu(null)}>
       <header className="panel-header">
-        <span className="panel-title">{pass} のシェーダー</span>
+        <span className="panel-title">{pass}{tr('shaderOfPass')}</span>
         <span className="muted" title={graphPathFor(shader)}>{fileName(shader)}</span>
         <span className="spacer" />
         <button
@@ -446,17 +448,17 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
             e.stopPropagation();
             openMenu(centerMenu());
           }}
-          title="ノードを足す (何もない所の右クリックでも出る)"
+          title={tr('addNodeTitle')}
         >
-          ＋ ノード
+          {tr('addNode')}
         </button>
-        <button onClick={() => openAssetTab(shader)} title="ノードから作った HLSL を見る">HLSL を見る</button>
-        <button onClick={() => setLeaving(true)} title="今の HLSL を引き継いで、これからは手で書く">手書きに切り替える…</button>
-        <button onClick={() => void flow.fitView(FIT)}>全体を表示</button>
+        <button onClick={() => openAssetTab(shader)} title={tr('viewHlslTitle')}>{tr('viewHlsl')}</button>
+        <button onClick={() => setLeaving(true)} title={tr('takeOverHlslTitle')}>{tr('switchToHandEllipsis')}</button>
+        <button onClick={() => void flow.fitView(FIT)}>{tr('fitView')}</button>
       </header>
       {conflict && (
         <div className="inspector-status busy">
-          {fileName(shader)} が、手で書き換えられています。ノードの変更は止めています
+          {fileName(shader)}{tr('editedByHand')}
           <button
             onClick={() => {
               void (async () => {
@@ -470,14 +472,14 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
               })().catch((e) => setStatus({ kind: 'error', text: errorText(e) }));
             }}
           >
-            ノードの内容で上書きする
+            {tr('overwriteWithNodes')}
           </button>
-          <button onClick={() => void doHandwritten()}>書き換えた HLSL を使い、手書きに切り替える</button>
+          <button onClick={() => void doHandwritten()}>{tr('useEditedHlsl')}</button>
         </div>
       )}
       <div className="node-editor-canvas" onPointerMove={(e) => (pointer.current = { x: e.clientX, y: e.clientY })} onPointerLeave={() => (pointer.current = null)}>
         <div className="rf-crumbs">
-          <button onClick={() => onLeave(true)} title="いちばん外に出る">全体</button>
+          <button onClick={() => onLeave(true)} title={tr('leaveToOutermost')}>{tr('wholeGraph')}</button>
           <span>›</span>
           {group && (
             <>
@@ -485,12 +487,12 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
               <span>›</span>
             </>
           )}
-          <button onClick={() => onLeave()} title="シェーダーの外に出る">{pass}</button>
+          <button onClick={() => onLeave()} title={tr('leaveShader')}>{pass}</button>
           <span>›</span>
-          <span>シェーダー</span>
+          <span>{tr('shader')}</span>
         </div>
         {status.text && (
-          <div className={`inspector-status node-editor-status ${status.kind}`} title={`${status.text}\n(押すと閉じる)`} onClick={() => setStatus({ kind: 'idle', text: '' })}>
+          <div className={`inspector-status node-editor-status ${status.kind}`} title={tr('clickToClose', status.text)} onClick={() => setStatus({ kind: 'idle', text: '' })}>
             {status.text.split('\n').slice(0, 2).join(' / ')}
           </div>
         )}
@@ -515,7 +517,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
               if (!g) return;
               const to = new Map(moved.map((n) => [n.id, n.position]));
               if (!g.nodes.some((n) => to.has(n.id) && (to.get(n.id)!.x !== n.x || to.get(n.id)!.y !== n.y))) return;
-              edit({ ...g, nodes: g.nodes.map((n) => (to.has(n.id) ? { ...n, x: to.get(n.id)!.x, y: to.get(n.id)!.y } : n)) }, '動かす');
+              edit({ ...g, nodes: g.nodes.map((n) => (to.has(n.id) ? { ...n, x: to.get(n.id)!.x, y: to.get(n.id)!.y } : n)) }, tr('moveVerb'));
             }}
             onConnect={(c) => doConnect(c)}
             onConnectEnd={onConnectEnd}
@@ -560,7 +562,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
             <input
               value={filter}
               autoFocus
-              placeholder="名前で探す"
+              placeholder={tr('searchByName')}
               onChange={(e) => setFilter(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing && shown[0]) void pick(shown[0]);
@@ -577,10 +579,10 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
                   </button>
                 </div>
               ))}
-              {shown.length === 0 && <div className="rf-menu-note">見つかりません</div>}
+              {shown.length === 0 && <div className="rf-menu-note">{tr('notFoundShort')}</div>}
               {!menu.from && !filter && (
                 <>
-                  <div className="rf-menu-title">入出力を足す (外のノードにも〇が増える)</div>
+                  <div className="rf-menu-title">{tr('addIoHeading')}</div>
                   {(['input', 'constant', 'sampler', 'output'] as const).map((kind) => (
                     <button
                       key={kind}
@@ -589,7 +591,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
                         setPort({ kind, at: menu.at });
                       }}
                     >
-                      {{ input: 'テクスチャ…', constant: '定数…', sampler: 'サンプラー…', output: '出力…' }[kind]}
+                      {{ input: tr('textureEllipsis'), constant: tr('constantEllipsis'), sampler: tr('samplerEllipsis'), output: tr('outputEllipsis') }[kind]}
                     </button>
                   ))}
                 </>
@@ -602,11 +604,11 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
       {leaving && (
         <div className="modal-backdrop" onClick={() => setLeaving(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-title">手書きに切り替える</div>
-            <div className="muted modal-note">今の HLSL をそのまま引き継ぎ、これからは手で書きます。ノードには戻せません (もう一度ノードで作ると、新しいシェーダーになります)</div>
+            <div className="modal-title">{tr('switchToHand')}</div>
+            <div className="muted modal-note">{tr('switchToHandConfirm')}</div>
             <div className="modal-actions">
-              <button onClick={() => setLeaving(false)}>やめる</button>
-              <button onClick={() => void doHandwritten()}>切り替える</button>
+              <button onClick={() => setLeaving(false)}>{tr('dontDo')}</button>
+              <button onClick={() => void doHandwritten()}>{tr('switchVerb')}</button>
             </div>
           </div>
         </div>

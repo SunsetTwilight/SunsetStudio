@@ -13,6 +13,7 @@ import type { SceneJson, SceneObjectJson } from '../bridge/protocol';
 import { DEFAULT_DRAW_LAYER, isSelectableLayer, objectDrawLayers, slotDrawLayers, withObjectLayers, withSlotLayers } from '../state/layers';
 import { hintKey, portHint, withPortHint } from './meshPorts';
 import type { ModelNode, PassNodeData, XY } from './model';
+import { msg, tr } from '../i18n';
 
 export interface MeshSlot {
   name: string;
@@ -198,7 +199,7 @@ export function bundleMeshes(m: MeshModel, min = BUNDLE_MIN, portName: (id: stri
       id,
       data: {
         kind: 'bundle',
-        title: [...new Set([...lines.values()].map((e) => (e.port ? portName(e.port) : e.target.slice(5))))].join(' + ') || '未接続',
+        title: [...new Set([...lines.values()].map((e) => (e.port ? portName(e.port) : e.target.slice(5))))].join(' + ') || tr('unconnected'),
         members: members.map((n) => ({ id: n.data.id, name: n.data.name, hidden: n.data.hidden })),
         undrawn: members.some((n) => n.data.undrawn),
       },
@@ -253,9 +254,9 @@ export type MeshEditResult = { scene: SceneJson; label: string } | { error: stri
 export function connectMesh(scene: SceneJson, objectId: string, handle: string, layer: string | string[], known: string[], add = false, port?: { id: string; name: string }): MeshEditResult {
   const want = [...new Set(Array.isArray(layer) ? layer : [layer])];
   const obj = scene.objects.find((o) => o.id === objectId);
-  if (!obj) return { error: `物体 ${objectId} がありません` };
+  if (!obj) return { error: tr('objectMissing', objectId) };
   const bad = want.find((l) => !isSelectableLayer(l));
-  if (bad !== undefined) return { error: bad === 'Shadow' ? '影は、物体のインスペクターの「影を落とす」で決まります' : `${bad} にはつなげません` };
+  if (bad !== undefined) return { error: bad === 'Shadow' ? tr('shadowBySetting') : tr('cannotConnectTo', bad) };
   const to = port?.name ?? want.join(', ');
   const slot = slotOfHandle(obj, allSlots(obj, known), handle);
   const layers = layersAt(obj, slot);
@@ -264,9 +265,9 @@ export function connectMesh(scene: SceneJson, objectId: string, handle: string, 
   const hint = portHint(scene, key);
   const nextHint = port ? (add ? [...new Set([...hint, port.id])] : [port.id]) : add ? hint : [];
   const samePort = port ? hint.includes(port.id) && nextHint.length === hint.length : true;
-  if (want.every((l) => layers.includes(l)) && (add || layers.length === want.length) && (slot === null || obj.slotLayers?.[slot]) && samePort) return { error: `${obj.name} はすでに ${to} につながっています` };
+  if (want.every((l) => layers.includes(l)) && (add || layers.length === want.length) && (slot === null || obj.slotLayers?.[slot]) && samePort) return { error: tr('alreadyConnectedTo', obj.name, to) };
   const next = !add ? want : [...layers, ...want.filter((l) => !layers.includes(l))];
-  return { scene: withPortHint(setLayers(scene, obj, slot, next), key, nextHint), label: `${obj.name}${slot ? ` (${slot})` : ''} を ${to} ${port ? 'へつなぐ' : 'で描く'}` };
+  return { scene: withPortHint(setLayers(scene, obj, slot, next), key, nextHint), label: msg('meshLinkLabel', obj.name, slot ? ` (${slot})` : '', to, port ? msg('connectVerb') : msg('drawVerb')) };
 }
 
 // 複数のメッシュをまとめてつなぐ。すでにつながっているものは飛ばす (1 つも変わらなければエラー)
@@ -288,8 +289,8 @@ export function connectMeshes(scene: SceneJson, ids: string[], handle: string, l
     last = r;
     ++count;
   }
-  if (!last) return { error: ids.length > 1 && [layer].flat().every(isSelectableLayer) ? `${ids.length} 個のメッシュは、すでに ${to} につながっています` : error || 'メッシュがありません' };
-  return { scene: next, label: count > 1 ? `${count} 個のメッシュを ${to} ${port ? 'へつなぐ' : 'で描く'}` : last.label };
+  if (!last) return { error: ids.length > 1 && [layer].flat().every(isSelectableLayer) ? tr('meshesAlreadyConnected', ids.length, to) : error || tr('noMeshes') };
+  return { scene: next, label: count > 1 ? msg('meshesLinkLabel', count, to, port ? msg('connectVerb') : msg('drawVerb')) : last.label };
 }
 
 // 線を消す: その描画レイヤーを外す

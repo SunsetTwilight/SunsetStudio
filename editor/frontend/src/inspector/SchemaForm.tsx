@@ -8,8 +8,10 @@
 //    固定長の文字列 → 入力欄、構造体 → 折りたためるグループ、固定長配列 → 要素ごとの行 / グループ
 //  既定値と違うフィールドは名前を強調する。tooltip は対応する D3D12 のメンバー。
 // ============================================================
+import { schemaTooltip } from '../i18n/schema';
 import { useEffect, useState } from 'react';
 import type { EnumDesc, FieldDesc, JsonObject, JsonValue, TypeDescription } from '../bridge/protocol';
+import { useTr } from '../i18n';
 
 export type Path = (string | number)[];
 
@@ -21,8 +23,9 @@ interface Props {
 }
 
 export function SchemaForm({ schema, value, filter, onChange }: Props) {
+  const tr = useTr();
   const root = schema.structs[schema.type];
-  if (!root) return <div className="form-error">型 {schema.type} の説明がありません</div>;
+  if (!root) return <div className="form-error">{tr('noTypeDescription')}{schema.type}{tr('noTypeDescriptionEnd')}</div>;
   const q = filter.trim().toLowerCase();
   return (
     <div className="schema-form">
@@ -65,6 +68,7 @@ function Field(props: {
   depth: number;
   onChange: Props['onChange'];
 }) {
+  const tr = useTr();
   const { schema, field, value, path, depth, onChange } = props;
   if (field.name === 'structSize') return null;
 
@@ -73,7 +77,7 @@ function Field(props: {
     const items = Array.isArray(value) ? value : [];
     return (
       <details className="form-group" open={depth === 0 && field.type !== 'struct'}>
-        <summary title={field.tooltip}>
+        <summary title={schemaTooltip(field.tooltip)}>
           {field.name} <span className="muted">[{field.count}]</span>
         </summary>
         <div className="form-group-body">
@@ -101,7 +105,7 @@ function Field(props: {
   if (field.type === 'struct') {
     return (
       <details className="form-group" open={depth === 0}>
-        <summary title={field.tooltip}>{field.name}</summary>
+        <summary title={schemaTooltip(field.tooltip)}>{field.name}</summary>
         <div className="form-group-body">
           <StructFields schema={schema} structName={field.struct!} value={value} path={path} depth={depth + 1} onChange={onChange} />
         </div>
@@ -112,7 +116,7 @@ function Field(props: {
   if (!field.serialized) {
     return (
       <Row label={field.name} tooltip={field.tooltip} modified={false}>
-        <span className="muted">{field.type === 'handle' ? '(ハンドル: 編集できません)' : '(編集できません)'}</span>
+        <span className="muted">{field.type === 'handle' ? tr('handleNotEditable') : tr('notEditable')}</span>
       </Row>
     );
   }
@@ -134,6 +138,7 @@ function FlatFields(props: {
   filter: string;
   onChange: Props['onChange'];
 }) {
+  const tr = useTr();
   const rows: React.ReactNode[] = [];
   const walk = (structName: string, value: JsonValue | undefined, path: Path) => {
     const sd = props.schema.structs[structName];
@@ -164,7 +169,7 @@ function FlatFields(props: {
     );
   };
   walk(props.structName, props.value, props.path);
-  return rows.length ? <>{rows}</> : <div className="muted form-empty">一致するフィールドはありません</div>;
+  return rows.length ? <>{rows}</> : <div className="muted form-empty">{tr('noMatchingFields')}</div>;
 }
 
 export function formatPath(path: Path): string {
@@ -173,7 +178,7 @@ export function formatPath(path: Path): string {
 
 function Row({ label, tooltip, modified, children }: { label: string; tooltip?: string; modified: boolean; children: React.ReactNode }) {
   return (
-    <div className="form-row" title={tooltip}>
+    <div className="form-row" title={schemaTooltip(tooltip)}>
       <span className={modified ? 'form-label modified' : 'form-label'}>{label}</span>
       <span className="form-control">{children}</span>
     </div>

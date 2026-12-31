@@ -17,10 +17,12 @@ import { NameBox, NumberBox } from './GraphEditors';
 import { DrawLayerEditor } from './DrawLayerEditor';
 import { NodeResourceEditor } from './NodeResourceEditor';
 import { LightEditor } from './LightEditor';
+import { msg, plain, useTr } from '../i18n';
 
 type Vec3 = [number, number, number];
 
 export function ObjectEditor({ scene, id }: { scene: SceneJson; id: string }) {
+  const tr = useTr();
   const [status, setStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const library = useStudio((s) => s.library);
   useEffect(() => {
@@ -28,7 +30,7 @@ export function ObjectEditor({ scene, id }: { scene: SceneJson; id: string }) {
   }, [library]);
   const live = useStudio((s) => s.gizmoLive);
   const obj = scene.objects.find((o) => o.id === id);
-  if (!obj) return <div className="placeholder">物体 '{id}' はありません</div>;
+  if (!obj) return <div className="placeholder">{tr('objectQuote')}{id}{tr('quoteMissing')}</div>;
 
   const current = assetOfModel(library, obj.model);
   const slots = objectSlots(obj, library);
@@ -44,7 +46,7 @@ export function ObjectEditor({ scene, id }: { scene: SceneJson; id: string }) {
   const shown = live?.id === id ? live : obj;
   const vec = (key: 'position' | 'rotation' | 'scale', label: string, step: number) => (
     <div className="form-row">
-      <span className="form-label">{label}</span>
+      <span className="form-label">{plain(label)}</span>
       <span className="form-control vec3">
         {(['X', 'Y', 'Z'] as const).map((axis, i) => (
           <label key={axis} className={`vec3-${axis.toLowerCase()}`}>
@@ -66,11 +68,11 @@ export function ObjectEditor({ scene, id }: { scene: SceneJson; id: string }) {
 
   return (
     <div className="graph-editor object-editor">
-      {status && <div className={`inspector-status ${status.kind}`}>{status.text}</div>}
+      {status && <div className={`inspector-status ${status.kind}`}>{plain(status.text)}</div>}
       <div className="form-row">
-        <span className="form-label">名前</span>
+        <span className="form-label">{tr('name')}</span>
         <span className="form-control">
-          <NameBox value={obj.name} onCommit={(v) => void set({ name: v }, `名前 = ${v}`)} />
+          <NameBox value={obj.name} onCommit={(v) => void set({ name: v }, msg('nameEquals', v))} />
         </span>
       </div>
       <div className="form-row">
@@ -80,10 +82,10 @@ export function ObjectEditor({ scene, id }: { scene: SceneJson; id: string }) {
       {!obj.light && (
         <>
       <div className="form-row">
-        <span className="form-label">モデル</span>
+        <span className="form-label">{tr('model')}</span>
         <span className="form-control">
-          <select value={obj.model} onChange={(e) => void set({ model: e.target.value }, `モデル = ${e.target.selectedOptions[0]?.text ?? e.target.value}`)}>
-            <option value="builtin:cube">立方体 (builtin:cube)</option>
+          <select value={obj.model} onChange={(e) => void set({ model: e.target.value }, msg('modelEquals', e.target.selectedOptions[0]?.text ?? e.target.value))}>
+            <option value="builtin:cube">{tr('cubeBuiltin')}</option>
             {(library?.assets ?? [])
               .filter((a) => a.importer === 'model')
               .map((a) => (
@@ -91,20 +93,20 @@ export function ObjectEditor({ scene, id }: { scene: SceneJson; id: string }) {
                   {a.path}
                 </option>
               ))}
-            {obj.model !== 'builtin:cube' && !current && <option value={obj.model}>{obj.model} (ライブラリにない)</option>}
+            {obj.model !== 'builtin:cube' && !current && <option value={obj.model}>{obj.model}{tr('notInLibrary')}</option>}
           </select>
         </span>
       </div>
-      {current?.model?.status === 'loading' && <div className="inspector-status busy">モデルを読み込んでいます…</div>}
+      {current?.model?.status === 'loading' && <div className="inspector-status busy">{tr('modelLoading')}</div>}
       {current?.model?.status === 'error' && <div className="inspector-status error">{current.model.error}</div>}
-      {current?.missing && <div className="inspector-status error">モデルの元のファイルがありません: {current.path}</div>}
+      {current?.missing && <div className="inspector-status error">{tr('modelSourceMissing')}{current.path}</div>}
         </>
       )}
       <div className="form-row">
-        <span className="form-label">親</span>
+        <span className="form-label">{tr('parent')}</span>
         <span className="form-control">
-          <select value={obj.parent ?? ''} onChange={(e) => void set({ parent: e.target.value || null }, `親 = ${e.target.value || 'なし'}`)}>
-            <option value="">(なし)</option>
+          <select value={obj.parent ?? ''} onChange={(e) => void set({ parent: e.target.value || null }, msg('parentEquals', e.target.value || msg('none')))}>
+            <option value="">{tr('noneParen')}</option>
             {parentCandidates(scene, id).map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name || p.id}
@@ -113,13 +115,13 @@ export function ObjectEditor({ scene, id }: { scene: SceneJson; id: string }) {
           </select>
         </span>
       </div>
-      {vec('position', '位置', 0.1)}
-      {vec('rotation', '回転 (度)', 5)}
-      {vec('scale', '大きさ', 0.1)}
+      {vec('position', msg('position'), 0.1)}
+      {vec('rotation', msg('rotationDeg'), 5)}
+      {vec('scale', msg('objectScale'), 0.1)}
       <div className="form-row">
-        <span className="form-label">表示</span>
+        <span className="form-label">{tr('visible')}</span>
         <span className="form-control">
-          <input type="checkbox" checked={obj.visible} onChange={(e) => void set({ visible: e.target.checked }, e.target.checked ? '表示' : '非表示')} />
+          <input type="checkbox" checked={obj.visible} onChange={(e) => void set({ visible: e.target.checked }, e.target.checked ? msg('visible') : msg('hidden'))} />
         </span>
       </div>
       {obj.light ? (
@@ -127,15 +129,15 @@ export function ObjectEditor({ scene, id }: { scene: SceneJson; id: string }) {
       ) : (
         <>
       <div className="form-row">
-        <span className="form-label" title="平行光源の影 (シャドウマップ) に描くか">影を落とす</span>
+        <span className="form-label" title={tr('castShadowTitle')}>{tr('castShadow')}</span>
         <span className="form-control">
-          <input type="checkbox" checked={obj.castShadow !== false} onChange={(e) => void set({ castShadow: e.target.checked ? undefined : false }, e.target.checked ? '影を落とす' : '影を落とさない')} />
+          <input type="checkbox" checked={obj.castShadow !== false} onChange={(e) => void set({ castShadow: e.target.checked ? undefined : false }, e.target.checked ? msg('castShadow') : msg('castNoShadow'))} />
         </span>
       </div>
       <div className="form-row">
-        <span className="form-label" title="物体の色 (シェーダーの gColor。同じモデルを 1 体ずつ色違いにする)">色</span>
+        <span className="form-label" title={tr('objectColorTitle')}>{tr('color')}</span>
         <span className="form-control">
-          <input type="color" value={toHex(obj.color)} onChange={(e) => void set({ color: fromHex(e.target.value, obj.color[3]) }, `色 = ${e.target.value}`)} />
+          <input type="color" value={toHex(obj.color)} onChange={(e) => void set({ color: fromHex(e.target.value, obj.color[3]) }, msg('colorEquals', e.target.value))} />
         </span>
       </div>
       <DrawLayerEditor scene={scene} obj={obj} slots={slots} apply={applyWhole} />

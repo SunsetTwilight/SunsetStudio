@@ -18,6 +18,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "Text.h"
+
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -31,7 +33,7 @@ namespace Studio
 	public:
 		struct Entry
 		{
-			std::string label;    // 表示名 ("Grid を無効にしました")
+			Text        label;    // 表示名 ("Grid を無効にしました")。UI から来た名前は、UI のテーブルの文 (frontend/src/i18n の msg)
 			std::string kind;     // "graph" / "pipeline"
 			std::string target;   // パイプラインのアセットのパスなど (graph は空)
 			Json        before;
@@ -62,4 +64,7 @@ namespace Studio
 		std::vector<Entry> m_undo;   // 末尾が最新
 		std::vector<Entry> m_redo;   // 末尾が次にやり直すもの
 	};
+
+	// 編集のメソッドの引数 label (履歴の名前)。なければ fallback
+	Text editLabel(const Json& params, Text fallback);
 } // namespace Studio

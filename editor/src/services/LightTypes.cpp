@@ -2,6 +2,7 @@
 //  editor/src/services/LightTypes.cpp
 // ============================================================
 #include "LightTypes.h"
+#include "Language.h"
 
 #include <algorithm>
 #include <cctype>
@@ -39,6 +40,29 @@ namespace Studio
 				return false;
 			}
 			return std::all_of(s.begin(), s.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
+		}
+
+		LightLabels readLabels(const Json& j, const std::string& at, LightTypeDiagnostics& diag)
+		{
+			LightLabels out;
+			if (!j.is_object()) {
+				diag.errors.push_back(tr(Msg::NeedObject, at));
+				return out;
+			}
+			for (const auto& [language, name] : j.items()) {
+				if (name.is_string()) {
+					out[language] = name.get<std::string>();
+				} else {
+					diag.errors.push_back(tr(Msg::NeedString, at + "." + language));
+				}
+			}
+			return out;
+		}
+
+		const std::string& labelNow(const LightLabels& labels, const std::string& fallback)
+		{
+			const auto it = labels.find(languageCode(currentLanguage()));
+			return it != labels.end() && !it->second.empty() ? it->second : fallback;
 		}
 	} // namespace
 
@@ -79,6 +103,8 @@ namespace Studio
 				} else {
 					diag.errors.push_back(tr(Msg::NeedString, "label"));
 				}
+			} else if (k == "labels") {
+				out.labels = readLabels(v, "labels", diag);
 			} else if (k == "shape") {
 				if (v.is_string()) {
 					out.shape = v.get<std::string>();
@@ -117,6 +143,7 @@ namespace Studio
 						continue;
 					}
 					d.label = p.value("label", std::string());
+					if (p.contains("labels")) { d.labels = readLabels(p["labels"], at + ".labels", diag); }
 					if (p.contains("min") && p["min"].is_number()) { d.min = p["min"].get<float>(); }
 					if (p.contains("max") && p["max"].is_number()) { d.max = p["max"].get<float>(); }
 					d.defaults.assign(d.components(), d.kind == LightParamDef::Kind::Color ? 1.0f : 0.0f);
@@ -131,7 +158,7 @@ namespace Studio
 						}
 					}
 					for (const auto& [pk, pv] : p.items()) {
-						if (pk != "name" && pk != "type" && pk != "label" && pk != "default" && pk != "min" && pk != "max") {
+						if (pk != "name" && pk != "type" && pk != "label" && pk != "labels" && pk != "default" && pk != "min" && pk != "max") {
 							diag.warnings.push_back(tr(Msg::UnknownKey, at + "." + pk));
 						}
 					}
@@ -164,13 +191,13 @@ namespace Studio
 	{
 		Json params = Json::array();
 		for (const LightParamDef& d : t.params) {
-			Json p = { { "name", d.name }, { "label", d.label.empty() ? d.name : d.label }, { "type", kindName(d.kind) } };
+			Json p = { { "name", d.name }, { "label", labelNow(d.labels, d.label.empty() ? d.name : d.label) }, { "type", kindName(d.kind) } };
 			p["default"] = d.components() == 1 ? Json(d.defaults[0]) : Json(d.defaults);
 			if (d.min > -1e29f) { p["min"] = d.min; }
 			if (d.max < 1e29f)  { p["max"] = d.max; }
 			params.push_back(std::move(p));
 		}
-		return { { "id", t.id }, { "label", t.label }, { "shape", t.shape }, { "params", std::move(params) } };
+		return { { "id", t.id }, { "label", labelNow(t.labels, t.label) }, { "shape", t.shape }, { "params", std::move(params) } };
 	}
 
 	std::vector<float> packLightParams(const LightTypeDef& t, const Json& values, std::vector<Text>* warnings)

@@ -6,9 +6,10 @@ import type { LogLevel } from '../bridge/protocol';
 import { switchLanguage } from '../state/language';
 import { studioStore, useStudio } from '../state/store';
 import { textOf } from '../state/text';
+import { plain, type MsgId, useTr } from '../i18n';
 
 const LEVELS: LogLevel[] = ['error', 'warning', 'info'];
-const LEVEL_LABEL: Record<LogLevel, string> = { error: 'エラー', warning: '警告', info: '情報' };
+const LEVEL_LABEL: Record<LogLevel, MsgId> = { error: 'error', warning: 'warning', info: 'info' };
 
 function formatTime(ms: number): string {
   const s = ms / 1000;
@@ -16,10 +17,11 @@ function formatTime(ms: number): string {
 }
 
 export function LogPanel() {
+  const tr = useTr();
   const logs = useStudio((s) => s.logs);
   const texts = useStudio((s) => s.texts);
   // 今の言語の文にする (言語を変えると、出ているログも変わる)
-  const entries = useMemo(() => logs.map((e) => ({ ...e, text: textOf(e.text, texts) })), [logs, texts]);
+  const entries = useMemo(() => logs.map((e) => ({ ...e, text: plain(textOf(e.text, texts)) })), [logs, texts]);
   const [enabled, setEnabled] = useState<Record<LogLevel, boolean>>({ error: true, warning: true, info: true });
   const [query, setQuery] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
@@ -54,19 +56,19 @@ export function LogPanel() {
               checked={enabled[level]}
               onChange={(e) => setEnabled({ ...enabled, [level]: e.target.checked })}
             />
-            {LEVEL_LABEL[level]} {counts[level]}
+            {tr(LEVEL_LABEL[level])} {counts[level]}
           </label>
         ))}
         <input
           className="log-search"
-          placeholder="絞り込み"
+          placeholder={tr('filter')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
         {texts && (
           <select
             className="log-language"
-            title="ログの言語"
+            title={tr('languageTitle')}
             value={texts.language}
             onChange={(e) => void switchLanguage(e.target.value).catch(() => {})}
           >
@@ -77,7 +79,7 @@ export function LogPanel() {
             ))}
           </select>
         )}
-        <button onClick={studioStore.clearLogs}>クリア</button>
+        <button onClick={studioStore.clearLogs}>{tr('clear')}</button>
       </header>
       <div
         className="log-list"
@@ -94,7 +96,7 @@ export function LogPanel() {
             <span className="log-text">{e.text}</span>
           </div>
         ))}
-        {visible.length === 0 && <div className="log-empty">メッセージはありません</div>}
+        {visible.length === 0 && <div className="log-empty">{tr('noMessages')}</div>}
       </div>
     </section>
   );

@@ -7,10 +7,12 @@ import { call } from '../bridge/client';
 import { CodeEditor, type CodeEditorApi } from '../editor/CodeEditor';
 import { dirtyFiles, fileName } from '../state/assets';
 import { errorText } from '../state/graph';
+import { useTr } from '../i18n';
 
 const OPEN_KEY = 'studio.asset.ioPane';
 
 export function IoPane({ path }: { path: string }) {
+  const tr = useTr();
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== '0');
   const [initial, setInitial] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -24,7 +26,7 @@ export function IoPane({ path }: { path: string }) {
       call('asset.read', { path })
         .then((r) => {
           if (r.text === saved.current && initial !== null) return;
-          if (current.current !== saved.current) return setError('外部で変更されました (保存するとここの内容で上書きします)');
+          if (current.current !== saved.current) return setError(tr('externalOverwriteNote'));
           saved.current = current.current = r.text;
           setInitial((v) => v ?? r.text);
           editor.current?.setValue(r.text);
@@ -65,11 +67,11 @@ export function IoPane({ path }: { path: string }) {
             setOpen(!open);
           }}
         >
-          {open ? '▾' : '▸'} 入出力の宣言 ({fileName(path)}){dirty ? ' ●' : ''}
+          {open ? '▾' : '▸'}{tr('ioDeclarationsOpen')}{fileName(path)}){dirty ? ' ●' : ''}
         </button>
         <span className="spacer" />
         {error && <span className="io-pane-error">{error}</span>}
-        {dirty && <button onClick={() => void save()}>保存</button>}
+        {dirty && <button onClick={() => void save()}>{tr('save')}</button>}
       </div>
       {initial !== null && (
         <div className="io-pane-editor" style={open ? undefined : { display: 'none' }}>

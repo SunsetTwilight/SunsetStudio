@@ -1,4 +1,5 @@
-// ============================================================
+
+import { tr } from '../i18n';// ============================================================
 //  シェーダーのノードのデータ (<名前>.graph.json) と、その編集。どれも新しいグラフを返す (元は変えない)
 //
 //    nodes   id、種類 (nodes.ts)、位置、値 (values: つないでいない〇や、数値 / 色のノードの値)
@@ -34,7 +35,7 @@ export const OUT = 'out';
 
 export function parseGraph(text: string): ShaderGraph {
   const g = JSON.parse(text) as ShaderGraph;
-  if (g?.version !== 1 || !Array.isArray(g.nodes) || !Array.isArray(g.links)) throw new Error('シェーダーのノードのファイルの形が正しくありません');
+  if (g?.version !== 1 || !Array.isArray(g.nodes) || !Array.isArray(g.links)) throw new Error(tr('shaderGraphInvalid'));
   return g.nodes.some((n) => n.id === OUT) ? g : { ...g, nodes: [...g.nodes, { id: OUT, kind: 'out', x: 600, y: 0 }] };
 }
 export const graphText = (g: ShaderGraph) => JSON.stringify(g, null, 1) + '\n';

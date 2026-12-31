@@ -12,6 +12,7 @@
 import type { LightTypeInfo, SceneJson, SceneObjectJson } from '../bridge/protocol';
 import { lightParam } from '../state/light';
 import type { ModelEdge, ModelNode, PassNodeData, XY } from './model';
+import { msg, tr } from '../i18n';
 
 export type LightUse = 'all' | 'direction';
 export interface LightNodeData extends Record<string, unknown> {
@@ -123,13 +124,13 @@ export type LightEditResult = { scene: SceneJson; label: string } | { error: str
 export function connectLight(scene: SceneJson, link: LightLink, use: LightUse | undefined, types: LightTypeInfo[]): LightEditResult {
   const { light, pass } = link;
   const obj = scene.objects.find((o) => o.id === light);
-  if (!obj?.light) return { error: `ライト ${light} がありません` };
-  if (!use) return { error: `${pass} のシェーダーはライトを使っていません` };
-  if (use === 'direction' && !isDirectional(obj, types)) return { error: `${pass} のシェーダーが使うのは、平行光源の向きだけです。${obj.name} の光を届けるには、シェーダーで generated/lights.hlsli の gLights を使ってください (新しく作る描画ノードは使っています)` };
-  if (lightsOf(scene, pass, use, types).some((o) => o.id === light)) return { error: `${obj.name} はすでに ${pass} につながっています` };
+  if (!obj?.light) return { error: tr('lightMissing', light) };
+  if (!use) return { error: tr('shaderUsesNoLights', pass) };
+  if (use === 'direction' && !isDirectional(obj, types)) return { error: tr('shaderUsesDirectionOnly', pass, obj.name) };
+  if (lightsOf(scene, pass, use, types).some((o) => o.id === light)) return { error: tr('alreadyConnectedTo', obj.name, pass) };
   // 向きだけのパスは 1 本なので、ほかの平行光源と付け替える
   const next = exclude(scene, (o, list) => (o.id === light ? list.filter((p) => p !== pass) : use === 'direction' && isDirectional(o, types) ? [...list, pass] : list));
-  return { scene: next, label: `${obj.name} で ${pass} を照らす` };
+  return { scene: next, label: msg('lightPassLabel', obj.name, pass) };
 }
 
 export function disconnectLights(scene: SceneJson, links: LightLink[], uses: Record<string, LightUse>, types: LightTypeInfo[]): SceneJson {
@@ -140,12 +141,12 @@ export function disconnectLights(scene: SceneJson, links: LightLink[], uses: Rec
 // 新しいライトを足す。pass があれば、そのパスだけを照らす
 export function addLight(scene: SceneJson, light: SceneObjectJson, pass: string | undefined, uses: Record<string, LightUse>, types: LightTypeInfo[]): LightEditResult {
   const added = { ...scene, objects: [...scene.objects, light] };
-  const label = `ライト ${light.name} を追加`;
+  const label = msg('addLightLabel', light.name);
   if (!pass) return { scene: added, label };
   if (uses[pass] === 'direction' && !isDirectional(light, types)) return connectLight(added, { light: light.id, pass }, uses[pass], types);
   const only = exclude(added, (o, list) => (o.id === light.id ? Object.keys(uses).filter((p) => p !== pass) : list));
   const r = connectLight(only, { light: light.id, pass }, uses[pass], types);
-  return { scene: 'error' in r ? only : r.scene, label: `${label} (${pass} を照らす)` };
+  return { scene: 'error' in r ? only : r.scene, label: msg('lightsPassSuffix', label, pass) };
 }
 
 export function renameLightPass(scene: SceneJson, from: string, to: string): SceneJson {

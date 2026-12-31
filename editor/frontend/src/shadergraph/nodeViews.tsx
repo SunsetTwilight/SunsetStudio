@@ -8,6 +8,7 @@ import { fromHex, toHex } from '../state/scene';
 import type { ShaderNode } from './graph';
 import { isLightNode, type Group, type InPin, type OutPin } from './nodes';
 import { dimOf, VALUE_TYPES } from './types';
+import { useTr } from '../i18n';
 
 export interface ShaderNodeData extends Record<string, unknown> {
   node: ShaderNode;
@@ -32,6 +33,7 @@ const pinClass = (type: string | undefined) => `rf-handle sg-pin sg-d${type ? di
 const TYPES: Record<string, string[]> = { number: VALUE_TYPES.slice(0, 4), combine: ['float2', 'float3', 'float4'], convert: VALUE_TYPES };
 
 export function ShaderNodeView({ id, data, selected }: NodeProps & { data: ShaderNodeData }) {
+  const tr = useTr();
   const act = useContext(ShaderActionsContext);
   const { node, ins, outs } = data;
   const cls = ['rf-node', 'sg-node', `sg-${data.group}`, isLightNode(node) ? 'sg-light' : '', selected ? 'selected' : '', data.used ? '' : 'sg-unused', data.error ? 'has-warning' : ''].filter(Boolean).join(' ');
@@ -39,7 +41,7 @@ export function ShaderNodeView({ id, data, selected }: NodeProps & { data: Shade
   const values = node.values?.v ?? (node.kind === 'color' ? [1, 1, 1, 1] : [0]);
   const setAt = (i: number, v: number, n: number) => act.value(id, 'v', Array.from({ length: n }, (_, k) => (k === i ? v : (values[k] ?? 0))));
   return (
-    <div className={cls} title={data.error ?? (data.used ? undefined : 'まだ出力につながっていません')}>
+    <div className={cls} title={data.error ?? (data.used ? undefined : tr('notConnectedToOutput'))}>
       <div className="rf-head">
         <span className="rf-name">{data.title}</span>
         {data.error && <span className="rf-undrawn">⚠</span>}
@@ -69,7 +71,7 @@ export function ShaderNodeView({ id, data, selected }: NodeProps & { data: Shade
       )}
       {node.kind === 'texture' && data.samplers.length > 1 && (
         <div className="sg-setting nodrag">
-          <select title="サンプラー" value={node.sampler ?? data.samplers[0]} onChange={(e) => act.patch(id, { sampler: e.target.value })}>
+          <select title={tr('portSampler')} value={node.sampler ?? data.samplers[0]} onChange={(e) => act.patch(id, { sampler: e.target.value })}>
             {data.samplers.map((s) => (
               <option key={s}>{s}</option>
             ))}
@@ -87,7 +89,7 @@ export function ShaderNodeView({ id, data, selected }: NodeProps & { data: Shade
                   <>
                     <Handle type="target" position={Position.Left} id={a.id} className={pinClass(a.type)} title={a.type} />
                     <span className={a.linked ? 'rf-ref' : 'rf-ref unconnected'}>{a.label}</span>
-                    {a.lost && <span className="rf-undrawn" title="入出力の宣言にありません">⚠</span>}
+                    {a.lost && <span className="rf-undrawn" title={tr('notInDeclarations')}>⚠</span>}
                     {!a.linked && a.def !== undefined && (
                       <span className="sg-inline nodrag">
                         <NumberBox value={node.values?.[a.id]?.[0] ?? a.def} step={0.1} onCommit={(v) => act.value(id, a.id, [v])} />
@@ -110,7 +112,7 @@ export function ShaderNodeView({ id, data, selected }: NodeProps & { data: Shade
         {data.group === 'out' && (
           <div className="rf-row rf-new">
             <span className="rf-in">
-              <button className="rf-add nodrag" onClick={act.addOutput} title="入出力の宣言に出力を足す (外のノードにも〇が増える)">＋ 出力</button>
+              <button className="rf-add nodrag" onClick={act.addOutput} title={tr('addOutputDeclTitle')}>{tr('addOutputPlus')}</button>
             </span>
           </div>
         )}

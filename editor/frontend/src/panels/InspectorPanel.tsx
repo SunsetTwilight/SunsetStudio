@@ -16,6 +16,7 @@ import { PassEditor, ResourceEditor } from '../inspector/GraphEditors';
 import { ObjectEditor } from '../inspector/ObjectEditor';
 import { SchemaForm, formatPath, type Path } from '../inspector/SchemaForm';
 import { studioStore, useStudio } from '../state/store';
+import { msg, plain, useTr } from '../i18n';
 
 // path の位置を value に置き換えた写しを返す
 function setIn(obj: JsonValue, path: Path, value: JsonValue): JsonValue {
@@ -36,20 +37,21 @@ const schemaCache = new Map<string, TypeDescription>();
 type Status = { kind: 'idle' | 'busy' | 'ok' | 'error'; text: string };
 
 export function InspectorPanel() {
+  const tr = useTr();
   const selection = useStudio((s) => s.selection);
   const graph = useStudio((s) => s.graph);
   const scene = useStudio((s) => s.scene);
-  if (!isConnected()) return <div className="panel"><div className="placeholder">エディターの中で表示されます</div></div>;
+  if (!isConnected()) return <div className="panel"><div className="placeholder">{tr('onlyInEditor')}</div></div>;
 
   if (selection?.kind === 'object' && scene) {
     const obj = scene.scene.objects.find((o) => o.id === selection.id);
     return (
       <div className="panel inspector">
         <header className="panel-header">
-          <span className="panel-title">物体: {obj?.name || selection.id}</span>
+          <span className="panel-title">{tr('objectColon')}{obj?.name || selection.id}</span>
           <span className="spacer" />
-          <button onClick={() => studioStore.select(null)} title="パイプラインの編集に戻る">
-            パイプライン
+          <button onClick={() => studioStore.select(null)} title={tr('backToPipelineEdit')}>
+            {tr('pipeline')}
           </button>
         </header>
         <div className="inspector-body">
@@ -63,11 +65,11 @@ export function InspectorPanel() {
       <div className="panel inspector">
         <header className="panel-header">
           <span className="panel-title">
-            {selection.kind === 'pass' ? 'パス' : 'リソース'}: {selection.name}
+            {selection.kind === 'pass' ? tr('pass') : tr('resource')}: {selection.name}
           </span>
           <span className="spacer" />
-          <button onClick={() => studioStore.select(null)} title="パイプラインの編集に戻る">
-            パイプライン
+          <button onClick={() => studioStore.select(null)} title={tr('backToPipelineEdit')}>
+            {tr('pipeline')}
           </button>
         </header>
         <div className="inspector-body">
@@ -80,6 +82,7 @@ export function InspectorPanel() {
 }
 
 function PipelineInspector({ want }: { want: string }) {
+  const tr = useTr();
   const engine = useStudio((s) => s.engine);
   const [pipelines, setPipelines] = useState<PipelineInfo[]>([]);
   const [selected, setSelected] = useState<string>('');
@@ -143,13 +146,13 @@ function PipelineInspector({ want }: { want: string }) {
         return;
       }
       sending.current = true;
-      setStatus({ kind: 'busy', text: '反映しています…' });
+      setStatus({ kind: 'busy', text: tr('applying') });
       try {
-        const res = await call('pipeline.update', { id: selected, desc: next, label: label.current || `${selected} を編集` });
+        const res = await call('pipeline.update', { id: selected, desc: next, label: label.current || msg('editTarget', selected) });
         setDesc(res.desc);
         setStatus({
           kind: 'ok',
-          text: res.warnings.length ? `反映しました (警告: ${res.warnings.join(' / ')})` : '反映しました',
+          text: res.warnings.length ? tr('appliedWithWarnings', res.warnings.join(' / ')) : tr('applied'),
         });
       } catch (e) {
         setStatus({ kind: 'error', text: errorText(e) });
@@ -160,23 +163,23 @@ function PipelineInspector({ want }: { want: string }) {
         if (p) void send(p);
       }
     },
-    [selected],
+    [selected, tr],
   );
 
   const onChange = (path: Path, value: JsonValue) => {
     if (!desc) return;
     const next = setIn(desc, path, value) as JsonObject;
     setDesc(next);
-    setStatus({ kind: 'busy', text: `${formatPath(path)} を変更` });
+    setStatus({ kind: 'busy', text: tr('changedField', formatPath(path)) });
     label.current = `${selected}: ${formatPath(path)} = ${JSON.stringify(value)}`;
     void send(next);
   };
 
   const save = async () => {
-    setStatus({ kind: 'busy', text: '保存しています…' });
+    setStatus({ kind: 'busy', text: tr('saving') });
     try {
       await call('pipeline.save', { id: selected });
-      setStatus({ kind: 'ok', text: `保存しました (${selected})` });
+      setStatus({ kind: 'ok', text: tr('savedTo', selected) });
     } catch (e) {
       setStatus({ kind: 'error', text: errorText(e) });
     }
@@ -199,20 +202,20 @@ function PipelineInspector({ want }: { want: string }) {
             </option>
           ))}
         </select>
-        <input className="inspector-filter" placeholder="フィールドを絞り込み" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        <button onClick={() => load(selected)} title="エンジンの今の値を読み直す (編集を取り消すときはツールバーの「元に戻す」)">
-          読み直す
+        <input className="inspector-filter" placeholder={tr('filterFields')} value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <button onClick={() => load(selected)} title={tr('rereadEngineValues')}>
+          {tr('reload')}
         </button>
-        <button onClick={() => void save()} disabled={!selected} title="パイプラインのアセットに書く">
-          保存
+        <button onClick={() => void save()} disabled={!selected} title={tr('writePipelineAsset')}>
+          {tr('save')}
         </button>
       </header>
-      {status.text && <div className={`inspector-status ${status.kind}`}>{status.text}</div>}
+      {status.text && <div className={`inspector-status ${status.kind}`}>{plain(status.text)}</div>}
       <div className="inspector-body">
         {schema && desc ? (
           <SchemaForm schema={schema} value={desc} filter={filter} onChange={onChange} />
         ) : (
-          <div className="placeholder">{engine?.status === 'ready' ? '読み込んでいます…' : 'エンジンの準備を待っています…'}</div>
+          <div className="placeholder">{engine?.status === 'ready' ? tr('loading') : tr('waitingForEngine')}</div>
         )}
       </div>
     </div>

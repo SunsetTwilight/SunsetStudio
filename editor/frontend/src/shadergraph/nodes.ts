@@ -11,6 +11,7 @@
 import type { ShaderDecls, Varying } from './decls';
 import type { ShaderNode } from './graph';
 import { baseOf, convert, dimOf, floatN, literalOf, withDim } from './types';
+import { tr, type MsgId } from '../i18n';
 
 export interface ShaderContext {
   decls: ShaderDecls;
@@ -40,7 +41,7 @@ export type InputOf = (pin: string) => { expr: string; type: string } | null; //
 type Op = {
   label: string;
   group: 'calc';
-  hint?: string;
+  hint: MsgId;
   pins: InPin[];
   // 大きさは、つないだものの小さいほう (スカラーは数えない)。fixed なら決まった大きさ
   fixed?: number;
@@ -50,7 +51,7 @@ type Op = {
 };
 const pin = (id: string, label: string, def?: number): InPin => ({ id, label, def });
 const AB = (a: number, b: number) => [pin('a', 'A', a), pin('b', 'B', b)];
-const one = (label: string, hint: string, f: string | ((x: string) => string), def = 0): Op => ({
+const one = (label: string, hint: MsgId, f: string | ((x: string) => string), def = 0): Op => ({
   label,
   hint,
   group: 'calc',
@@ -59,37 +60,37 @@ const one = (label: string, hint: string, f: string | ((x: string) => string), d
 });
 
 export const OPS: Record<string, Op> = {
-  add: { label: 'Add', hint: '足す: A + B', group: 'calc', pins: AB(0, 0), expr: ([a, b]) => `${a} + ${b}` },
-  sub: { label: 'Subtract', hint: '引く: A - B', group: 'calc', pins: AB(0, 0), expr: ([a, b]) => `${a} - ${b}` },
-  mul: { label: 'Multiply', hint: '掛ける: A × B', group: 'calc', pins: AB(1, 1), expr: ([a, b]) => `${a} * ${b}` },
-  div: { label: 'Divide', hint: '割る: A ÷ B', group: 'calc', pins: AB(1, 1), expr: ([a, b]) => `${a} / ${b}` },
-  lerp: { label: 'Lerp', hint: '混ぜる: T が 0 なら A、1 なら B', group: 'calc', pins: [...AB(0, 1), pin('t', 'T', 0.5)], expr: ([a, b, t]) => `lerp(${a}, ${b}, ${t})` },
-  saturate: one('Saturate', '0〜1 に切る', 'saturate'),
+  add: { label: 'Add', hint: 'opAdd', group: 'calc', pins: AB(0, 0), expr: ([a, b]) => `${a} + ${b}` },
+  sub: { label: 'Subtract', hint: 'opSubtract', group: 'calc', pins: AB(0, 0), expr: ([a, b]) => `${a} - ${b}` },
+  mul: { label: 'Multiply', hint: 'opMultiply', group: 'calc', pins: AB(1, 1), expr: ([a, b]) => `${a} * ${b}` },
+  div: { label: 'Divide', hint: 'opDivide', group: 'calc', pins: AB(1, 1), expr: ([a, b]) => `${a} / ${b}` },
+  lerp: { label: 'Lerp', hint: 'opLerp', group: 'calc', pins: [...AB(0, 1), pin('t', 'T', 0.5)], expr: ([a, b, t]) => `lerp(${a}, ${b}, ${t})` },
+  saturate: one('Saturate', 'opSaturate', 'saturate'),
   smoothstep: {
     label: 'Smoothstep',
-    hint: 'なめらかに切る: Min で 0、Max で 1',
+    hint: 'opSmoothstep',
     group: 'calc',
     pins: [pin('lo', 'Min', 0), pin('hi', 'Max', 1), pin('x', 'In', 0.5)],
     expr: ([lo, hi, x]) => `smoothstep(${lo}, ${hi}, ${x})`,
   },
-  step: { label: 'Step', hint: '2 つに切る: In が Edge 以上なら 1、ほかは 0', group: 'calc', pins: [pin('edge', 'Edge', 0.5), pin('x', 'In', 0)], expr: ([e, x]) => `step(${e}, ${x})` },
-  dot: { label: 'Dot Product', hint: '内積', group: 'calc', pins: AB(0, 0), result: 1, expr: ([a, b]) => `dot(${a}, ${b})` },
-  cross: { label: 'Cross Product', hint: '外積', group: 'calc', pins: AB(0, 0), fixed: 3, expr: ([a, b]) => `cross(${a}, ${b})` },
-  normalize: one('Normalize', '正規化: 長さを 1 にする', 'normalize', 1),
-  length: { ...one('Length', '長さ', 'length'), result: 1 },
-  reflect: { label: 'Reflect', hint: '反射: 向き I を、法線 N の面で反射する', group: 'calc', pins: [pin('i', 'I', 0), pin('n', 'N', 0)], fixed: 3, expr: ([i, n]) => `reflect(${i}, ${n})` },
-  pow: { label: 'Power', hint: '累乗: Base の Exp 乗 (0 より小さい値は 0 にする)', group: 'calc', pins: [pin('a', 'Base', 1), pin('b', 'Exp', 2)], expr: ([a, b]) => `pow(max(${a}, 0), ${b})` },
-  min: { label: 'Min', hint: '小さいほう', group: 'calc', pins: AB(0, 1), expr: ([a, b]) => `min(${a}, ${b})` },
-  max: { label: 'Max', hint: '大きいほう', group: 'calc', pins: AB(0, 1), expr: ([a, b]) => `max(${a}, ${b})` },
-  negate: one('Negate', '符号を反転: -In', (x) => `-${x}`),
-  oneMinus: one('One Minus', '1 から引く: 1 - In', (x) => `1 - ${x}`),
-  half: one('Pack 0-1', '-1〜1 を 0〜1 に: In × 0.5 + 0.5 (法線をテクスチャに書くとき)', (x) => `${x} * 0.5 + 0.5`),
-  unhalf: one('Unpack -1-1', '0〜1 を -1〜1 に: In × 2 - 1', (x) => `${x} * 2 - 1`),
-  abs: one('Absolute', '絶対値', 'abs'),
-  frac: one('Fraction', '小数部', 'frac'),
-  sqrt: one('Square Root', '平方根 (0 より小さい値は 0 にする)', (x) => `sqrt(max(${x}, 0))`),
-  sin: one('Sine', 'sin: ラジアン', 'sin'),
-  cos: one('Cosine', 'cos: ラジアン', 'cos'),
+  step: { label: 'Step', hint: 'opStep', group: 'calc', pins: [pin('edge', 'Edge', 0.5), pin('x', 'In', 0)], expr: ([e, x]) => `step(${e}, ${x})` },
+  dot: { label: 'Dot Product', hint: 'opDot', group: 'calc', pins: AB(0, 0), result: 1, expr: ([a, b]) => `dot(${a}, ${b})` },
+  cross: { label: 'Cross Product', hint: 'opCross', group: 'calc', pins: AB(0, 0), fixed: 3, expr: ([a, b]) => `cross(${a}, ${b})` },
+  normalize: one('Normalize', 'opNormalize', 'normalize', 1),
+  length: { ...one('Length', 'opLength', 'length'), result: 1 },
+  reflect: { label: 'Reflect', hint: 'opReflect', group: 'calc', pins: [pin('i', 'I', 0), pin('n', 'N', 0)], fixed: 3, expr: ([i, n]) => `reflect(${i}, ${n})` },
+  pow: { label: 'Power', hint: 'opPower', group: 'calc', pins: [pin('a', 'Base', 1), pin('b', 'Exp', 2)], expr: ([a, b]) => `pow(max(${a}, 0), ${b})` },
+  min: { label: 'Min', hint: 'opMin', group: 'calc', pins: AB(0, 1), expr: ([a, b]) => `min(${a}, ${b})` },
+  max: { label: 'Max', hint: 'opMax', group: 'calc', pins: AB(0, 1), expr: ([a, b]) => `max(${a}, ${b})` },
+  negate: one('Negate', 'opNegate', (x) => `-${x}`),
+  oneMinus: one('One Minus', 'opOneMinus', (x) => `1 - ${x}`),
+  half: one('Pack 0-1', 'opRemapTo01', (x) => `${x} * 0.5 + 0.5`),
+  unhalf: one('Unpack -1-1', 'opRemapFrom01', (x) => `${x} * 2 - 1`),
+  abs: one('Absolute', 'opAbs', 'abs'),
+  frac: one('Fraction', 'opFrac', 'frac'),
+  sqrt: one('Square Root', 'opSqrt', (x) => `sqrt(max(${x}, 0))`),
+  sin: one('Sine', 'opSin', 'sin'),
+  cos: one('Cosine', 'opCos', 'cos'),
 };
 
 export type Group = 'input' | 'calc' | 'shape' | 'out';
@@ -113,9 +114,9 @@ export function varyingLabel(v: Varying): string {
   return VARYING_LABEL.find(([re]) => re.test(v.name))?.[1] ?? v.name;
 }
 const VAR_LABEL: Record<string, string> = { gColor: 'Object Color', gLightDir: 'Light Direction', gCameraPos: 'Camera Position', gViewportSize: 'Viewport Size' };
-// 一覧に出す日本語の説明 (日本語でも探せるように)
-const JA: Record<string, string> = { Normal: '法線', Tangent: '接線', 'Vertex Color': '頂点の色', 'Screen Position': '画面の位置 (ピクセル)', 'Object Color': '物体の色', 'Light Direction': 'ライトの向き (光が進む向き)', 'Camera Position': 'カメラの位置', 'Viewport Size': '画面の大きさ' };
-const withJa = (label: string, hint: string) => (JA[label] ? `${JA[label]}: ${hint}` : hint);
+// 一覧に出す説明 (説明の言葉でも探せるように)
+const VALUE_HINT: Record<string, MsgId> = { Normal: 'valNormal', Tangent: 'valTangent', 'Vertex Color': 'valVertexColor', 'Screen Position': 'valScreenPos', 'Object Color': 'valObjectColor', 'Light Direction': 'valLightDir', 'Camera Position': 'valCameraPos', 'Viewport Size': 'valScreenSize' };
+const withHint = (label: string, hint: string) => (VALUE_HINT[label] ? `${tr(VALUE_HINT[label])}: ${hint}` : hint);
 export const varLabel = (name: string) => VAR_LABEL[name] ?? name;
 
 const isNormal = (v: Varying) => v.type === 'float3' && /normal/i.test(v.name + v.semantic);
@@ -154,7 +155,7 @@ function surfaceOf(c: ShaderContext, input: InputOf): { normal: string; position
   return {
     normal: n ? convert(n.expr, n.type, 'float3') : own ? `i.${own.name}` : 'float3(0, 1, 0)',
     position: at ?? '(float3)0',
-    error: !n && !own ? 'Normal に、ワールドの法線をつないでください' : !at ? 'Position に、ワールドの位置をつないでください (全画面のパスは、深度のテクスチャを名前に depth を入れて足すと、自動で求めます)' : undefined,
+    error: !n && !own ? tr('needNormal') : !at ? tr('needPosition') : undefined,
   };
 }
 
@@ -162,22 +163,22 @@ function surfaceOf(c: ShaderContext, input: InputOf): { normal: string; position
 export function menuItems(c: ShaderContext): MenuItem[] {
   const out: MenuItem[] = [];
   const input = (section: string, label: string, node: MenuItem['node'], hint?: string) => out.push({ group: 'input', section, label, hint, node });
-  for (const v of c.varyings) if (v !== svPos(c) && v !== worldVarying(c)) input('頂点から', varyingLabel(v), { kind: 'varying', name: v.name }, withJa(varyingLabel(v), v.type));
-  if (worldPos(c)) input('頂点から', 'World Position', { kind: 'worldPos' }, '位置 (ワールド): float3');
-  if (worldPos(c) && hasVar(c, 'gCameraPos')) input('頂点から', 'View Direction', { kind: 'view' }, '視線: 面からカメラへの向き (float3)');
+  for (const v of c.varyings) if (v !== svPos(c) && v !== worldVarying(c)) input(tr('catVertex'), varyingLabel(v), { kind: 'varying', name: v.name }, withHint(varyingLabel(v), v.type));
+  if (worldPos(c)) input(tr('catVertex'), 'World Position', { kind: 'worldPos' }, tr('valWorldPos'));
+  if (worldPos(c) && hasVar(c, 'gCameraPos')) input(tr('catVertex'), 'View Direction', { kind: 'view' }, tr('valView'));
   const p = svPos(c);
-  if (p) input('頂点から', varyingLabel(p), { kind: 'varying', name: p.name }, withJa(varyingLabel(p), p.type));
-  for (const t of c.decls.textures) input('テクスチャ', t.name, { kind: 'texture', name: t.name }, t.type);
-  input('値', 'Number', { kind: 'number', type: 'float' }, '数値');
-  input('値', 'Color', { kind: 'color', values: { v: [1, 1, 1, 1] } }, '色');
-  input('値', 'Time', { kind: 'time' }, '時間: 起動してからの秒数');
-  input('光', 'Lighting', { kind: 'lighting' }, 'ライティング: Light の〇につないだライト全部の明るさの合計 (点光源とスポットも)');
-  input('光', 'Main Light', { kind: 'mainLight' }, '主なライト: 最初の平行光源の、面から光への向きと色 (トゥーンなど)');
-  for (const v of c.decls.vars) if (v.name !== 'gTime') input('定数', varLabel(v.name), { kind: 'var', name: v.name }, withJa(varLabel(v.name), `${v.cbuffer}.${v.name} (${v.type})`));
-  for (const [kind, op] of Object.entries(OPS)) out.push({ group: 'calc', section: '計算', label: op.label, hint: op.hint, node: { kind } });
-  out.push({ group: 'shape', section: '組み換え', label: 'Split', hint: '成分に分ける: x / y / z / w (r / g / b / a)', node: { kind: 'split' } });
-  out.push({ group: 'shape', section: '組み換え', label: 'Combine', hint: 'まとめる: 成分を 1 つの値にする', node: { kind: 'combine', type: 'float4', values: { w: [1] } } });
-  out.push({ group: 'shape', section: '組み換え', label: 'Convert', hint: '型の変換: float / float3 / uint など', node: { kind: 'convert', type: 'float3' } });
+  if (p) input(tr('catVertex'), varyingLabel(p), { kind: 'varying', name: p.name }, withHint(varyingLabel(p), p.type));
+  for (const t of c.decls.textures) input(tr('texture'), t.name, { kind: 'texture', name: t.name }, t.type);
+  input(tr('catValue'), 'Number', { kind: 'number', type: 'float' }, tr('valNumber'));
+  input(tr('catValue'), 'Color', { kind: 'color', values: { v: [1, 1, 1, 1] } }, tr('color'));
+  input(tr('catValue'), 'Time', { kind: 'time' }, tr('valTime'));
+  input(tr('catLight'), 'Lighting', { kind: 'lighting' }, tr('nodeLighting'));
+  input(tr('catLight'), 'Main Light', { kind: 'mainLight' }, tr('nodeMainLight'));
+  for (const v of c.decls.vars) if (v.name !== 'gTime') input(tr('constants'), varLabel(v.name), { kind: 'var', name: v.name }, withHint(varLabel(v.name), `${v.cbuffer}.${v.name} (${v.type})`));
+  for (const [kind, op] of Object.entries(OPS)) out.push({ group: 'calc', section: tr('catMath'), label: op.label, hint: tr(op.hint), node: { kind } });
+  out.push({ group: 'shape', section: tr('catShape'), label: 'Split', hint: tr('opSplit'), node: { kind: 'split' } });
+  out.push({ group: 'shape', section: tr('catShape'), label: 'Combine', hint: tr('opCombine'), node: { kind: 'combine', type: 'float4', values: { w: [1] } } });
+  out.push({ group: 'shape', section: tr('catShape'), label: 'Convert', hint: tr('opConvert'), node: { kind: 'convert', type: 'float3' } });
   return out;
 }
 
@@ -236,16 +237,16 @@ export function evaluate(n: ShaderNode, c: ShaderContext, input: InputOf): Evalu
   switch (n.kind) {
     case 'varying': {
       const v = c.varyings.find((x) => x.name === n.name);
-      if (!v) return lost('float3', [whole('float3')], `頂点シェーダーが ${n.name} を渡していません`);
+      if (!v) return lost('float3', [whole('float3')], tr('vsDoesNotPass', n.name));
       return val(v.type, isNormal(v) ? `normalize(i.${v.name})` : `i.${v.name}`);
     }
     case 'worldPos': {
       const w = worldPos(c);
-      return w ? val('float3', w) : lost('float3', [whole('float3')], '位置を求める値 (worldPos か gInvViewProj) がありません');
+      return w ? val('float3', w) : lost('float3', [whole('float3')], tr('noPositionSource'));
     }
     case 'view': {
       const w = worldPos(c);
-      return w && hasVar(c, 'gCameraPos') ? val('float3', `normalize(gCameraPos.xyz - ${w})`) : lost('float3', [whole('float3')], '視線を求める値 (gCameraPos と位置) がありません');
+      return w && hasVar(c, 'gCameraPos') ? val('float3', `normalize(gCameraPos.xyz - ${w})`) : lost('float3', [whole('float3')], tr('noViewSource'));
     }
     case 'lighting': {
       const s = surfaceOf(c, input);
@@ -256,10 +257,10 @@ export function evaluate(n: ShaderNode, c: ShaderContext, input: InputOf): Evalu
     case 'mainLight':
       return { type: 'NodeMainLight', expr: `nodeMainLight(${lightMask(c)})`, outs: [{ id: 'direction', label: 'Direction', type: 'float3', suffix: '.direction' }, { id: 'color', label: 'Color', type: 'float3', suffix: '.color' }] };
     case 'time':
-      return hasVar(c, 'gTime') ? val('float', 'gTime.x') : lost('float', [whole('float')], 'cbuffer Frame に gTime がありません');
+      return hasVar(c, 'gTime') ? val('float', 'gTime.x') : lost('float', [whole('float')], tr('noTime'));
     case 'var': {
       const v = c.decls.vars.find((x) => x.name === n.name);
-      if (!v) return lost('float4', colorPins('float4'), `${n.name} の宣言がありません`);
+      if (!v) return lost('float4', colorPins('float4'), tr('noDeclaration', n.name));
       return { type: v.type, expr: v.name, outs: dimOf(v.type) === 4 ? colorPins(v.type) : [whole(v.type)] };
     }
     case 'number': {
@@ -270,7 +271,7 @@ export function evaluate(n: ShaderNode, c: ShaderContext, input: InputOf): Evalu
       return { type: 'float4', expr: literalOf(n.values?.v ?? [1, 1, 1, 1], 'float4'), outs: colorPins('float4') };
     case 'texture': {
       const t = c.decls.textures.find((x) => x.name === n.name);
-      if (!t) return lost('float4', colorPins('float4'), `テクスチャ ${n.name} の宣言がありません`);
+      if (!t) return lost('float4', colorPins('float4'), tr('noTextureDeclaration', n.name));
       const outs = colorPins(t.type);
       const uv = input('uv');
       const from = uvOf(c);
@@ -278,7 +279,7 @@ export function evaluate(n: ShaderNode, c: ShaderContext, input: InputOf): Evalu
       // 全画面のパスは、つないでいなければ同じ画素を読む
       if (!uv && (!c.mesh || !from)) {
         const expr = p ? `${t.name}.Load(int3(i.${p.name}.xy, 0))` : `${t.name}.Load(int3(0, 0, 0))`;
-        return { type: t.type, expr, outs, error: c.mesh ? '頂点シェーダーが UV を渡していないので、画面の同じ位置の画素を読みます' : undefined };
+        return { type: t.type, expr, outs, error: c.mesh ? tr('noUvNote') : undefined };
       }
       const at = uv ? convert(uv.expr, uv.type, 'float2') : `i.${from!.name}`;
       const sampler = c.decls.samplers.includes(n.sampler ?? '') ? n.sampler : c.decls.samplers[0];
@@ -306,7 +307,7 @@ export function evaluate(n: ShaderNode, c: ShaderContext, input: InputOf): Evalu
     }
   }
   const op = OPS[n.kind];
-  if (!op) return lost('float', [whole('float')], `知らない種類のノードです: ${n.kind}`);
+  if (!op) return lost('float', [whole('float')], tr('unknownNodeKind', n.kind));
   const got = op.pins.map((p) => input(p.id));
   const sizes = got.filter((x) => x !== null).map((x) => dimOf(x.type)).filter((d) => d > 1);
   const size = op.fixed ?? (sizes.length > 0 ? Math.min(...sizes) : 1);

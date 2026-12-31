@@ -33,6 +33,7 @@ import { applyScene } from '../state/scene';
 import { renamePass, renameResource, addInputPort, addOutputPort, renamePort, generatedTexture } from '../nodegraph/model';
 import { linkedState } from '../nodegraph/states';
 import { openPreviewTab } from '../state/dock';
+import { msg, plain, tr, useTr } from '../i18n';
 
 // 名前の欄 (Enter かフォーカスを外したときに確定する)
 export function NameBox({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
@@ -67,13 +68,13 @@ function useApply(subject: string) {
   const apply = async (next: JsonObject, what: string) => {
     setStatus({ kind: 'busy', text: `${what}…` });
     const err = await applyGraph(next, `${subject}: ${what}`);
-    setStatus(err ? { kind: 'error', text: err } : { kind: 'ok', text: `${what} (反映しました)` });
+    setStatus(err ? { kind: 'error', text: err } : { kind: 'ok', text: tr('whatApplied', what) });
   };
   return { status, apply };
 }
 
 function StatusLine({ status }: { status: Status }) {
-  return status.text ? <div className={`inspector-status ${status.kind}`}>{status.text}</div> : null;
+  return status.text ? <div className={`inspector-status ${status.kind}`}>{plain(status.text)}</div> : null;
 }
 
 function Select({ value, options, onChange }: { value: string; options: string[]; onChange: (v: string) => void }) {
@@ -135,6 +136,7 @@ function usePassLinkage(pass: string, revision: number) {
 
 // 入力 / 出力の行の下の 1 行: 届く先の変数か、ずれの警告
 function LinkLine({ link, output, onDeclare }: { link?: PassLinkRef; output: boolean; onDeclare: () => void }) {
+  const tr = useTr();
   if (!link || link.status === 'none') return null;
   const where = link.target !== undefined ? `SV_Target${link.target}` : (link.register ?? '');
   const file = link.var?.file ? `${link.var.file}:${link.var.line}` : '';
@@ -147,16 +149,16 @@ function LinkLine({ link, output, onDeclare }: { link?: PassLinkRef; output: boo
   if (link.status === 'unused')
     return (
       <div className="link-line warn" title={file}>
-        ⚠ {where} {link.var?.name} を宣言していますが、シェーダーで使っていません
+        ⚠ {where} {link.var?.name}{tr('declaredUnused')}
       </div>
     );
   if (link.status === 'noSlot')
-    return <div className="link-line warn">⚠ bind がパイプラインのテーブルの外です (パイプラインに場所がありません)</div>;
+    return <div className="link-line warn">{tr('bindOutside')}</div>;
   return (
     <div className="link-line warn">
-      ⚠ {where} の宣言がシェーダーにありません
-      <button onClick={onDeclare} title={output && link.target !== undefined ? 'PS の出力の構造体にメンバーを足す' : 'シェーダーに宣言を書き足す'}>
-        宣言を作る
+      ⚠ {where}{tr('notDeclaredInShader')}
+      <button onClick={onDeclare} title={output && link.target !== undefined ? tr('declareOutputTitle') : tr('declareVarTitle')}>
+        {tr('makeDeclaration')}
       </button>
     </div>
   );
@@ -164,6 +166,7 @@ function LinkLine({ link, output, onDeclare }: { link?: PassLinkRef; output: boo
 
 // 重ね方: 同じ相手に書く前のパスの結果に、このパスの結果をどう重ねるか (パイプラインのブレンド)
 function BlendRow({ pipeline, drawsMeshes, shared, nodes }: { pipeline: string; drawsMeshes: boolean; shared: string[]; nodes: string[] }) {
+  const tr = useTr();
   const [desc, setDesc] = useState<JsonObject | null>(null);
   const [error, setError] = useState('');
   const [tick, setTick] = useState(0);
@@ -179,35 +182,35 @@ function BlendRow({ pipeline, drawsMeshes, shared, nodes }: { pipeline: string; 
   }, [pipeline, tick]);
   if (nodes.length > 0)
     return (
-      <div className="form-row" title="ノードエディターの、重ね方のノードで変える">
-        <span className="form-label">重ね方</span>
-        <span className="form-control muted">ノード {nodes.join('、')} で決まります</span>
+      <div className="form-row" title={tr('blendNodeTitle')}>
+        <span className="form-label">{tr('blendMode')}</span>
+        <span className="form-control muted">{tr('nodesSpace')}{nodes.join(', ')}{tr('decidedByNodes')}</span>
       </div>
     );
   if (!desc) return null;
   const mode = blendModeOf(desc);
   const set = (m: BlendMode) => {
     setError('');
-    call('pipeline.update', { id: pipeline, desc: withBlendMode(desc, m, drawsMeshes), label: `${pipeline} の重ね方: ${BLEND_LABEL[m]}` })
+    call('pipeline.update', { id: pipeline, desc: withBlendMode(desc, m, drawsMeshes), label: msg('pipelineBlendLabel', pipeline, msg(BLEND_LABEL[m])) })
       .then(() => setTick((t) => t + 1))
       .catch((e) => setError(errorText(e)));
   };
   return (
     <>
-      <div className="form-row" title="同じ相手に書く前のパスの結果に、このパスの結果をどう重ねるか。半透明は SV_Target の a で混ぜる">
-        <span className="form-label">重ね方</span>
+      <div className="form-row" title={tr('blendModeTitle')}>
+        <span className="form-label">{tr('blendMode')}</span>
         <span className="form-control">
           <select value={mode} onChange={(e) => set(e.target.value as BlendMode)}>
-            {mode === 'custom' && <option value="custom">カスタム</option>}
+            {mode === 'custom' && <option value="custom">{tr('custom')}</option>}
             {(Object.keys(BLEND_LABEL) as BlendMode[]).map((m) => (
               <option key={m} value={m}>
-                {BLEND_LABEL[m]}
+                {tr(BLEND_LABEL[m])}
               </option>
             ))}
           </select>
         </span>
       </div>
-      {shared.length > 0 && <div className="muted form-empty">重ね方は、同じパイプラインを使う {shared.join('、')} にも効きます</div>}
+      {shared.length > 0 && <div className="muted form-empty">{tr('blendSharedPre')}{shared.join(', ')}{tr('blendSharedPost')}</div>}
       {error && <div className="inspector-status error">{error}</div>}
     </>
   );
@@ -217,13 +220,14 @@ function BlendRow({ pipeline, drawsMeshes, shared, nodes }: { pipeline: string; 
 //  パス
 // ============================================================
 export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) {
-  const { status, apply } = useApply(`パス ${name}`);
+  const tr = useTr();
+  const { status, apply } = useApply(msg('passName', name));
   const [renameError, setRenameError] = useState('');
   const { link, refresh } = usePassLinkage(name, graph.revision);
-  const [linkStatus, setLinkStatus] = useState('');
+  const [linkStatus, setLinkStatus] = useState<Status>({ kind: 'idle', text: '' });
   const g = graph.graph;
   const pass = findPass(g, name);
-  if (!pass) return <div className="placeholder">パス '{name}' はありません</div>;
+  if (!pass) return <div className="placeholder">{tr('passQuote')}{name}{tr('quoteMissing')}</div>;
 
   const executed = graph.order.indexOf(name);
   const skipped = graph.skipped.find((s) => s.name === name);
@@ -231,13 +235,13 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
   const update = (patch: (p: JsonObject) => JsonObject, what: string) => void apply(withPass(g, name, patch), what);
 
   const declare = (kind: 'input' | 'output', index: number) => {
-    setLinkStatus('');
+    setLinkStatus({ kind: 'idle', text: '' });
     call('pass.declare', { pass: name, kind, index })
       .then((d) => {
-        setLinkStatus(`${d.file} の ${d.line} 行目に ${d.name} を書き足しました`);
+        setLinkStatus({ kind: 'ok', text: tr('declarationAdded', d.file, d.line, d.name) });
         refresh();
       })
-      .catch((e) => setLinkStatus(`エラー: ${errorText(e)}`));
+      .catch((e) => setLinkStatus({ kind: 'error', text: tr('errorColon', errorText(e)) }));
   };
 
   const refRows = (key: 'inputs' | 'outputs') => {
@@ -245,7 +249,7 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
     const links = key === 'inputs' ? link?.inputs : link?.outputs;
     const setRef = (i: number, ref: JsonObject, what: string) =>
       update((p) => ({ ...p, [key]: refs.map((r, k) => (k === i ? ref : r)) }), what);
-    const removeRef = (i: number) => update((p) => ({ ...p, [key]: refs.filter((_, k) => k !== i) }), `${key}[${i}] を削除`);
+    const removeRef = (i: number) => update((p) => ({ ...p, [key]: refs.filter((_, k) => k !== i) }), msg('removeRef', key, i));
     // 未接続の入力 / 出力を加える (定義名はエディターがシェーダーの変数名から入れる。つなぐのはノードエディター)
     const addRef = () => {
       const r = key === 'inputs' ? addInputPort(g, name) : addOutputPort(g, name);
@@ -260,11 +264,11 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
     return (
       <div className="ref-table">
         <div className="ref-head">
-          <span>{key === 'inputs' ? '入力' : '出力'}</span>
+          <span>{key === 'inputs' ? tr('input') : tr('output')}</span>
           <span className="spacer" />
-          <button onClick={addRef}>追加</button>
+          <button onClick={addRef}>{tr('add')}</button>
         </div>
-        {refs.length === 0 && <div className="muted form-empty">なし</div>}
+        {refs.length === 0 && <div className="muted form-empty">{tr('none')}</div>}
         {refs.map((r, i) => {
           const as = String(r.as ?? '');
           const bind = asObject(r.bind);
@@ -276,7 +280,7 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
           return (
             <div key={i} className="ref-row linked">
               <div className="ref-fields">
-                <span className="ref-name" title="定義名 (シェーダーの変数名が既定)">
+                <span className="ref-name" title={tr('portNameTitle')}>
                   <NameBox
                     value={String(r.name ?? '')}
                     onCommit={(to) => {
@@ -301,7 +305,7 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
                   <Select value={String(r.load ?? 'load')} options={LOADS} onChange={(v) => setRef(i, { ...r, load: v }, `${path}.load = ${v}`)} />
                 )}
                 {NEEDS_BIND.has(as) && (
-                  <span className="ref-bind" title="bind: ルートパラメーターの番号 / テーブルの中の位置">
+                  <span className="ref-bind" title={tr('bindTitle')}>
                     param
                     <NumberBox value={Number(bind.param ?? 0)} min={0} onCommit={(v) => setRef(i, { ...r, bind: { ...bind, param: v } }, `${path}.bind.param = ${v}`)} />
                     offset
@@ -313,36 +317,36 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
                   disabled={portLink?.status === 'ok' || portLink?.status === 'unused'}
                   title={
                     portLink?.status === 'ok' || portLink?.status === 'unused'
-                      ? 'シェーダーにある入力 / 出力は消せません (シェーダーから宣言を消すと ⚠ になり、消せるようになります)'
-                      : '削除'
+                      ? tr('cannotRemovePort')
+                      : tr('delete')
                   }
                   onClick={() => removeRef(i)}
                 >
                   ×
                 </button>
               </div>
-              <div className={`ref-link ${res ? '' : 'unconnected'}`} title="つなぐ / 外すのはノードエディターで">
+              <div className={`ref-link ${res ? '' : 'unconnected'}`} title={tr('connectInNodeEditor')}>
                 {res
                   ? key === 'inputs'
                     ? `← ${res}`
                     : `→ ${res}`
                   : key === 'inputs'
-                    ? '未接続 (0 を読む)'
+                    ? tr('unconnectedZero')
                     : gen
-                      ? `未接続 (パス専用のテクスチャ ${gen.resource} に書く)`
-                      : '未接続'}
+                      ? tr('unconnectedOwn', gen.resource)
+                      : tr('unconnected')}
                 {key === 'outputs' && (gen || (res && !res.startsWith('$') && resFormat)) && (
                   <button
-                    title="この出力の結果をタブで表示する"
+                    title={tr('showOutputTab')}
                     onClick={() => (gen ? openPreviewTab(gen.resource, gen.format) : openPreviewTab(res, resFormat))}
                   >
-                    表示
+                    {tr('show')}
                   </button>
                 )}
               </div>
               {portLink && (portLink.type || portLink.format) && (
-                <div className="ref-type" title="型: 届く先のシェーダーの変数 / SV_Target の型、フォーマット: つないだリソース (未接続の出力は作るテクスチャ)">
-                  型 <code>{portLink.type ?? '?'}</code> ・ フォーマット <code>{portLink.format ?? '?'}</code>
+                <div className="ref-type" title={tr('portTypeTitle')}>
+                  {tr('noTypeDescription')}<code>{portLink.type ?? '?'}</code>{tr('formatPart')}<code>{portLink.format ?? '?'}</code>
                 </div>
               )}
               {portLink?.mismatch && <div className="ref-type mismatch">⚠ {portLink.mismatch}</div>}
@@ -362,7 +366,7 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
     <div className="graph-editor">
       <StatusLine status={status} />
       <div className="form-row">
-        <span className="form-label">名前</span>
+        <span className="form-label">{tr('name')}</span>
         <span className="form-control">
           <NameBox
             value={name}
@@ -370,12 +374,12 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
               const next = renamePass(g, name, to);
               if (typeof next === 'string') return setRenameError(next);
               setRenameError('');
-              void apply(next, `名前を ${to} に変更`).then(() => {
+              void apply(next, msg('renameTo', to)).then(() => {
                 studioStore.select({ kind: 'pass', name: to });
                 // 照らさないパスの指定 (シーンのライト) も、新しい名前にする
                 const cur = studioStore.get().scene?.scene;
                 const lit = cur && renameLightPass(cur, name, to);
-                if (lit && lit !== cur) void applyScene(lit, `ライトのつながりの名前を ${to} に変更`);
+                if (lit && lit !== cur) void applyScene(lit, msg('lightPortRenameTo', to));
               });
             }}
           />
@@ -383,28 +387,28 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
       </div>
       {renameError && <div className="inspector-status error">{renameError}</div>}
       <div className="form-row">
-        <span className="form-label">状態</span>
+        <span className="form-label">{tr('state')}</span>
         <span className="form-control">
-          {skipped ? `実行しない (${skipped.reason})` : executed >= 0 ? `${executed + 1} 番目に実行` : '-'}
+          {skipped ? tr('notExecuted', skipped.reason) : executed >= 0 ? tr('executedAt', executed + 1) : '-'}
         </span>
       </div>
       <div className="form-row">
-        <span className="form-label">有効</span>
+        <span className="form-label">{tr('enabled')}</span>
         <span className="form-control">
           <input type="checkbox" checked={pass.enabled !== false} onChange={(e) => update((p) => ({ ...p, enabled: e.target.checked }), `enabled = ${e.target.checked}`)} />
         </span>
       </div>
       <div className="form-row">
-        <span className="form-label">種類</span>
+        <span className="form-label">{tr('kind')}</span>
         <span className="form-control">{String(pass.type ?? 'Raster')}</span>
       </div>
       {pass.type !== 'Copy' && (
         <div className="form-row">
-          <span className="form-label">パイプライン</span>
+          <span className="form-label">{tr('pipeline')}</span>
           <span className="form-control">
             <Select value={pipeline} options={graph.pipelines} onChange={(v) => update((p) => ({ ...p, pipeline: v }), `pipeline = ${v}`)} />
             <button onClick={() => studioStore.select({ kind: 'pipeline', id: pipeline })} disabled={!pipeline}>
-              編集
+              {tr('menuEdit')}
             </button>
           </span>
         </div>
@@ -417,47 +421,47 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
           shared={asArray(g.passes).map(asObject).filter((p) => p.name !== name && p.pipeline === pipeline).map((p) => String(p.name))}
         />
       )}
-      <div className="form-row" title="データの依存がないパスどうしは、小さいほど先に実行する">
+      <div className="form-row" title={tr('orderTitle')}>
         <span className="form-label">order</span>
         <span className="form-control">
           <NumberBox value={Number(pass.order ?? 0)} onCommit={(v) => update((p) => ({ ...p, order: v }), `order = ${v}`)} />
         </span>
       </div>
       <div className="form-row">
-        <span className="form-label">内容</span>
+        <span className="form-label">{tr('contents')}</span>
         <span className="form-control muted">{JSON.stringify(content)}</span>
       </div>
       {refRows('inputs')}
       {refRows('outputs')}
       {link?.error && <div className="link-line warn">{link.error}</div>}
-      {linkStatus && <div className={`inspector-status ${linkStatus.startsWith('エラー') ? 'error' : 'ok'}`}>{linkStatus}</div>}
+      <StatusLine status={linkStatus} />
       {link && ((link.unconnected?.length ?? 0) > 0 || (link.targets ?? []).some((t) => !t.connected)) && (
         <div className="ref-table">
-          <div className="ref-head" title="シェーダーが宣言しているが、このパスのどの入力 / 出力もつないでいないもの">
-            <span>つながっていないシェーダーの変数</span>
+          <div className="ref-head" title={tr('unboundVarsTitle')}>
+            <span>{tr('unboundVars')}</span>
           </div>
           {(link.unconnected ?? []).map((d) => {
             const key = `${d.cls}${d.reg}/${d.space}`;
             return (
               <div key={key} className="ref-row">
-                <span className="link-var" title={d.file ? `${d.file}:${d.line}` : 'リフレクションで分かったもの'}>
+                <span className="link-var" title={d.file ? `${d.file}:${d.line}` : tr('knownByReflection')}>
                   {d.type} <b>{d.name}</b> : {d.register}
-                  {!d.used && <span className="muted"> (未使用)</span>}
+                  {!d.used && <span className="muted">{tr('unusedParen')}</span>}
                 </span>
                 {d.cls === 't' && d.space === 0 ? (
                   <button
-                    title="この変数を読む未接続の入力 (定義名は変数名) を足し、パイプラインにこのレジスタを指す場所を作る。リソースはノードエディターでつなぐ"
+                    title={tr('makeInputTitle')}
                     onClick={() => {
-                      setLinkStatus('');
-                      void connectShaderVar(g, name, d.name, d.reg, `パス ${name}: ${d.name} (${d.register}) の入力を作る`).then((err) =>
-                        setLinkStatus(err ? `エラー: ${err}` : `入力 ${d.name} を作りました (ノードエディターでリソースをつないでください)`),
+                      setLinkStatus({ kind: 'idle', text: '' });
+                      void connectShaderVar(g, name, d.name, d.reg, msg('makeInputLabel', name, d.name, d.register)).then((err) =>
+                        setLinkStatus(err ? { kind: 'error', text: tr('errorColon', err) } : { kind: 'ok', text: tr('inputCreated', d.name) }),
                       );
                     }}
                   >
-                    入力を作る
+                    {tr('makeInput')}
                   </button>
                 ) : (
-                  <span className="muted">(UAV / space 付きは手でつないでください)</span>
+                  <span className="muted">{tr('uavByHand')}</span>
                 )}
               </div>
             );
@@ -469,16 +473,16 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
                 <span className="link-var">
                   SV_Target{t.index} {t.name && <b>{t.name}</b>}
                 </span>
-                <span className="muted">どの出力 (RTV{t.index}) も書いていません</span>
+                <span className="muted">{tr('rtvUnwrittenPre')}{t.index}{tr('rtvUnwrittenPost')}</span>
               </div>
             ))}
         </div>
       )}
       <div className="ref-table">
         <div className="ref-head">
-          <span>定数</span>
+          <span>{tr('constants')}</span>
         </div>
-        {constants.length === 0 && <div className="muted form-empty">なし</div>}
+        {constants.length === 0 && <div className="muted form-empty">{tr('none')}</div>}
         {constants.map((c, i) => (
           <div key={i} className="ref-row muted">
             {String(c.source ?? '')} → param {String(asObject(c.bind).param ?? '-')}
@@ -498,7 +502,8 @@ export function PassEditor({ graph, name }: { graph: GraphInfo; name: string }) 
 //  リソース
 // ============================================================
 export function ResourceEditor({ graph, name }: { graph: GraphInfo; name: string }) {
-  const { status, apply } = useApply(`リソース ${name}`);
+  const tr = useTr();
+  const { status, apply } = useApply(msg('resourceName', name));
   const [renameError, setRenameError] = useState('');
   const [formats, setFormats] = useState<string[]>(formatNames ?? []);
   useEffect(() => {
@@ -507,7 +512,7 @@ export function ResourceEditor({ graph, name }: { graph: GraphInfo; name: string
 
   const g = graph.graph;
   const res = asObject(asObject(g.resources)[name]);
-  if (!asObject(g.resources)[name]) return <div className="placeholder">リソース '{name}' はありません</div>;
+  if (!asObject(g.resources)[name]) return <div className="placeholder">{tr('resourceQuote')}{name}{tr('quoteMissing')}</div>;
   const info = graph.resources.find((r) => r.name === name);
   const kind = String(res.kind ?? 'texture');
   const image = imageOf(g, name);
@@ -521,7 +526,7 @@ export function ResourceEditor({ graph, name }: { graph: GraphInfo; name: string
     <div className="graph-editor">
       <StatusLine status={status} />
       <div className="form-row">
-        <span className="form-label">名前</span>
+        <span className="form-label">{tr('name')}</span>
         <span className="form-control">
           <NameBox
             value={name}
@@ -529,31 +534,31 @@ export function ResourceEditor({ graph, name }: { graph: GraphInfo; name: string
               const next = renameResource(g, name, to);
               if (typeof next === 'string') return setRenameError(next);
               setRenameError('');
-              void apply(next, `名前を ${to} に変更`).then(() => studioStore.select({ kind: 'resource', name: to }));
+              void apply(next, msg('renameTo', to)).then(() => studioStore.select({ kind: 'resource', name: to }));
             }}
           />
         </span>
       </div>
       {renameError && <div className="inspector-status error">{renameError}</div>}
       <div className="form-row">
-        <span className="form-label">種類</span>
-        <span className="form-control">{image ? '画像 (読み取り専用)' : kind}</span>
+        <span className="form-label">{tr('kind')}</span>
+        <span className="form-control">{image ? tr('imageReadOnly') : kind}</span>
       </div>
       {(image || kind === 'texture') && (
         <div className="form-row">
-          <span className="form-label">画像</span>
+          <span className="form-label">{tr('image')}</span>
           <span className="form-control">
-            <ImageSelect image={image} onSet={(i, label) => void apply(setResourceImage(g, name, i), `${name} の画像: ${label}`)} />
+            <ImageSelect image={image} onSet={(i, label) => void apply(setResourceImage(g, name, i), msg('imageOf', name, label))} />
           </span>
         </div>
       )}
-      {!image && kind === 'texture' && isWritten(g, name) && <div className="muted form-empty">パスが書いているテクスチャです。画像を選ぶと、書いている線は外れます</div>}
+      {!image && kind === 'texture' && isWritten(g, name) && <div className="muted form-empty">{tr('imageOverWritten')}</div>}
       {image && (
         <>
           <div className="form-row">
-            <span className="form-label" title="色の画像はオン。ノイズ、マスク、法線、LUT など値として読むものはオフ">色 (sRGB) として読む</span>
+            <span className="form-label" title={tr('srgbTitle')}>{tr('readAsSrgb')}</span>
             <span className="form-control">
-              <input type="checkbox" checked={image.srgb} onChange={(e) => void apply(setResourceImage(g, name, { ...image, srgb: e.target.checked }), `${name} の画像: ${e.target.checked ? 'sRGB' : 'リニア'}`)} />
+              <input type="checkbox" checked={image.srgb} onChange={(e) => void apply(setResourceImage(g, name, { ...image, srgb: e.target.checked }), msg('imageOf', name, e.target.checked ? 'sRGB' : msg('linear')))} />
             </span>
           </div>
           <div className="form-row">
@@ -573,11 +578,11 @@ export function ResourceEditor({ graph, name }: { graph: GraphInfo; name: string
             </span>
           </div>
           <div className="form-row">
-            <span className="form-label">大きさ</span>
+            <span className="form-label">{tr('size')}</span>
             <span className="form-control">
               {relative ? (
                 <>
-                  出力の ×
+                  {tr('outputTimes')}
                   <NumberBox value={Number(size.relative)} min={0.0625} step={0.25} onCommit={(v) => setField('size', { relative: v }, `size.relative = ${v}`)} />
                 </>
               ) : (
@@ -612,17 +617,17 @@ export function ResourceEditor({ graph, name }: { graph: GraphInfo; name: string
       )}
       {kind === 'texture' && (
         <div className="form-row">
-          <span className="form-label">表示</span>
+          <span className="form-label">{tr('show')}</span>
           <span className="form-control">
-            <button onClick={() => showInViewer(name, String(res.format ?? ''))} title="リソースビューアーでビューポートに表示する">
-              ビューアーで表示
+            <button onClick={() => showInViewer(name, String(res.format ?? ''))} title={tr('showInViewerTitle')}>
+              {tr('showInViewer')}
             </button>
           </span>
         </div>
       )}
       <div className="form-row">
-        <span className="form-label">寿命</span>
-        <span className="form-control muted">{info?.used ? users.join(' → ') : '使われていません'}</span>
+        <span className="form-label">{tr('lifetime')}</span>
+        <span className="form-control muted">{info?.used ? users.join(' → ') : tr('notUsed')}</span>
       </div>
     </div>
   );

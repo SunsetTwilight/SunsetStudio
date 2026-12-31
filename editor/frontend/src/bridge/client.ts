@@ -11,6 +11,7 @@
 import { studioStore } from '../state/store';
 import { localize } from '../state/text';
 import type { Events, Methods } from './protocol';
+import { tr } from '../i18n';
 
 declare global {
   interface Window {
@@ -39,7 +40,7 @@ export async function call<M extends keyof Methods>(
 ): Promise<Methods[M]['result']> {
   const fn = window.__studio_call;
   if (!fn) {
-    throw new StudioError(-32000, 'エディターに接続されていません (ブラウザで直接開いています)');
+    throw new StudioError(-32000, tr('notConnected'));
   }
   try {
     return translate(await fn(method, params ?? {})) as Methods[M]['result'];

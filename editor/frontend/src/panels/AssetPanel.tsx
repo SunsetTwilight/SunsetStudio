@@ -23,6 +23,7 @@ import { errorText } from '../state/graph';
 import { studioStore, useStudio } from '../state/store';
 import { isGenerated } from '../shadergraph/generate';
 import { openShaderNodes, switchToHandwritten } from '../shadergraph/files';
+import { useTr } from '../i18n';
 
 export interface AssetParams {
   path: string;
@@ -31,6 +32,7 @@ export interface AssetParams {
 type Status = { kind: 'idle' | 'busy' | 'ok' | 'error'; text: string };
 
 export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
+  const tr = useTr();
   const { path } = props.params;
   const language = languageOf(path);
   const isShader = language === 'hlsl';
@@ -96,7 +98,7 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
             setFromNodes(isGenerated(r.text));
             editor.current?.setValue(r.text);
             setDirty(false);
-            setStatus({ kind: 'ok', text: '外部の変更を読み直しました' });
+            setStatus({ kind: 'ok', text: tr('externalReloaded') });
           } else setExternal(true);
         })
         .catch(() => {});
@@ -111,7 +113,7 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
 
   const stage: Stage | undefined = usages[0]?.stage;
   const compile = useCallback(
-    async (text: string, label: string) => {
+    async (text: string, label: string, saved = false) => {
       if (!isShader) return;
       setStatus({ kind: 'busy', text: `${label}…` });
       try {
@@ -123,14 +125,14 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
         const warns = diags.filter((d) => d.severity === 'warning').length;
         setStatus(
           r.ok
-            ? { kind: 'ok', text: `${label}: コンパイルできました${warns ? ` (警告 ${warns})` : ''}` }
-            : { kind: 'error', text: `${label}: コンパイルできません (エラー ${errs || 1})${label.startsWith('保存') ? '。描画は前のシェーダーのまま' : ''}` },
+            ? { kind: 'ok', text: tr('compiledOk', label, warns ? tr('warningCount', warns) : '') }
+            : { kind: 'error', text: tr('compiledFailed', label, errs || 1, saved ? tr('keepsOldShaderSuffix') : '') },
         );
       } catch (e) {
         setStatus({ kind: 'error', text: errorText(e) });
       }
     },
-    [isShader, path, usages],
+    [isShader, path, usages, tr],
   );
 
   const save = useCallback(async () => {
@@ -139,25 +141,25 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
       try {
         JSON.parse(text);
       } catch (e) {
-        return setStatus({ kind: 'error', text: `JSON の形が正しくありません: ${String(e)}` });
+        return setStatus({ kind: 'error', text: tr('jsonInvalid', String(e)) });
       }
     }
     try {
-      setStatus({ kind: 'busy', text: '保存しています…' });
+      setStatus({ kind: 'busy', text: tr('saving') });
       await call('asset.write', { path, text });
       saved.current = text;
       setDirty(current.current !== saved.current);
       setExternal(false);
-      if (isShader && isHeader) setStatus({ kind: 'ok', text: '保存しました (使っているシェーダーを自動でコンパイルし直します)' });
-      else if (isShader) await compile(text, '保存しました');
+      if (isShader && isHeader) setStatus({ kind: 'ok', text: tr('savedShaderNote') });
+      else if (isShader) await compile(text, tr('saved'), true);
       else {
-        setStatus({ kind: 'ok', text: '保存しました (パイプラインは自動で読み直します)' });
+        setStatus({ kind: 'ok', text: tr('savedPipelineNote') });
         if (path.startsWith('pipelines/')) void loadPipelineShaders(studioStore.get().graph?.pipelines ?? []);
       }
     } catch (e) {
       setStatus({ kind: 'error', text: errorText(e) });
     }
-  }, [path, language, isShader, isHeader, compile]);
+  }, [path, language, isShader, isHeader, compile, tr]);
 
   const reloadFromDisk = useCallback(async () => {
     const r = await call('asset.read', { path });
@@ -166,19 +168,19 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
     editor.current?.setValue(r.text);
     setDirty(false);
     setExternal(false);
-    setStatus({ kind: 'ok', text: '読み直しました' });
-  }, [path]);
+    setStatus({ kind: 'ok', text: tr('reloaded') });
+  }, [path, tr]);
 
   const openExternal = useCallback(
     async (app: 'vscode' | 'default') => {
       try {
         await call('asset.openExternal', { path, app });
-        setStatus({ kind: 'ok', text: app === 'vscode' ? 'VS Code で開きました (保存するとここにも反映します)' : '既定のアプリで開きました' });
+        setStatus({ kind: 'ok', text: app === 'vscode' ? tr('openedInVsCode') : tr('openedInDefaultApp') });
       } catch (e) {
         setStatus({ kind: 'error', text: errorText(e) });
       }
     },
-    [path],
+    [path, tr],
   );
 
   // エラー / 警告: コンパイルの結果と、ホットリロードの失敗 (保存したファイル)
@@ -197,36 +199,36 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
     () =>
       on('shader.status', (e) => {
         if (e.path !== path) return;
-        setStatus(e.ok ? { kind: 'ok', text: '描画に反映しました' } : { kind: 'error', text: 'コンパイルできません。描画は前のシェーダーのまま' });
+        setStatus(e.ok ? { kind: 'ok', text: tr('appliedToDrawing') } : { kind: 'error', text: tr('compileFailedKeepsOld') });
         if (e.ok) setResult((r) => (r && !r.ok ? null : r));
       }),
     [path],
   );
 
-  if (!isConnected()) return <div className="panel"><div className="placeholder">エディターの中で表示されます</div></div>;
+  if (!isConnected()) return <div className="panel"><div className="placeholder">{tr('onlyInEditor')}</div></div>;
   if (error) return <div className="panel"><div className="inspector-status error">{error}</div></div>;
-  if (initial === null) return <div className="panel"><div className="placeholder">読み込んでいます…</div></div>;
+  if (initial === null) return <div className="panel"><div className="placeholder">{tr('loading')}</div></div>;
 
   return (
     <div className="panel asset-panel">
       <header className="panel-header">
         <span className="panel-title" title={path}>{path}</span>
-        {isShader && <span className="muted">{stage ? `${stage}${usages[0]?.profile ? ` · ${usages[0].profile}` : ''} · ${usages[0]?.entry ?? 'main'}` : '(使っているパイプラインなし)'}</span>}
+        {isShader && <span className="muted">{stage ? `${stage}${usages[0]?.profile ? ` · ${usages[0].profile}` : ''} · ${usages[0]?.entry ?? 'main'}` : tr('noPipelineUses')}</span>}
         <span className="spacer" />
-        <button onClick={() => void save()} title="保存して描画に反映する (Ctrl+S)">
-          {isShader ? '保存してコンパイル' : '保存'}
+        <button onClick={() => void save()} title={tr('saveAndApplyTitle')}>
+          {isShader ? tr('saveAndCompile') : tr('save')}
         </button>
         {isShader && !isHeader && (
-          <button onClick={() => void compile(current.current, 'コンパイルだけ')} title="保存せずに、今の内容でコンパイルして確かめる">
-            コンパイルだけ
+          <button onClick={() => void compile(current.current, tr('compileOnly'))} title={tr('compileOnlyTitle')}>
+            {tr('compileOnly')}
           </button>
         )}
-        <button onClick={() => void openExternal('vscode')} title="VS Code で開く (code コマンド)">VS Code</button>
-        <button onClick={() => void openExternal('default')} title="OS の既定のアプリで開く">既定のアプリ</button>
+        <button onClick={() => void openExternal('vscode')} title={tr('openVsCodeTitle')}>VS Code</button>
+        <button onClick={() => void openExternal('default')} title={tr('openDefaultAppTitle')}>{tr('defaultApp')}</button>
       </header>
       {isShader && usages.length > 0 && (
         <div className="asset-usages">
-          使っているパイプライン:
+          {tr('usedByPipelines')}
           {usages.map((u) => (
             <button key={u.pipeline + u.stage} className="link" onClick={() => openPipelineTab(u.pipeline)}>
               {fileName(u.pipeline)} ({u.stage})
@@ -236,23 +238,23 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
       )}
       {external && (
         <div className="inspector-status busy">
-          外部でファイルが変更されました (ここにも保存していない変更があります)
-          <button onClick={() => void reloadFromDisk()}>外部の内容を読み直す</button>
+          {tr('externalChanged')}
+          <button onClick={() => void reloadFromDisk()}>{tr('reloadExternal')}</button>
         </div>
       )}
       {status.text && <div className={`inspector-status ${status.kind}`}>{status.text}</div>}
       {fromNodes && (
         <div className="inspector-status busy">
-          ノードから自動で作った HLSL です (ここでは書き換えられません)
-          {ioPass && <button onClick={() => openShaderNodes(ioPass)}>ノードで開く</button>}
-          <button onClick={() => void switchToHandwritten(path).then(reloadFromDisk).catch((e) => setStatus({ kind: 'error', text: errorText(e) }))} title="今の HLSL を引き継いで、これからは手で書く。ノードには戻せない">
-            手書きに切り替える
+          {tr('generatedHlslNote')}
+          {ioPass && <button onClick={() => openShaderNodes(ioPass)}>{tr('openInNodes')}</button>}
+          <button onClick={() => void switchToHandwritten(path).then(reloadFromDisk).catch((e) => setStatus({ kind: 'error', text: errorText(e) }))} title={tr('switchToHandTitle')}>
+            {tr('switchToHand')}
           </button>
         </div>
       )}
       {ioPass && ioFile && stray && !dirty && (
         <div className="inspector-status busy">
-          本体に入出力の宣言があります (このままでも動きます)
+          {tr('ioInBody')}
           <button
             onClick={() =>
               void call('pass.splitIo', { pass: ioPass })
@@ -261,7 +263,7 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
                 .catch((e) => setStatus({ kind: 'error', text: errorText(e) }))
             }
           >
-            入出力のファイルへ移す
+            {tr('moveToIoFile')}
           </button>
         </div>
       )}
@@ -290,7 +292,7 @@ export function AssetPanel(props: IDockviewPanelProps<AssetParams>) {
                   {here ? '' : `${fileName(d.file)} `}
                   {d.line}:{d.column}
                 </button>
-                <span className="sev">{d.severity === 'error' ? 'エラー' : d.severity === 'warning' ? '警告' : '注記'}</span>
+                <span className="sev">{d.severity === 'error' ? tr('error') : d.severity === 'warning' ? tr('warning') : tr('note')}</span>
                 {d.message}
               </li>
             );

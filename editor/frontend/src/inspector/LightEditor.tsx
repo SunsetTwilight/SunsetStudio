@@ -12,6 +12,7 @@ import { lightParam, lightShadow, linkCandidates, loadLightTypes, withLightLinks
 import { fromHex, toHex } from '../state/scene';
 import { useStudio } from '../state/store';
 import { NumberBox } from './GraphEditors';
+import { msg, plain, useTr } from '../i18n';
 
 export function LightEditor({
   scene,
@@ -22,6 +23,7 @@ export function LightEditor({
   obj: SceneObjectJson;
   apply: (next: SceneJson, label: string) => Promise<void>;
 }) {
+  const tr = useTr();
   const types = useStudio((s) => s.lightTypes);
   useEffect(() => {
     if (types.length === 0) void loadLightTypes();
@@ -33,21 +35,21 @@ export function LightEditor({
 
   return (
     <>
-      <div className="form-section muted">ライト (向きは回転のローカルの -Z)</div>
+      <div className="form-section muted">{tr('lightHeading')}</div>
       <div className="form-row">
-        <span className="form-label">種類</span>
+        <span className="form-label">{tr('kind')}</span>
         <span className="form-control">
           <select
             value={light.type}
             onChange={(e) => {
               const t = types.find((x) => x.id === e.target.value);
-              if (t) void apply(withLightType(scene, obj.id, t), `種類 = ${t.label}`);
+              if (t) void apply(withLightType(scene, obj.id, t), msg('kindEquals', t.label));
             }}
           >
-            {!type && <option value={light.type}>{light.type} (ない)</option>}
+            {!type && <option value={light.type}>{light.type}{tr('missingParen')}</option>}
             {types.map((t) => (
               <option key={t.id} value={t.id} disabled={!!t.error} title={t.error}>
-                {t.label} ({t.id}){t.error ? ' — 使えない' : ''}
+                {t.label} ({t.id}){t.error ? tr('unusable') : ''}
               </option>
             ))}
           </select>
@@ -59,11 +61,11 @@ export function LightEditor({
       ))}
       {type?.shape === 'directional' && <ShadowRows scene={scene} obj={obj} apply={apply} />}
       <div className="form-row">
-        <span className="form-label" title="照らす物体を選ぶと、それ (と子) だけを照らす。選ばなければすべての物体">照らす物体</span>
+        <span className="form-label" title={tr('lightTargetsTitle')}>{tr('lightTargets')}</span>
         <span className="form-control light-links">
           <label className="light-link-all">
-            <input type="checkbox" checked={links.length === 0} disabled={links.length === 0} onChange={() => void apply(withLightLinks(scene, obj.id, []), '照らす物体 = すべて')} />
-            すべて
+            <input type="checkbox" checked={links.length === 0} disabled={links.length === 0} onChange={() => void apply(withLightLinks(scene, obj.id, []), msg('lightTargetsAll'))} />
+            {tr('all')}
           </label>
           <div className="light-link-list">
             {candidates.map((c) => (
@@ -73,7 +75,7 @@ export function LightEditor({
                   checked={links.includes(c.id)}
                   onChange={(e) => {
                     const next = e.target.checked ? [...links, c.id] : links.filter((x) => x !== c.id);
-                    void apply(withLightLinks(scene, obj.id, next), `照らす物体 = ${next.length ? next.join(', ') : 'すべて'}`);
+                    void apply(withLightLinks(scene, obj.id, next), msg('lightTargetsEquals', next.length ? next.join(', ') : msg('all')));
                   }}
                 />
                 {c.name || c.id}
@@ -87,11 +89,12 @@ export function LightEditor({
 }
 
 function ShadowRows({ scene, obj, apply }: { scene: SceneJson; obj: SceneObjectJson; apply: (next: SceneJson, label: string) => Promise<void> }) {
+  const tr = useTr();
   const sh = lightShadow(obj);
   const num = (key: 'bias' | 'normalBias' | 'softness', label: string, step: number, title: string) => (
     <div className="form-row">
       <span className="form-label" title={title}>
-        {label}
+        {plain(label)}
       </span>
       <span className="form-control">
         <NumberBox value={sh[key]} min={0} step={step} onCommit={(v) => void apply(withLightShadow(scene, obj.id, { [key]: Math.max(0, v) }), `${label} = ${v}`)} />
@@ -101,16 +104,16 @@ function ShadowRows({ scene, obj, apply }: { scene: SceneJson; obj: SceneObjectJ
   return (
     <>
       <div className="form-row">
-        <span className="form-label" title="影を落とす (シャドウマップ。今は、影を落とす設定の最初の平行光源だけ)">影を落とす</span>
+        <span className="form-label" title={tr('lightShadowTitle')}>{tr('castShadow')}</span>
         <span className="form-control">
-          <input type="checkbox" checked={sh.enabled} onChange={(e) => void apply(withLightShadow(scene, obj.id, { enabled: e.target.checked }), e.target.checked ? '影を落とす' : '影を落とさない')} />
+          <input type="checkbox" checked={sh.enabled} onChange={(e) => void apply(withLightShadow(scene, obj.id, { enabled: e.target.checked }), e.target.checked ? msg('castShadow') : msg('castNoShadow'))} />
         </span>
       </div>
       {sh.enabled && (
         <>
-          {num('bias', '影の bias', 0.0005, '深さの比較のずれ。大きいと影が浮き、小さいと面に縞 (シャドウアクネ) が出る')}
-          {num('normalBias', '影の normalBias (m)', 0.01, '法線の向きに押し出す量。斜めの面の縞を消す')}
-          {num('softness', '影のぼかし (テクセル)', 0.5, '縁をぼかす幅 (シャドウマップのテクセル)')}
+          {num('bias', msg('shadowBias'), 0.0005, tr('shadowBiasTitle'))}
+          {num('normalBias', msg('shadowNormalBias'), 0.01, tr('shadowNormalBiasTitle'))}
+          {num('softness', msg('shadowSoftness'), 0.5, tr('shadowSoftnessTitle'))}
         </>
       )}
     </>
@@ -122,7 +125,7 @@ function LightParamRow({ p, values, onCommit }: { p: LightParamInfo; values: num
   return (
     <div className="form-row">
       <span className="form-label" title={`${p.name} (${p.type})`}>
-        {label}
+        {plain(label)}
       </span>
       <span className="form-control material-values">
         {p.type === 'color' ? (

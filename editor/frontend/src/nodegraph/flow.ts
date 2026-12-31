@@ -15,6 +15,7 @@
 // ============================================================
 import type { JsonObject, JsonValue } from '../bridge/protocol';
 import { asArray, asObject, passesOf } from '../state/graph';
+import { msg, tr } from '../i18n';
 
 export type FlowResult = { graph: JsonObject; label: string } | { error: string };
 
@@ -148,7 +149,7 @@ function realize(graph: JsonObject, links: Links, names: Map<PortKey, string | n
     const readers = readersOf(chain);
     let res = names.has(root) ? names.get(root)! : resOf(refAt(graph, root)!) || null;
     if (res && imported(res) && readers.some((r) => resOf(refAt(graph, r)!) !== res))
-      return `画面へ直接つながる結果は、${[...new Set(readers.map((r) => parsePort(r).pass))].join('、')} からは読めません。画面への線を切ってからつないでください`;
+      return tr('screenNotReadable', [...new Set(readers.map((r) => parsePort(r).pass))].join(', '));
     if (res === NEW || (res === null && (chain.length > 1 || readers.length > 0))) res = create(root);
     resource.set(root, res ?? '');
   }
@@ -201,7 +202,7 @@ function realize(graph: JsonObject, links: Links, names: Map<PortKey, string | n
     }
     sorted = order();
   }
-  if (!sorted) return 'この線をつなぐと、処理の順番が輪になります (あとのノードの結果を、前のノードが受け取ることになる)';
+  if (!sorted) return tr('flowCycle');
 
   const setRes = (r: JsonObject, res: string): JsonObject => {
     if (resOf(r) === res) return r;
@@ -255,10 +256,10 @@ const noType: TypeOf = () => undefined;
 
 function sourcePort(graph: JsonObject, links: Links, pass: string, handle: string): PortKey | { error: string } {
   const m = /^(out|hold):(\d+)$/.exec(handle);
-  if (!m) return { error: '先にノードの「出力 ＋」で〇を足してください' };
+  if (!m) return { error: tr('addOutputFirst') };
   const key = portKey(m[1] === 'out' ? 'out' : 'in', Number(m[2]), pass);
-  if (!refAt(graph, key)) return { error: `${pass} にその〇はありません` };
-  if (m[1] === 'hold' && !links.has(key)) return { error: `${pass} はまだ深度を受け取っていません。先に左の〇へつないでください` };
+  if (!refAt(graph, key)) return { error: tr('portMissingOn', pass) };
+  if (m[1] === 'hold' && !links.has(key)) return { error: tr('noDepthYet', pass) };
   return key;
 }
 
@@ -276,17 +277,17 @@ export function connectFlow(graph: JsonObject, source: string, sourceHandle: str
   const from = sourcePort(graph, links, source, sourceHandle);
   if (typeof from !== 'string') return from;
   const m = /^(in|thru):(\d+)$/.exec(targetHandle);
-  if (!m) return { error: 'つなぐ先の〇がありません' };
+  if (!m) return { error: tr('noTargetPort') };
   const to = portKey(m[1] === 'in' ? 'in' : 'out', Number(m[2]), target);
   const ref = refAt(graph, to);
-  if (!ref) return { error: `${target} にその〇はありません` };
-  if (source === target) return { error: '自分の結果を受け取ることはできません' };
+  if (!ref) return { error: tr('portMissingOn', target) };
+  if (source === target) return { error: tr('cannotReceiveOwn') };
   const writer = writerOf(links, from)!;
   const wref = refAt(graph, writer)!;
   const as = String(ref.as ?? '');
   const names = new Map<PortKey, string | null>();
   if ((isOut(to) || as === 'DSVRead') && isDepth(as) !== isDepth(String(wref.as ?? '')))
-    return { error: '色の〇と深度の〇はつなげません' };
+    return { error: tr('colorDepthMismatch') };
 
   if (isOut(to)) {
     const oldRoot = rootOf(links, to);
@@ -295,7 +296,7 @@ export function connectFlow(graph: JsonObject, source: string, sourceHandle: str
     const next = nextWriter(links, writer);
     links.set(to, from);
     // 輪: to の結果が from まで流れている
-    for (let k: PortKey | undefined = from, i = 0; k; k = links.get(k)) if (k === to || ++i > 1000) return { error: 'この線をつなぐと、処理の順番が輪になります (あとのノードの結果を、前のノードが受け取ることになる)' };
+    for (let k: PortKey | undefined = from, i = 0; k; k = links.get(k)) if (k === to || ++i > 1000) return { error: tr('flowCycle') };
     // 書く線は 1 本だけ。もう重ねているノードがあれば、そのあいだに入る
     if (next && next !== to) {
       links.delete(next);
@@ -316,12 +317,12 @@ export function connectFlow(graph: JsonObject, source: string, sourceHandle: str
     // 読むノードより前に、ほかのノードがもう書き足している (実体は 1 枚なので、途中の結果は残っていない)
     const tail = parsePort(tailOf(deriveFlow(graph).links, writer)).pass;
     if (!isOut(to) && tail !== parsePort(writer).pass && tail !== target)
-      return { error: `${target} が動くときには、${tail} が ${source} の結果に書き足しています。${tail} の右の〇からつないでください` };
+      return { error: tr('tailWritesLater', target, tail, source, tail) };
     return { error: g };
   }
   const both = readAndWritten(g);
   const bad = both.find((x) => !readAndWritten(graph).includes(x));
-  if (bad) return { error: `${bad} は、同じ結果を読みながら重ねて書くことはできません` };
+  if (bad) return { error: tr('readWhileWrite', bad) };
   return { graph: g, label: `${source} → ${target} (${String(ref.name ?? '') || as})` };
 }
 
@@ -334,10 +335,10 @@ export function connectHead(graph: JsonObject, rootPass: string, index: number, 
   const to = m ? portKey('out', Number(m[1]), target) : '';
   const ref = to ? refAt(graph, to) : undefined;
   const head = refAt(graph, root);
-  if (!ref || !head) return { error: 'つなぐ先の〇がありません' };
-  if (to === root) return { error: `${target} はもう先頭です` };
+  if (!ref || !head) return { error: tr('noTargetPort') };
+  if (to === root) return { error: tr('alreadyFirst', target) };
   const as = String(ref.as ?? '');
-  if (isDepth(as) !== isDepth(String(head.as ?? ''))) return { error: '色の〇と深度の〇はつなげません' };
+  if (isDepth(as) !== isDepth(String(head.as ?? ''))) return { error: tr('colorDepthMismatch') };
   const names = new Map<PortKey, string | null>();
   const move = (first: PortKey, next: PortKey) => {
     if (rootOf(links, next) === first) {
@@ -363,7 +364,7 @@ export function connectHead(graph: JsonObject, rootPass: string, index: number, 
   if (typeof g === 'string') return { error: g };
   const before = readAndWritten(graph);
   const bad = readAndWritten(g).find((x) => !before.includes(x));
-  if (bad) return { error: `${bad} は、同じ結果を読みながら重ねて書くことはできません` };
+  if (bad) return { error: tr('readWhileWrite', bad) };
   return { graph: g, label: `View → ${target} (${String(ref.name ?? '') || as})` };
 }
 
@@ -407,8 +408,8 @@ export function connectToResource(graph: JsonObject, source: string, sourceHandl
   const ref = refAt(graph, s)!;
   const as = String(ref.as ?? '');
   const root = rootOf(links, s);
-  if (resOf(refAt(graph, root)!) === res) return { error: `${source} はもう ${res} につながっています` };
-  if (imported(res) && isDepth(as)) return { error: '深度は画面へはつなげません' };
+  if (resOf(refAt(graph, root)!) === res) return { error: tr('alreadyConnectedPort', source, res) };
+  if (imported(res) && isDepth(as)) return { error: tr('depthToScreen') };
   const names = new Map<PortKey, string | null>();
   const last = flow.last.get(res);
   if (last && canPassThrough(as)) {
@@ -534,11 +535,11 @@ export function setDepthMode(graph: JsonObject, pass: string, mode: 'read' | 'wr
   const p = passesOf(graph).find((x) => nameOf(x) === pass);
   const [from, to] = mode === 'read' ? ['outputs', 'inputs'] : ['inputs', 'outputs'];
   const index = asArray(p?.[from]).findIndex((r) => asObject(r).as === (mode === 'read' ? 'DSV' : 'DSVRead'));
-  if (!p || index < 0) return { error: `${pass} に深度の〇がありません` };
+  if (!p || index < 0) return { error: tr('noDepthPort', pass) };
   if (mode === 'read' && !deriveFlow(graph).links.has(portKey('out', index, pass)))
-    return { error: `${pass} は前の深度を受け取っていないので、比べるだけにはできません。先に左の〇へつないでください` };
+    return { error: tr('depthReadNeedsInput', pass) };
   const { load: _load, as: _as, ...rest } = asObject(asArray(p[from])[index]);
   const ref: JsonObject = mode === 'read' ? { ...rest, as: 'DSVRead' } : { ...rest, as: 'DSV', load: 'auto' };
   const passes = passesOf(graph).map((x) => (x === p ? { ...x, [from]: asArray(x[from]).filter((_, i) => i !== index), [to]: [...asArray(x[to]), ref] } : x));
-  return { graph: { ...graph, passes }, label: `${pass} の深度: ${mode === 'read' ? '比べるだけ (R)' : '比べて書く (R/W)'}` };
+  return { graph: { ...graph, passes }, label: msg('depthModeLabel', pass, mode === 'read' ? msg('depthRead') : msg('depthReadWrite')) };
 }

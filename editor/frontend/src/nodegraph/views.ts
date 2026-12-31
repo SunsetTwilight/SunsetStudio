@@ -15,6 +15,7 @@ import type { JsonObject } from '../bridge/protocol';
 import { asArray, asObject, passesOf } from '../state/graph';
 import { canPassThrough, flowHeads, openTarget, type FlowHead, type TypeOf } from './flow';
 import { savedPositions, sizeText, withPositions, type ModelEdge, type ModelNode, type XY } from './model';
+import { tr } from '../i18n';
 
 export interface ViewRow {
   pass: string; // 最初に書くパスと、出力の番号
@@ -164,7 +165,7 @@ export function withViews(model: { nodes: ModelNode[]; edges: ModelEdge[] }, gra
     const free = list[0].pass === h.pass && list[0].index === h.index && isFree(at, list);
     if (!free && !shownAt(at, h)) continue;
     const desc = asObject(resources[h.res]);
-    const row: ViewRow = { ...h, format: h.res === '$backbuffer' ? '画面' : String(desc.format ?? ''), size: sizeText(desc), ...(free ? { free } : {}) };
+    const row: ViewRow = { ...h, format: h.res === '$backbuffer' ? tr('screen') : String(desc.format ?? ''), size: sizeText(desc), ...(free ? { free } : {}) };
     const set = setOf.get(h.res);
     const joined = set === undefined ? undefined : idOfSet.get(set);
     if (joined) {

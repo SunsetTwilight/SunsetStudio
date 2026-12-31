@@ -29,6 +29,7 @@ import { renameMember } from './groups';
 import type { LightNodeData, LightUse } from './lights';
 import { renameViewRes, type ViewNodeData } from './views';
 import { canPassThrough, connectFlow, connectToResource, cutFlow, deriveFlow, dropUnused, parsePort, portKey, type TypeOf } from './flow';
+import { msg, tr } from '../i18n';
 
 export type XY = [number, number];
 
@@ -246,7 +247,7 @@ export function buildModel(graph: JsonObject, ports: PortTypes | null = null, bu
         kind: 'resource',
         name,
         imported,
-        format: image ? (image.srgb ? '画像 (sRGB)' : '画像 (リニア)') : imported ? (name === '$backbuffer' ? '画面' : 'インポート') : String(r.format ?? ''),
+        format: image ? (image.srgb ? tr('imageSrgb') : tr('imageLinear')) : imported ? (name === '$backbuffer' ? tr('screen') : tr('imported2')) : String(r.format ?? ''),
         size: imported || image ? '' : sizeText(r),
         resKind: image ? 'image' : imported ? 'imported' : String(r.kind ?? 'texture'),
         image,
@@ -427,9 +428,9 @@ export type ConnectResult = { graph: JsonObject; label: string } | { error: stri
 export function connect(graph: JsonObject, source: string, sourceHandle: string, target: string, targetHandle: string, typeOf?: TypeOf): ConnectResult {
   const s = parseNodeId(source);
   const t = parseNodeId(target);
-  if (!s || !t || (s.kind === 'resource' && t.kind === 'resource')) return { error: 'リソースどうしはつなげません' };
+  if (!s || !t || (s.kind === 'resource' && t.kind === 'resource')) return { error: tr('resourceToResource') };
   if (s.kind === 'pass' && t.kind === 'pass') return connectFlow(graph, s.name, sourceHandle, t.name, targetHandle, typeOf);
-  if (s.kind === 'resource' && targetHandle.startsWith('thru:')) return { error: '画像や空のテクスチャには重ねて描けません。左の「入力」の〇へつないでください' };
+  if (s.kind === 'resource' && targetHandle.startsWith('thru:')) return { error: tr('cannotDrawOnImage') };
 
   if (s.kind === 'resource' && t.kind === 'pass') {
     // 読む: リソース → パスの入力
@@ -446,7 +447,7 @@ export function connect(graph: JsonObject, source: string, sourceHandle: string,
       if (as === 'SRV') ref.bind = nextBind(p);
       return { ...p, inputs: [...inputs, ref] };
     });
-    return { graph: setPasses(graph, next), label: `${res} → ${t.name} (入力)` };
+    return { graph: setPasses(graph, next), label: msg('inputLabel', res, t.name) };
   }
 
   // 書く: パスの出力 → リソース
@@ -462,7 +463,7 @@ export function connect(graph: JsonObject, source: string, sourceHandle: string,
     if (as === 'UAV') ref.bind = nextBind(p);
     return { ...p, outputs: [...outputs, ref] };
   });
-  return { graph: setPasses(graph, next), label: `${pass} → ${res} (出力)` };
+  return { graph: setPasses(graph, next), label: msg('outputLabel', pass, res) };
 }
 
 // 線を消す。入力 / 出力 (ノードの〇) は残して未接続にする
@@ -575,7 +576,7 @@ export function addDrawPass(graph: JsonObject, name: string, pipeline: string, a
 // at を渡すとノードをそこに置く (ノードエディターで「出力 +」を何もない所で離したとき)
 export function addOutput(graph: JsonObject, passName: string, at?: XY): { graph: JsonObject; label: string; resource: string } | { error: string } {
   const pass = passesOf(graph).find((p) => p.name === passName);
-  if (!pass) return { error: `パス ${passName} はありません` };
+  if (!pass) return { error: tr('passMissing', passName) };
   const outputs = asArray(pass.outputs).map(asObject);
   const resources = { ...asObject(graph.resources) };
   let format = 'R8G8B8A8_Unorm';
@@ -588,7 +589,7 @@ export function addOutput(graph: JsonObject, passName: string, at?: XY): { graph
   }
   const as = nextOutputAs(pass, format);
   const used = new Set(outputs.map((r) => String(r.as ?? '')));
-  if (as.startsWith('RTV') && used.has(as)) return { error: `${passName} の RTV は 8 つまでです (空きがありません)` };
+  if (as.startsWith('RTV') && used.has(as)) return { error: tr('rtvFull', passName) };
   const name = uniqueName(`${passName}Out`, new Set(Object.keys(resources)));
   resources[name] = { format, size: { relative: 1 } };
   const ref: JsonObject = { res: name, as };
@@ -597,7 +598,7 @@ export function addOutput(graph: JsonObject, passName: string, at?: XY): { graph
   const next = passesOf(graph).map((p) => (p.name === passName ? { ...p, outputs: [...outputs, ref] } : p));
   let g = setPasses({ ...graph, resources }, next);
   if (at) g = withPositions(g, { ...savedPositions(g), [resId(name)]: at });
-  return { graph: g, label: `${passName} の出力に ${name} (${as}) を追加`, resource: name };
+  return { graph: g, label: msg('addOutputLabel', passName, name, as), resource: name };
 }
 
 // パスに入力を加える。このパスより前のパスが書いたテクスチャ (このパスが書くものは除く) を、まだ読んでいないものから選び、
@@ -607,7 +608,7 @@ export function addInput(graph: JsonObject, passName: string): { graph: JsonObje
   const passes = passesOf(graph);
   const index = passes.findIndex((p) => p.name === passName);
   const pass = passes[index];
-  if (!pass) return { error: `パス ${passName} はありません` };
+  if (!pass) return { error: tr('passMissing', passName) };
   const written = new Set(asArray(pass.outputs).map((v) => String(asObject(v).res ?? '')));
   const read = new Set(asArray(pass.inputs).map((v) => String(asObject(v).res ?? '')));
   const resources = asObject(graph.resources);
@@ -619,12 +620,12 @@ export function addInput(graph: JsonObject, passName: string): { graph: JsonObje
       if (isTexture(n) && !written.has(n) && !before.includes(n)) before.push(n);
     }
   const res = before.find((n) => !read.has(n)) ?? before[0];
-  if (!res) return { error: `${passName} より前のパスが書いたテクスチャがありません (読めるのは、前のパスが書いたものだけです)` };
+  if (!res) return { error: tr('noEarlierTexture', passName) };
   const as = pass.type === 'Copy' ? 'CopySrc' : 'SRV';
   const ref: JsonObject = { res, as };
   if (as === 'SRV') ref.bind = nextBind(pass);
   const next = passesOf(graph).map((p) => (p.name === passName ? { ...p, inputs: [...asArray(p.inputs), ref] } : p));
-  return { graph: setPasses(graph, next), label: `${passName} の入力に ${res} (${as}) を追加` };
+  return { graph: setPasses(graph, next), label: msg('addInputLabel', passName, res, as) };
 }
 
 // 未接続の入力 / 出力を加える (インスペクターの「追加」)。定義名はエディター (graph.set) がシェーダーの変数名から入れる。
@@ -632,36 +633,36 @@ export function addInput(graph: JsonObject, passName: string): { graph: JsonObje
 // 出力は空いている RTV (Compute は UAV)。Copy のパスはコピー元 / 先が要るので、ノードエディターでつなぐ
 export function addInputPort(graph: JsonObject, passName: string): { graph: JsonObject; label: string } | { error: string } {
   const pass = passesOf(graph).find((p) => p.name === passName);
-  if (!pass) return { error: `パス ${passName} はありません` };
-  if (pass.type === 'Copy') return { error: 'Copy のパスの入力は、ノードエディターでリソースからつないでください' };
+  if (!pass) return { error: tr('passMissing', passName) };
+  if (pass.type === 'Copy') return { error: tr('copyInputNote') };
   const ref: JsonObject = { as: 'SRV', bind: nextBind(pass) };
   const next = passesOf(graph).map((p) => (p.name === passName ? { ...p, inputs: [...asArray(p.inputs), ref] } : p));
-  return { graph: setPasses(graph, next), label: `${passName} に入力を追加 (未接続)` };
+  return { graph: setPasses(graph, next), label: msg('addEmptyInput', passName) };
 }
 
 export function addOutputPort(graph: JsonObject, passName: string): { graph: JsonObject; label: string } | { error: string } {
   const pass = passesOf(graph).find((p) => p.name === passName);
-  if (!pass) return { error: `パス ${passName} はありません` };
-  if (pass.type === 'Copy') return { error: 'Copy のパスの出力は、ノードエディターでリソースへつないでください' };
+  if (!pass) return { error: tr('passMissing', passName) };
+  if (pass.type === 'Copy') return { error: tr('copyOutputNote') };
   const outputs = asArray(pass.outputs).map(asObject);
   const as = nextOutputAs(pass, 'R16G16B16A16_Float');
-  if (as.startsWith('RTV') && outputs.some((r) => r.as === as)) return { error: `${passName} の RTV は 8 つまでです (空きがありません)` };
+  if (as.startsWith('RTV') && outputs.some((r) => r.as === as)) return { error: tr('rtvFull', passName) };
   const ref: JsonObject = { as };
   if (as.startsWith('RTV')) ref.load = 'auto';
   if (as === 'UAV') ref.bind = nextBind(pass);
   const next = passesOf(graph).map((p) => (p.name === passName ? { ...p, outputs: [...outputs, ref] } : p));
-  return { graph: setPasses(graph, next), label: `${passName} に出力 ${as} を追加 (未接続)` };
+  return { graph: setPasses(graph, next), label: msg('addEmptyOutput', passName, as) };
 }
 
 // 定義名を変える。同じパスの入力 (または出力) の中で重ならないこと
 export function renamePort(graph: JsonObject, passName: string, key: 'inputs' | 'outputs', index: number, to: string): JsonObject | string {
   const name = to.trim();
-  if (!name) return '定義名が空です';
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return '定義名は英数字と _ (先頭は英字か _) にしてください';
+  if (!name) return tr('portNameEmpty');
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return tr('portNameRule');
   const pass = passesOf(graph).find((p) => p.name === passName);
-  if (!pass) return `パス ${passName} はありません`;
+  if (!pass) return tr('passMissing', passName);
   const refs = asArray(pass[key]).map(asObject);
-  if (refs.some((r, i) => i !== index && r.name === name)) return `${name} はこのパスの${key === 'inputs' ? '入力' : '出力'}にすでにあります`;
+  if (refs.some((r, i) => i !== index && r.name === name)) return tr('portNameExists', name, key === 'inputs' ? tr('input') : tr('output'));
   return withPassRefs(graph, passName, key, refs.map((r, i) => (i === index ? { ...r, name } : r)));
 }
 
@@ -681,9 +682,9 @@ export function addResource(graph: JsonObject, kind: 'texture' | 'buffer', at: X
 }
 
 export function renamePass(graph: JsonObject, from: string, to: string): JsonObject | string {
-  if (!to.trim()) return '名前が空です';
-  if (to.includes('[') || to.includes('@')) return '名前に [ と @ は使えません';
-  if (passesOf(graph).some((p) => p.name === to)) return `パス '${to}' はすでにあります`;
+  if (!to.trim()) return tr('nameEmpty');
+  if (to.includes('[') || to.includes('@')) return tr('nameNoBrackets');
+  if (passesOf(graph).some((p) => p.name === to)) return tr('passExists', to);
   const passes = passesOf(graph).map((p) => ({
     ...p,
     ...(p.name === from ? { name: to } : {}),
@@ -705,10 +706,10 @@ export function renamePass(graph: JsonObject, from: string, to: string): JsonObj
 }
 
 export function renameResource(graph: JsonObject, from: string, to: string): JsonObject | string {
-  if (!to.trim()) return '名前が空です';
-  if (to.startsWith('$') || to.includes('@')) return '名前を $ で始めたり、@ を使ったりはできません';
+  if (!to.trim()) return tr('nameEmpty');
+  if (to.startsWith('$') || to.includes('@')) return tr('resourceNameRule');
   const resources = asObject(graph.resources);
-  if (resources[to] !== undefined) return `リソース '${to}' はすでにあります`;
+  if (resources[to] !== undefined) return tr('resourceExists', to);
   // 宣言の順を保って名前を変える
   const nextRes: JsonObject = {};
   for (const [k, v] of Object.entries(resources)) nextRes[k === from ? to : k] = v;

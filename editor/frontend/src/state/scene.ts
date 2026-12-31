@@ -9,6 +9,7 @@ import { call } from '../bridge/client';
 import type { SceneJson, SceneObjectJson } from '../bridge/protocol';
 import { errorText } from './graph';
 import { studioStore } from './store';
+import { tr } from '../i18n';
 
 export async function loadScene(): Promise<void> {
   try {
@@ -92,7 +93,7 @@ export function duplicateObject(scene: SceneJson, id: string): { scene: SceneJso
   const src = scene.objects.find((o) => o.id === id);
   if (!src) return null;
   const prefix = src.id.replace(/[-_]?\d+$/, '') || 'object';
-  const copy: SceneObjectJson = { ...src, id: uniqueId(scene, prefix), name: `${src.name} (複製)`, position: [src.position[0] + 1, src.position[1], src.position[2]] };
+  const copy: SceneObjectJson = { ...src, id: uniqueId(scene, prefix), name: tr('copyOfName', src.name), position: [src.position[0] + 1, src.position[1], src.position[2]] };
   const at = scene.objects.indexOf(src) + 1;
   return { scene: { ...scene, objects: [...scene.objects.slice(0, at), copy, ...scene.objects.slice(at)] }, id: copy.id };
 }

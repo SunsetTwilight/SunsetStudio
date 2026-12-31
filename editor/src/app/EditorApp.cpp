@@ -460,7 +460,10 @@ namespace Studio
 	void EditorApp::log(const char* level, const char* source, const Text& text, int32_t id)
 	{
 		const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - m_startTime).count();
-		std::cerr << "[" << source << " " << level << "] " << text.str() << "\n";
+		// UI のテーブルの文 (frontend/src/i18n の msg) は、ここでは ID と値のまま出す。区切りの制御文字は空白にする
+		std::string line = text.str();
+		std::replace_if(line.begin(), line.end(), [](char c) { return c >= '\x11' && c <= '\x13'; }, ' ');
+		std::cerr << "[" << source << " " << level << "] " << line << "\n";
 		m_host.emit("log", { { "timeMs", ms }, { "level", level }, { "source", source }, { "id", id }, { "text", text.json() } });
 	}
 } // namespace Studio

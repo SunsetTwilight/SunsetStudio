@@ -9,6 +9,7 @@
 // ============================================================
 import { useEffect, useRef } from 'react';
 import { monaco, setupMonaco } from './monaco';
+import { useTr } from '../i18n';
 
 export interface EditorMarker {
   line: number;
@@ -37,6 +38,7 @@ interface Props {
 const SEVERITY = { error: 8, warning: 4, note: 2 } as const; // monaco.MarkerSeverity
 
 export function CodeEditor({ value, language, markers, onChange, onSave, readOnly, api }: Props) {
+  const tr = useTr();
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const handlers = useRef({ onChange, onSave });
@@ -103,7 +105,7 @@ export function CodeEditor({ value, language, markers, onChange, onSave, readOnl
     );
   }, [markers]);
 
-  useEffect(() => editor.current?.updateOptions({ readOnly: !!readOnly, readOnlyMessage: { value: 'ノードから作った HLSL です。手で書くには「手書きに切り替える」を押してください' } }), [readOnly]);
+  useEffect(() => editor.current?.updateOptions({ readOnly: !!readOnly, readOnlyMessage: { value: tr('readOnlyGenerated') } }), [readOnly]);
 
   return <div className="code-editor" ref={host} />;
 }

@@ -11,6 +11,7 @@ import { call, StudioError } from '../bridge/client';
 import type { JsonObject, JsonValue } from '../bridge/protocol';
 import { keepViews } from '../nodegraph/views';
 import { studioStore } from './store';
+import { msg, tr } from '../i18n';
 
 export function errorText(e: unknown): string {
   return e instanceof StudioError ? e.message : String(e);
@@ -49,7 +50,7 @@ export async function applyInputGraph(next: JsonObject, passName: string, label:
         pass: passName,
         param: typeof bind.param === 'number' ? bind.param : -1,
         offset: Number(bind.offset ?? 0),
-        label: `${pipeline} に入力の場所を足す (${passName})`,
+        label: msg('allocInputLabel', pipeline, passName),
       });
       allocated = r.changed;
       if (r.param !== bind.param || r.offset !== Number(bind.offset ?? 0))
@@ -73,10 +74,10 @@ export async function applyInputGraph(next: JsonObject, passName: string, label:
 export async function connectShaderVar(graph: JsonObject, passName: string, portName: string, reg: number, label: string): Promise<string | null> {
   const pass = findPass(graph, passName);
   const pipeline = String(pass?.pipeline ?? '');
-  if (!pass || !pipeline) return `パス ${passName} にパイプラインがありません`;
+  if (!pass || !pipeline) return tr('passHasNoPipeline', passName);
   let r;
   try {
-    r = await call('pipeline.allocInput', { id: pipeline, pass: passName, register: reg, label: `${pipeline} に t${reg} の場所を足す (${passName})` });
+    r = await call('pipeline.allocInput', { id: pipeline, pass: passName, register: reg, label: msg('allocRegisterLabel', pipeline, reg, passName) });
   } catch (e) {
     return errorText(e);
   }

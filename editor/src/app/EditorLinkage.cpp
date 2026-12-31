@@ -353,7 +353,7 @@ namespace Studio
 			return r.error(BridgeError::InvalidParams, message);
 		}
 		m_render.notifyGraph();
-		recordEdit(graphEntry(request.pass + " に " + port.name + " (" + port.reg + ") を足す", std::move(before), Json::parse(Gfx::Rg::graphToString(scene.graph().desc())), edits));
+		recordEdit(graphEntry(tr(Msg::EditAddPort, request.pass, port.name, port.reg), std::move(before), Json::parse(Gfx::Rg::graphToString(scene.graph().desc())), edits));
 		for (const auto& [id, e] : edits.items) {
 			m_host.emit("pipeline.changed", { { "id", id } });
 		}
@@ -399,7 +399,7 @@ namespace Studio
 					return revertPipelines(*scene, edits), r.error(BridgeError::InvalidParams, tr(Msg::GraphSyncNotCompiled));
 				}
 				m_render.notifyGraph();
-				recordEdit(graphEntry("シェーダーに合わせて〇を足す", std::move(before), Json::parse(Gfx::Rg::graphToString(scene->graph().desc())), edits));
+				recordEdit(graphEntry(tr(Msg::EditSyncPorts), std::move(before), Json::parse(Gfx::Rg::graphToString(scene->graph().desc())), edits));
 				r.ok({ { "changed", true } });
 			});
 		});

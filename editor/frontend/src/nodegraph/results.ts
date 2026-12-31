@@ -9,6 +9,7 @@
 import type { JsonObject } from '../bridge/protocol';
 import { asArray, asObject } from '../state/graph';
 import { previewTargets, type PreviewTarget } from './model';
+import { tr } from '../i18n';
 
 export function groupTargets(graph: JsonObject, members: string[]): PreviewTarget[] {
   const found = new Map<string, PreviewTarget>();
@@ -48,6 +49,6 @@ export function followGroup(graph: JsonObject, shown: { resource: string; after:
 }
 
 export function resultLabel(s: { resource: string; after?: string; group?: string }): string {
-  const name = s.resource === '$backbuffer' ? '画面' : s.resource;
-  return s.after ? `${name} (${s.group || s.after} の時点)` : name;
+  const name = s.resource === '$backbuffer' ? tr('screen') : s.resource;
+  return s.after ? tr('resultAt', name, s.group || s.after) : name;
 }

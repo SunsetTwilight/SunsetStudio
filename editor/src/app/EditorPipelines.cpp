@@ -308,7 +308,7 @@ namespace Studio
 		b.registerMethod("pipeline.update", [this](const Json& p, Bridge::Reply r) {
 			const std::string id    = p.at("id").get<std::string>();
 			const Json        json  = p.at("desc");
-			const std::string label = p.value("label", id + " を編集");
+			const Text label = editLabel(p, tr(Msg::EditPipeline, id));
 			m_render.postScene([this, r, id, json, label](GraphicsEngine&, ViewportRenderer* scene) {
 				if (!scene) {
 					return replyNoScene(r);
@@ -334,7 +334,7 @@ namespace Studio
 			const int32_t     param  = p.value("param", -1);
 			const uint32_t    offset = p.value("offset", 0u);
 			const int32_t     reg    = p.value("register", -1);   // シェーダーの t レジスタを指す場所にする
-			const std::string label  = p.value("label", id + " に入力の場所を足す");
+			const Text        label  = editLabel(p, tr(Msg::EditAllocInput, id));
 			m_render.postScene([this, r, id, pass, param, offset, reg, label](GraphicsEngine&, ViewportRenderer* scene) {
 				if (!scene) {
 					return replyNoScene(r);

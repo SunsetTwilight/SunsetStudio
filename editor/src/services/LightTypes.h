@@ -9,6 +9,7 @@
 //        "params": [ { "name": "color", "type": "color", "default": [1, 1, 1] },
 //                    { "name": "intensity", "type": "float", "default": 5, "min": 0 },
 //                    { "name": "range", "type": "float", "default": 10, "min": 0 } ] }
+//      label はどの言語でも使う表示名。"labels": { "en": "Point" } を足すと、その言語ではそちらを出す
 //    lights/<種類>.light.hlsl   その種類の光の計算の関数
 //      LightSample Light_<種類>(LightSurface s, LightBase b, LightParams_<種類> p)
 //
@@ -25,6 +26,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -36,12 +38,15 @@ namespace Studio
 	constexpr uint32_t k_MaxLights         = 64;   // Lighting パスに渡すライトの数の上限
 	constexpr uint32_t k_LightParamFloats  = 16;   // 1 つのライトのパラメーターの float の数
 
+	using LightLabels = std::map<std::string, std::string>;   // 言語ごとの表示名 ("en" など)。なければ label を使う
+
 	struct LightParamDef
 	{
 		enum class Kind { Float, Float2, Float3, Float4, Color };
 		std::string name;
 		Kind        kind  = Kind::Float;
 		std::string label;               // UI の表示名 (空なら name)
+		LightLabels labels;
 		std::vector<float> defaults;     // 成分の数だけ
 		float       min = -1e30f, max = 1e30f;
 		uint32_t    offset = 0;          // params の float の位置
@@ -52,6 +57,7 @@ namespace Studio
 	{
 		std::string                id;      // ファイル名 ("point")
 		std::string                label;
+		LightLabels                labels;
 		std::string                shape;   // "directional" / "point" / "spot" / "" (印の形の手がかり)
 		std::vector<LightParamDef> params;
 	};

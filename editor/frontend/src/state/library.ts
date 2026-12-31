@@ -11,6 +11,7 @@ import { call, isConnected } from '../bridge/client';
 import type { LibraryAsset, LibraryInfo, SceneJson, SceneObjectJson } from '../bridge/protocol';
 import { uniqueId } from './scene';
 import { studioStore } from './store';
+import { tr } from '../i18n';
 
 export async function loadLibrary(): Promise<LibraryInfo | null> {
   if (!isConnected()) return null;
@@ -88,7 +89,7 @@ export function modelObject(scene: SceneJson, asset: LibraryAsset, parent: strin
 }
 
 export function assetKindLabel(importer: string): string {
-  return importer === 'model' ? 'モデル' : importer === 'texture' ? 'テクスチャ' : importer;
+  return importer === 'model' ? tr('model') : importer === 'texture' ? tr('texture') : importer;
 }
 
 // 物体のスロットの名前 (立方体は "Default"、モデルはライブラリのスロットの名前)。描画レイヤーのスロットごとの上書きに使う

@@ -15,6 +15,7 @@ import { asObject, errorText } from '../state/graph';
 import { useStudio } from '../state/store';
 import { defaultsFor } from './ViewerPanel';
 import { resultLabel } from '../nodegraph/results';
+import { useTr } from '../i18n';
 
 export interface PreviewParams {
   resource: string;
@@ -24,6 +25,7 @@ export interface PreviewParams {
 }
 
 export function PreviewPanel(props: IDockviewPanelProps<PreviewParams>) {
+  const tr = useTr();
   const { resource, format, after = '', group = '' } = props.params;
   const ref = useRef<HTMLDivElement>(null);
   const [id, setId] = useState<number | null>(null);
@@ -96,13 +98,13 @@ export function PreviewPanel(props: IDockviewPanelProps<PreviewParams>) {
         <span className="panel-title">{resultLabel(shown ?? { resource, after, group })}</span>
         <span className="muted">{info ? String(info.format ?? format) : format}</span>
         <span className="spacer" />
-        <button onClick={() => void popoutPanel(props.api.id)} title="このプレビューを別ウィンドウにする (タブをウィンドウの外へドラッグしても同じ)">
-          別ウィンドウ
+        <button onClick={() => void popoutPanel(props.api.id)} title={tr('previewPopoutTitle')}>
+          {tr('separateWindow')}
         </button>
       </header>
       {(error || status) && <div className={`inspector-status ${error ? 'error' : 'busy'}`}>{error || status}</div>}
       <div className="preview-area" ref={ref}>
-        <div className="placeholder">{isConnected() ? 'プレビューを準備しています…' : 'エディターの中で表示されます'}</div>
+        <div className="placeholder">{isConnected() ? tr('previewPreparing') : tr('onlyInEditor')}</div>
       </div>
     </div>
   );

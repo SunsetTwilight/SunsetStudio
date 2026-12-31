@@ -18,6 +18,7 @@ import { stateId, stateKindOf } from './states';
 import { deriveFlow, parsePort } from './flow';
 import { clonePorts, groupId, parseGroupId, readGroups, uniqueGroupName, withGroups, type Groups } from './groups';
 import { readMeshPorts, withMeshPorts, type MeshPorts } from './meshPorts';
+import { msg } from '../i18n';
 
 export interface NodeClip {
   passes: JsonObject[]; // グラフの順
@@ -257,5 +258,5 @@ export function pasteNodes(g: JsonObject, clip: NodeClip, at: XY | { offset: num
   const ports = Object.fromEntries([...groupMap].map(([from, to]) => [to, clonePorts(clip.meshPorts[from] ?? [], newId)]));
   const graph = groupMap.size > 0 ? withGroups(withMeshPorts(pasted, { ...readMeshPorts(g, groupsNow), ...ports }), { ...groupsNow, ...Object.fromEntries([...groupMap].map(([from, to]) => [to, clip.groups[from].map(newId)])) }) : pasted;
   const ids = spots.filter(([id]) => !hidden.has(id)).map(([id]) => newId(id));
-  return { graph, ids, passes: [...passMap].map(([from, to]) => ({ from, to })), label: ids.length === 1 ? (parseGroupId(ids[0]) ?? ids[0].replace(/^\w+:/, '')) : `${ids.length} 個のノード` };
+  return { graph, ids, passes: [...passMap].map(([from, to]) => ({ from, to })), label: ids.length === 1 ? (parseGroupId(ids[0]) ?? ids[0].replace(/^\w+:/, '')) : msg('nodeCount', ids.length) };
 }

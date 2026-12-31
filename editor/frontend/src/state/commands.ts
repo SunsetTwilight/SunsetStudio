@@ -10,6 +10,7 @@ import { showPanel } from './dock';
 import { errorText } from './graph';
 import { loadLibrary } from './library';
 import { studioStore } from './store';
+import { tr } from '../i18n';
 
 export function reportError(e: unknown) {
   const text = errorText(e);
@@ -32,7 +33,7 @@ export const saveAll = () =>
   run(async () => {
     if (!studioStore.get().project?.open) return;
     const r = await call('project.saveAll');
-    studioStore.setNotice(r.saved.length ? `保存しました: ${r.saved.join(', ')}` : '保存していない変更はありません');
+    studioStore.setNotice(r.saved.length ? tr('savedList', r.saved.join(', ')) : tr('nothingUnsaved'));
   });
 
 // 保存していない変更があれば確認を出し、答えのあとで next を続ける (プロジェクトを閉じる / 開く)
@@ -117,9 +118,9 @@ export const importAsset = (mode: 'copy' | 'link') =>
 export const migrateProject = () =>
   run(async () => {
     const ok = window.confirm(
-      'Assets/ の中身 (graphs/ pipelines/ shaders/ など) をプロジェクトの直下に移し、Assets/ を消します。\n' +
-        'プロジェクトを開き直すので、元に戻す / やり直すの履歴は消えます。\n' +
-        '直下に同じ名前のフォルダがあれば、何も動かさずに中止します。\n\n移しますか？',
+      tr('migrateAsk1') +
+        tr('migrateAsk2') +
+        tr('migrateAsk3'),
     );
     if (!ok) return;
     studioStore.setProject(await call('project.migrate'));
@@ -131,15 +132,15 @@ export const migrateMaterials = () =>
     const m = studioStore.get().project?.materialMigration;
     if (!m || m.changes.length === 0) return;
     const ok = window.confirm(
-      'このプロジェクトは、マテリアル (外した仕組み) を前提にした描画のファイルを使っています。\n' +
-        '次のファイルを、マテリアルなしの描画に書き換えます (自分で書き換えたファイルは触りません):\n\n' +
+      tr('materialsAsk1') +
+        tr('materialsAsk2') +
         m.changes.map((c) => `・${c}`).join('\n') +
-        (m.manual.length ? '\n\n手で直すもの (書き換えません):\n' + m.manual.map((c) => `・${c}`).join('\n') : '') +
-        '\n\nmaterials/ のファイルとシーンの割り当ては残します (使いません)。\n書き換えますか？',
+        (m.manual.length ? tr('materialsAsk3') + m.manual.map((c) => `・${c}`).join('\n') : '') +
+        tr('materialsAsk4'),
     );
     if (!ok) return;
     const r = await call('project.migrateMaterials');
-    studioStore.setNotice(`マテリアルなしの描画に移しました (${r.written.length} ファイル)`);
+    studioStore.setNotice(tr('materialsMigrated', r.written.length));
   });
 
 // ---- 編集 ----

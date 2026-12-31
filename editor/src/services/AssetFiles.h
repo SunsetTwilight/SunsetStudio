@@ -35,11 +35,11 @@ namespace Studio
 	{
 		std::string id;          // "shader.fullscreen.ps" など
 		std::string kind;        // "shader" / "pipeline"
-		std::string label;       // 画面に出す名前
+		Text        label;       // 画面に出す名前
 		std::string folder;      // 既定の置き場所 ("shaders" / "pipelines")
 		std::string suffix;      // ファイル名の末尾 (".ps.hlsl" / ".json")
 		std::string stage;       // シェーダーのとき: "vs" / "ps" / "cs"
-		std::string description;
+		Text        description;
 	};
 	const std::vector<AssetTemplate>& assetTemplates();
 	const AssetTemplate*              findAssetTemplate(const std::string& id);

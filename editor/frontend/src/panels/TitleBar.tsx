@@ -31,15 +31,19 @@ import {
   toggleMaximize,
   undoRedo,
 } from '../state/commands';
+import { switchLanguage } from '../state/language';
 import { PANEL_TITLES, popoutPanel, resetLayout, showPanel } from '../state/dock';
 import { isSelectable, menuByKey, nextEnabled, separator, type Menu, type MenuItem } from '../state/menu';
 import { studioStore, useStudio } from '../state/store';
 import { setViewer } from './ViewerPanel';
 import { resultLabel } from '../nodegraph/results';
+import { useTr } from '../i18n';
 
 type Dialog = 'about' | 'controls' | null;
 
 export function TitleBar() {
+  const tr = useTr();
+  const texts = useStudio((s) => s.texts);
   const info = useStudio((s) => s.info);
   const project = useStudio((s) => s.project);
   const edit = useStudio((s) => s.edit);
@@ -74,7 +78,7 @@ export function TitleBar() {
   const menus: Menu[] = useMemo(() => {
     const panel = (id: string, mnemonic?: string): MenuItem => ({
       id: `view.${id}`,
-      label: PANEL_TITLES[id] ?? id,
+      label: PANEL_TITLES[id] ? tr(PANEL_TITLES[id]) : id,
       mnemonic,
       disabled: !open,
       run: () => showPanel(id),
@@ -82,47 +86,47 @@ export function TitleBar() {
     return [
       {
         id: 'file',
-        label: 'ファイル',
+        label: tr('menuFile'),
         mnemonic: 'F',
         items: [
-          { id: 'new', label: '新しいプロジェクト…', mnemonic: 'N', disabled: !open, title: '起動画面でテンプレートから作る (今のプロジェクトは閉じる)', run: newProject },
-          { id: 'open', label: '開く…', mnemonic: 'O', run: openProjectDialog },
+          { id: 'new', label: tr('newProject'), mnemonic: 'N', disabled: !open, title: tr('newProjectTitle'), run: newProject },
+          { id: 'open', label: tr('openEllipsis'), mnemonic: 'O', run: openProjectDialog },
           {
             id: 'recent',
-            label: '最近使ったプロジェクト',
+            label: tr('recentUsed'),
             mnemonic: 'R',
             disabled: recent.length === 0,
             submenu: recent.map((p) => ({ id: `recent.${p.file}`, label: p.name, title: p.file, disabled: !p.exists, run: () => openRecent(p) })),
           },
           separator('s1'),
-          { id: 'save', label: 'すべて保存', mnemonic: 'S', shortcut: 'Ctrl+S', disabled: !open, title: '保存していないレンダーグラフ (ノードエディター)、パイプライン、シーンをファイルに書く', run: saveAll },
+          { id: 'save', label: tr('saveAll'), mnemonic: 'S', shortcut: 'Ctrl+S', disabled: !open, title: tr('saveAllTitle'), run: saveAll },
           separator('s2'),
-          { id: 'import', label: 'アセットを取り込む…', mnemonic: 'I', disabled: !open, title: 'assets/ にコピーして取り込む (モデル / テクスチャ)', run: () => importAsset('copy') },
-          { id: 'link', label: '外部のファイルを参照…', mnemonic: 'L', disabled: !open, title: 'コピーせず、外部のファイルを参照する', run: () => importAsset('link') },
+          { id: 'import', label: tr('importAssets'), mnemonic: 'I', disabled: !open, title: tr('importAssetsTitle'), run: () => importAsset('copy') },
+          { id: 'link', label: tr('linkExternal'), mnemonic: 'L', disabled: !open, title: tr('linkExternalTitle'), run: () => importAsset('link') },
           ...(open && project?.legacyLayout
-            ? [separator('s3'), { id: 'migrate', label: '古い構成 (Assets/) を新しい構成に移す…', run: migrateProject } as MenuItem]
+            ? [separator('s3'), { id: 'migrate', label: tr('migrateLayout'), run: migrateProject } as MenuItem]
             : []),
           ...(open && project?.materialMigration?.changes.length
-            ? [separator('s3m'), { id: 'migrateMaterials', label: 'マテリアルなしの描画に移す…', title: 'マテリアルを前提にした描画のファイルを書き換える', run: migrateMaterials } as MenuItem]
+            ? [separator('s3m'), { id: 'migrateMaterials', label: tr('migrateMaterials'), title: tr('migrateMaterialsTitle'), run: migrateMaterials } as MenuItem]
             : []),
           separator('s4'),
-          { id: 'close', label: 'プロジェクトを閉じる', mnemonic: 'C', disabled: !open, run: closeProject },
+          { id: 'close', label: tr('closeProject'), mnemonic: 'C', disabled: !open, run: closeProject },
           separator('s5'),
-          { id: 'exit', label: '終了', mnemonic: 'X', shortcut: 'Alt+F4', run: closeWindow },
+          { id: 'exit', label: tr('exit'), mnemonic: 'X', shortcut: 'Alt+F4', run: closeWindow },
         ],
       },
       {
         id: 'edit',
-        label: '編集',
+        label: tr('menuEdit'),
         mnemonic: 'E',
         items: [
-          { id: 'undo', label: edit?.canUndo ? `元に戻す: ${edit.undoLabel}` : '元に戻す', mnemonic: 'U', shortcut: 'Ctrl+Z', disabled: !edit?.canUndo, run: () => undoRedo(true) },
-          { id: 'redo', label: edit?.canRedo ? `やり直す: ${edit.redoLabel}` : 'やり直す', mnemonic: 'R', shortcut: 'Ctrl+Y', disabled: !edit?.canRedo, run: () => undoRedo(false) },
+          { id: 'undo', label: edit?.canUndo ? tr('undoLabel', edit.undoLabel) : tr('undo'), mnemonic: 'U', shortcut: 'Ctrl+Z', disabled: !edit?.canUndo, run: () => undoRedo(true) },
+          { id: 'redo', label: edit?.canRedo ? tr('redoLabel', edit.redoLabel) : tr('redo'), mnemonic: 'R', shortcut: 'Ctrl+Y', disabled: !edit?.canRedo, run: () => undoRedo(false) },
         ],
       },
       {
         id: 'view',
-        label: '表示',
+        label: tr('menuView'),
         mnemonic: 'V',
         items: [
           panel('viewport', 'P'),
@@ -136,42 +140,49 @@ export function TitleBar() {
           separator('s1'),
           {
             id: 'viewer.off',
-            label: '最終出力に戻す',
+            label: tr('backToFinal'),
             disabled: !(open && viewer?.enabled),
-            title: 'リソースビューアーの表示をやめ、ビューポートを最終出力に戻す',
+            title: tr('backToFinalTitle'),
             run: () => void setViewer({ enabled: false }),
           },
-          { id: 'reset', label: 'パネルの配置を元に戻す', mnemonic: 'R', disabled: !open, run: resetLayout },
+          { id: 'reset', label: tr('resetLayout'), mnemonic: 'R', disabled: !open, run: resetLayout },
+          separator('s2'),
+          {
+            id: 'language',
+            label: tr('menuLanguage'),
+            mnemonic: 'A',
+            submenu: (texts?.languages ?? []).map((l) => ({ id: `language.${l.code}`, label: (l.code === texts?.language ? '✓ ' : '　 ') + l.name, run: () => switchLanguage(l.code) })),
+          },
         ],
       },
       {
         id: 'window',
-        label: 'ウィンドウ',
+        label: tr('menuWindow'),
         mnemonic: 'W',
         items: [
           floating
-            ? { id: 'unfloat', label: 'ビューポートをメインのウィンドウに戻す', mnemonic: 'V', disabled: !open, run: () => floatViewport(false) }
-            : { id: 'float', label: 'ビューポートを別ウィンドウに', mnemonic: 'V', disabled: !open, title: 'タブをウィンドウの外へドラッグしても同じ', run: () => void popoutPanel('viewport') },
+            ? { id: 'unfloat', label: tr('viewportUnfloat'), mnemonic: 'V', disabled: !open, run: () => floatViewport(false) }
+            : { id: 'float', label: tr('viewportFloat'), mnemonic: 'V', disabled: !open, title: tr('dragTabOutTitle'), run: () => void popoutPanel('viewport') },
           ...(frame
             ? [
                 separator('s1'),
-                { id: 'min', label: '最小化', mnemonic: 'N', run: minimizeWindow } as MenuItem,
-                { id: 'max', label: maximized ? '元のサイズに戻す' : '最大化', mnemonic: 'X', run: toggleMaximize } as MenuItem,
+                { id: 'min', label: tr('minimize'), mnemonic: 'N', run: minimizeWindow } as MenuItem,
+                { id: 'max', label: maximized ? tr('restoreSize') : tr('maximize'), mnemonic: 'X', run: toggleMaximize } as MenuItem,
               ]
             : []),
         ],
       },
       {
         id: 'help',
-        label: 'ヘルプ',
+        label: tr('menuHelp'),
         mnemonic: 'H',
         items: [
-          { id: 'controls', label: 'ビューポートの操作…', mnemonic: 'C', run: () => setDialog('controls') },
+          { id: 'controls', label: tr('viewportControlsMenu'), mnemonic: 'C', run: () => setDialog('controls') },
           separator('s1'),
-          { id: 'devtools', label: '開発者ツール', mnemonic: 'D', shortcut: 'F12', disabled: !devTools, title: devTools ? '' : '--devtools か STUDIO_DEVTOOLS=1 で起動すると使えます', run: openDevTools },
+          { id: 'devtools', label: tr('devTools'), mnemonic: 'D', shortcut: 'F12', disabled: !devTools, title: devTools ? '' : tr('devToolsTitle'), run: openDevTools },
           {
             id: 'ping',
-            label: 'C++ との通信を確かめる (Ping)',
+            label: tr('pingMenu'),
             mnemonic: 'P',
             disabled: !isConnected(),
             run: async () => {
@@ -180,11 +191,11 @@ export function TitleBar() {
             },
           },
           separator('s2'),
-          { id: 'about', label: 'バージョン情報…', mnemonic: 'A', run: () => setDialog('about') },
+          { id: 'about', label: tr('aboutMenu'), mnemonic: 'A', run: () => setDialog('about') },
         ],
       },
     ];
-  }, [open, project?.legacyLayout, project?.materialMigration, recent, edit, viewer?.enabled, floating, frame, maximized, devTools]);
+  }, [open, project?.legacyLayout, project?.materialMigration, recent, edit, viewer?.enabled, floating, frame, maximized, devTools, texts, tr]);
 
   const close = useCallback(() => {
     setOpenMenu(-1);
@@ -422,34 +433,34 @@ export function TitleBar() {
           {title}
         </span>
         {open && project?.legacyLayout && (
-          <span className="chip legacy" title="アセットが Assets/ の下にある古い構成です。ファイル > 古い構成を新しい構成に移す">
-            古い構成 (Assets/)
-            <button onClick={() => void migrateProject()}>移す</button>
+          <span className="chip legacy" title={tr('oldLayoutTitle')}>
+            {tr('oldLayout')}
+            <button onClick={() => void migrateProject()}>{tr('migrate')}</button>
           </span>
         )}
         {open && !!project?.materialMigration?.changes.length && (
-          <span className="chip legacy" title={'マテリアルを前提にした描画のファイルがあります (このままでは正しく描けません):\n' + project.materialMigration.changes.join('\n')}>
-            マテリアルのころのプロジェクト
-            <button onClick={() => void migrateMaterials()}>移す</button>
+          <span className="chip legacy" title={tr('materialFilesTitle') + project.materialMigration.changes.join('\n')}>
+            {tr('materialProject')}
+            <button onClick={() => void migrateMaterials()}>{tr('migrate')}</button>
           </span>
         )}
         {open && viewer?.enabled && viewer.resource && (
-          <span className="chip viewing" title="ビューポートに、最終出力の代わりにこのリソースを表示しています">
-            表示中: {resultLabel(viewer)}
-            <button onClick={() => void setViewer({ enabled: false })} title="ビューポートを最終出力に戻す">
+          <span className="chip viewing" title={tr('showingResourceTitle')}>
+            {tr('showingColon')}{resultLabel(viewer)}
+            <button onClick={() => void setViewer({ enabled: false })} title={tr('viewportToFinalTitle')}>
               ✕
             </button>
           </span>
         )}
         {open && previews.length > 0 && (
           <span className="chip" title={previews.map((p) => resultLabel(p) + (p.status ? ` (${p.status})` : '')).join('\n')}>
-            別ウィンドウ {previews.length}
+            {tr('separateWindowsSpace')}{previews.length}
           </span>
         )}
         {commandError && (
           <span className="chip error" title={commandError}>
             {commandError.split('\n')[0]}
-            <button onClick={() => studioStore.setCommandError('')} title="消す">
+            <button onClick={() => studioStore.setCommandError('')} title={tr('dismiss')}>
               ✕
             </button>
           </span>
@@ -458,13 +469,13 @@ export function TitleBar() {
       </div>
       {frame && (
         <div className="window-controls">
-          <button className="window-button" onClick={() => void minimizeWindow()} title="最小化" aria-label="最小化">
+          <button className="window-button" onClick={() => void minimizeWindow()} title={tr('minimize')} aria-label={tr('minimize')}>
             {''}
           </button>
-          <button className="window-button" onClick={() => void toggleMaximize()} title={maximized ? '元のサイズに戻す' : '最大化'} aria-label="最大化">
+          <button className="window-button" onClick={() => void toggleMaximize()} title={maximized ? tr('restoreSize') : tr('maximize')} aria-label={tr('maximize')}>
             {maximized ? '' : ''}
           </button>
-          <button className="window-button close" onClick={() => void closeWindow()} title="閉じる" aria-label="閉じる">
+          <button className="window-button close" onClick={() => void closeWindow()} title={tr('close')} aria-label={tr('close')}>
             {''}
           </button>
         </div>
@@ -476,6 +487,9 @@ export function TitleBar() {
 
 function MnemonicLabel({ label, mnemonic, show }: { label: string; mnemonic?: string; show: boolean }) {
   if (!mnemonic) return <>{label}</>;
+  // 英語の名前は、その文字に下線を引く ("File")。日本語と、その文字がない名前は後ろに付ける ("ファイル(F)")
+  const at = /^[\x20-\x7e…]+$/.test(label) ? label.toLowerCase().indexOf(mnemonic.toLowerCase()) : -1;
+  if (at >= 0) return <>{label.slice(0, at)}<span className={show ? 'underline' : ''}>{label[at]}</span>{label.slice(at + 1)}</>;
   return (
     <>
       {label}
@@ -553,6 +567,7 @@ function MenuDropdown({
 }
 
 function InfoDialog({ kind, onClose }: { kind: 'about' | 'controls'; onClose: () => void }) {
+  const tr = useTr();
   const info = useStudio((s) => s.info);
   const engine = useStudio((s) => s.engine);
   useEffect(() => {
@@ -572,27 +587,27 @@ function InfoDialog({ kind, onClose }: { kind: 'about' | 'controls'; onClose: ()
               {info?.app} {info?.version} · protocol {info?.protocol}
             </p>
             <p className="muted">
-              エンジン: {engine?.adapter ?? '—'} / {engine?.api ?? '—'} · ABI {engine?.abi ?? info?.engine.abi}
+              {tr('engineColon')}{engine?.adapter ?? '—'} / {engine?.api ?? '—'} · ABI {engine?.abi ?? info?.engine.abi}
             </p>
-            <p className="muted">SunsetGraphicsEngine + SunsetMathLib + SunsetAsset。AI (Claude / Claude Code) を使って作成しています。</p>
+            <p className="muted">{tr('aboutText')}</p>
           </>
         ) : (
           <>
-            <div className="modal-title">ビューポートの操作</div>
+            <div className="modal-title">{tr('viewportControls')}</div>
             <table className="controls-table">
               <tbody>
-                <tr><td>左ドラッグ</td><td>回転</td></tr>
-                <tr><td>中 / 右ドラッグ</td><td>平行移動</td></tr>
-                <tr><td>ホイール</td><td>ズーム</td></tr>
-                <tr><td>F</td><td>視点を戻す</td></tr>
-                <tr><td>左クリック</td><td>物体を選ぶ (インスペクターで編集)</td></tr>
-                <tr><td>Ctrl+Z / Ctrl+Y</td><td>元に戻す / やり直す</td></tr>
+                <tr><td>{tr('leftDrag')}</td><td>{tr('gizmoRotate')}</td></tr>
+                <tr><td>{tr('midRightDrag')}</td><td>{tr('pan')}</td></tr>
+                <tr><td>{tr('wheel')}</td><td>{tr('zoom')}</td></tr>
+                <tr><td>F</td><td>{tr('resetView')}</td></tr>
+                <tr><td>{tr('leftClick')}</td><td>{tr('selectObjectHelp')}</td></tr>
+                <tr><td>Ctrl+Z / Ctrl+Y</td><td>{tr('undoRedo')}</td></tr>
               </tbody>
             </table>
           </>
         )}
         <div className="modal-actions">
-          <button onClick={onClose}>閉じる</button>
+          <button onClick={onClose}>{tr('close')}</button>
         </div>
       </div>
     </div>

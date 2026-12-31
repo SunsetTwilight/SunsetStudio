@@ -17,6 +17,7 @@ import { syncPorts } from '../state/portTypes';
 import { graphText, parseGraph, type ShaderGraph } from './graph';
 import { initialGraph } from './initial';
 import type { ShaderContext } from './nodes';
+import { tr } from '../i18n';
 
 export const readText = async (path: string) => (await call('asset.read', { path })).text;
 export const writeText = (path: string, text: string, create = false) => call('asset.write', { path, text, ...(create ? { create } : {}) });
@@ -65,7 +66,7 @@ export async function loadContext(g: ShaderGraph, mesh: boolean): Promise<Loaded
 // 時間の宣言を足す。書いたファイルを返す
 export async function addTime(frameFile: string): Promise<string> {
   const next = frameFile ? addTimeDecl(await readText(frameFile)) : null;
-  if (!next) throw new Error('cbuffer Frame に gTime を足せません (最後の変数が gViewportSize の cbuffer Frame が要ります)');
+  if (!next) throw new Error(tr('cannotAddTime'));
   await writeText(frameFile, next);
   return frameFile;
 }
@@ -114,11 +115,11 @@ export async function createNodeShader(o: NewNodeShader): Promise<string> {
   };
   const empty: ShaderGraph = { version: 1, ...head, nodes: [], links: [] };
   const { context } = await loadContext(empty, o.mesh);
-  if (!context.decls.outStruct) throw new Error(`${io} に出力 (SV_Target) の構造体がないので、ノードで作れません`);
+  if (!context.decls.outStruct) throw new Error(tr('noOutputStruct', io));
   const g = initialGraph(head, context);
   const { text } = generate(g, context);
   const r = await compileText(g, text, usage?.profile || undefined);
-  if (!r.ok) throw new Error(`ノードから作った HLSL をコンパイルできません: ${r.messages}`);
+  if (!r.ok) throw new Error(tr('nodeHlslCompileFailed', r.messages));
   await writeText(graphPathFor(shader), graphText(g), true);
   await writeText(shader, text);
   if (usesLights(text)) await syncPorts(); // ライトの定数をパイプラインとパスにつなぐ

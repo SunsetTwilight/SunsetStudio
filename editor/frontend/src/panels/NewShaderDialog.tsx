@@ -8,6 +8,7 @@ import { call } from '../bridge/client';
 import type { AssetTemplate } from '../bridge/protocol';
 import type { Stage } from '../state/assets';
 import { errorText } from '../state/graph';
+import { useTr } from '../i18n';
 
 interface Props {
   stage: Stage; // 作るシェーダーのステージ (テンプレートを絞る)
@@ -19,6 +20,7 @@ interface Props {
 }
 
 export function NewShaderDialog({ stage, defaultName, title, note, onCreated, onClose }: Props) {
+  const tr = useTr();
   const [templates, setTemplates] = useState<AssetTemplate[]>([]);
   const [template, setTemplate] = useState('');
   const [name, setName] = useState(defaultName);
@@ -40,8 +42,8 @@ export function NewShaderDialog({ stage, defaultName, title, note, onCreated, on
   const valid = /^[A-Za-z0-9_\-]+$/.test(name.trim());
 
   const create = async () => {
-    if (!t) return setError('テンプレートを選んでください');
-    if (!valid) return setError('名前は英数字、_、- で入力してください');
+    if (!t) return setError(tr('chooseTemplate'));
+    if (!valid) return setError(tr('nameCharsRule'));
     setBusy(true);
     try {
       setError('');
@@ -60,7 +62,7 @@ export function NewShaderDialog({ stage, defaultName, title, note, onCreated, on
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-title">{title}</div>
         <label className="modal-row">
-          テンプレート
+          {tr('template')}
           <select value={template} onChange={(e) => setTemplate(e.target.value)}>
             {templates.map((x) => (
               <option key={x.id} value={x.id}>
@@ -71,16 +73,16 @@ export function NewShaderDialog({ stage, defaultName, title, note, onCreated, on
         </label>
         {t && <div className="muted modal-note">{t.description}</div>}
         <label className="modal-row">
-          名前
+          {tr('name')}
           <input value={name} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void create()} />
         </label>
-        <div className="muted modal-note">作るファイル: {path || '—'}</div>
+        <div className="muted modal-note">{tr('fileToCreate')}{path || '—'}</div>
         {note && <div className="muted modal-note">{note}</div>}
         {error && <div className="inspector-status error">{error}</div>}
         <div className="modal-actions">
-          <button onClick={onClose}>やめる</button>
+          <button onClick={onClose}>{tr('dontDo')}</button>
           <button onClick={() => void create()} disabled={busy || !t}>
-            作る
+            {tr('create')}
           </button>
         </div>
       </div>

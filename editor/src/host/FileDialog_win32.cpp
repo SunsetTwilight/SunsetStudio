@@ -2,6 +2,7 @@
 //  editor/src/host/FileDialog_win32.cpp  (IFileOpenDialog)
 // ============================================================
 #include "FileDialog.h"
+#include "../services/Text.h"
 
 #include <windows.h>
 #include <shlobj.h>
@@ -28,6 +29,14 @@ namespace Studio
 			~ComScope() { if (SUCCEEDED(hr)) { CoUninitialize(); } }
 		};
 
+		std::wstring wide(const std::string& utf8)
+		{
+			std::wstring out(static_cast<size_t>(MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0)), L'\0');
+			MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), out.data(), static_cast<int>(out.size()));
+			return out;
+		}
+		std::wstring wide(const Text& text) { return wide(text.str()); }
+
 		std::optional<std::filesystem::path> runDialog(void* owner, bool folders, const std::filesystem::path& initial,
 		                                               const std::vector<std::string>* assetExtensions = nullptr)
 		{
@@ -45,20 +54,24 @@ namespace Studio
 				opts |= FOS_FILEMUSTEXIST;
 			}
 			dlg->SetOptions(opts);
-			std::wstring spec, label;   // 絞り込みの文字列は Show が終わるまで残す
+			std::string  extensions;
+			std::wstring spec, label, all;   // 絞り込みの文字列は Show が終わるまで残す
 			if (folders) {
-				dlg->SetTitle(L"プロジェクトを作る場所");
+				dlg->SetTitle(wide(tr(Msg::DialogProjectFolder)).c_str());
 			} else if (assetExtensions) {
-				dlg->SetTitle(L"アセットを取り込む");
+				dlg->SetTitle(wide(tr(Msg::DialogImport)).c_str());
 				for (const std::string& e : *assetExtensions) {
-					spec += (spec.empty() ? L"*" : L";*") + std::filesystem::path(std::u8string(e.begin(), e.end())).wstring();
+					extensions += (extensions.empty() ? "*" : ";*") + e;
 				}
-				label = L"取り込めるファイル (" + spec + L")";
-				const COMDLG_FILTERSPEC filters[] = { { label.c_str(), spec.c_str() }, { L"すべてのファイル (*.*)", L"*.*" } };
+				spec  = wide(extensions);
+				label = wide(tr(Msg::DialogImportable, extensions));
+				all   = wide(tr(Msg::DialogAllFiles));
+				const COMDLG_FILTERSPEC filters[] = { { label.c_str(), spec.c_str() }, { all.c_str(), L"*.*" } };
 				dlg->SetFileTypes(2, filters);
 			} else {
-				dlg->SetTitle(L"プロジェクトを開く");
-				const COMDLG_FILTERSPEC filters[] = { { L"SunsetStudio のプロジェクト (*.sunsetproj)", L"*.sunsetproj" } };
+				dlg->SetTitle(wide(tr(Msg::DialogOpenProject)).c_str());
+				label = wide(tr(Msg::DialogProjectFiles));
+				const COMDLG_FILTERSPEC filters[] = { { label.c_str(), L"*.sunsetproj" } };
 				dlg->SetFileTypes(1, filters);
 			}
 			if (!initial.empty()) {

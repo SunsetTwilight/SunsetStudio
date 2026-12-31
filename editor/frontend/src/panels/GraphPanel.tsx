@@ -12,12 +12,14 @@ import { call, isConnected } from '../bridge/client';
 import type { JsonObject } from '../bridge/protocol';
 import { applyGraph, asObject, errorText, loadGraph, passesOf, withPass } from '../state/graph';
 import { studioStore, useStudio } from '../state/store';
+import { msg, plain, type MsgId, useTr } from '../i18n';
 
-const SKIP_LABEL: Record<string, string> = { disabled: '無効', condition: '条件が偽', culled: '結果に届かない', unconnected: '未接続の入力 / 出力がある' };
+const SKIP_LABEL: Record<string, MsgId> = { disabled: 'disabled', condition: 'skipCondition', culled: 'skipUnreachable', unconnected: 'skipUnconnected' };
 
 type Status = { kind: 'idle' | 'busy' | 'ok' | 'error'; text: string };
 
 export function GraphPanel() {
+  const tr = useTr();
   const graph = useStudio((s) => s.graph);
   const stats = useStudio((s) => s.stats);
   const selection = useStudio((s) => s.selection);
@@ -40,8 +42,8 @@ export function GraphPanel() {
   }, [stats]);
   const maxMs = Math.max(0.001, ...timing.values());
 
-  if (!isConnected()) return <div className="panel"><div className="placeholder">エディターの中で表示されます</div></div>;
-  if (!graph) return <div className="panel"><div className="placeholder">グラフを読み込んでいます…</div></div>;
+  if (!isConnected()) return <div className="panel"><div className="placeholder">{tr('onlyInEditor')}</div></div>;
+  if (!graph) return <div className="panel"><div className="placeholder">{tr('graphLoading')}</div></div>;
 
   const g = graph.graph;
   const passes = passesOf(g);
@@ -55,10 +57,10 @@ export function GraphPanel() {
   };
 
   const save = async () => {
-    setStatus({ kind: 'busy', text: '保存しています…' });
+    setStatus({ kind: 'busy', text: tr('saving') });
     try {
       await call('graph.save');
-      setStatus({ kind: 'ok', text: `保存しました (${graph.file})` });
+      setStatus({ kind: 'ok', text: tr('savedTo', graph.file) });
     } catch (e) {
       setStatus({ kind: 'error', text: errorText(e) });
     }
@@ -72,18 +74,18 @@ export function GraphPanel() {
         </span>
         <span className="muted">rev {graph.revision}</span>
         <span className="spacer" />
-        <button onClick={() => void loadGraph()} title="エディターの今のグラフを読み直す">
-          更新
+        <button onClick={() => void loadGraph()} title={tr('rereadGraph')}>
+          {tr('refresh')}
         </button>
-        <button onClick={() => void save()} title="グラフのアセットに書く">
-          保存
+        <button onClick={() => void save()} title={tr('writeGraphAsset')}>
+          {tr('save')}
         </button>
       </header>
-      {status.text && <div className={`inspector-status ${status.kind}`}>{status.text}</div>}
+      {status.text && <div className={`inspector-status ${status.kind}`}>{plain(status.text)}</div>}
 
       <div className="graph-body">
         <div className="graph-section">
-          パス
+          {tr('pass')}
           <span className="muted">
             {' '}
             · GPU {stats ? `${stats.gpuMs.toFixed(3)} ms` : '-'}
@@ -104,21 +106,21 @@ export function GraphPanel() {
               <input
                 type="checkbox"
                 checked={p.enabled !== false}
-                title="有効 / 無効"
+                title={tr('enabledDisabled')}
                 onClick={(e) => e.stopPropagation()}
                 onChange={(e) =>
                   void apply(
                     withPass(g, name, (q) => ({ ...q, enabled: e.target.checked })),
-                    `${name} を${e.target.checked ? '有効' : '無効'}にしました`,
+                    msg('setEnabled', name, e.target.checked ? msg('enabled') : msg('disabled')),
                   )
                 }
               />
               <span className="graph-order">{index >= 0 ? `#${index + 1}` : ''}</span>
               <span className="graph-name">{name}</span>
               {reason ? (
-                <span className="graph-chip">{SKIP_LABEL[reason] ?? reason}</span>
+                <span className="graph-chip">{SKIP_LABEL[reason] ? tr(SKIP_LABEL[reason]) : reason}</span>
               ) : (
-                <span className="graph-time" title="GPU 時間 (タイムスタンプ)">
+                <span className="graph-time" title={tr('gpuTimeTimestamps')}>
                   <span className="graph-bar" style={{ width: `${((ms ?? 0) / maxMs) * 100}%` }} />
                   <span className="graph-ms">{ms !== undefined ? ms.toFixed(3) : '-'}</span>
                 </span>
@@ -127,7 +129,7 @@ export function GraphPanel() {
           );
         })}
 
-        <div className="graph-section">リソース</div>
+        <div className="graph-section">{tr('resource')}</div>
         {Object.entries(resources).map(([name, v]) => {
           const r = asObject(v);
           const info = graph.resources.find((x) => x.name === name);
@@ -148,7 +150,7 @@ export function GraphPanel() {
           );
         })}
 
-        {graph.diagnostics.length > 0 && <div className="graph-section">コンパイルの診断</div>}
+        {graph.diagnostics.length > 0 && <div className="graph-section">{tr('compileDiagnostics')}</div>}
         {graph.diagnostics.map((d, i) => (
           <div key={i} className={`graph-diag level-${d.level}`} title={d.path}>
             {d.path}: {d.text}

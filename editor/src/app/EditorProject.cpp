@@ -115,9 +115,7 @@ namespace Studio
 			for (const auto& e : std::filesystem::directory_iterator(m_options.templateRoot, ec)) {
 				if (e.is_directory(ec)) {
 					const std::string id = pathToUtf8(e.path().filename());
-					const std::string label = id == "deferred" ? "ディファード (G-Buffer → ライティング → グリッド → 合成)"
-					                        : id == "empty"    ? "空 (背景だけのグラフ、空のシーン)"
-					                                           : id;
+					const Text label = id == "deferred" ? tr(Msg::TemplateDeferred) : id == "empty" ? tr(Msg::TemplateEmpty) : Text(id);
 					list.push_back({ { "id", id }, { "label", label } });
 				}
 			}

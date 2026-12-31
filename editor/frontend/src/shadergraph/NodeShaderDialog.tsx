@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { fileName } from '../state/assets';
 import { errorText } from '../state/graph';
 import { freeShaderName } from './files';
+import { useTr } from '../i18n';
 
 interface Props {
   pass: string;
@@ -15,6 +16,7 @@ interface Props {
 }
 
 export function NodeShaderDialog({ pass, shader, onCreate, onOpenHlsl, onClose }: Props) {
+  const tr = useTr();
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -24,7 +26,7 @@ export function NodeShaderDialog({ pass, shader, onCreate, onOpenHlsl, onClose }
   }, [pass]);
 
   const create = async () => {
-    if (!/^[A-Za-z0-9_-]+$/.test(name.trim())) return setError('名前は英数字、_、- で入力してください');
+    if (!/^[A-Za-z0-9_-]+$/.test(name.trim())) return setError(tr('nameCharsRule'));
     setBusy(true);
     try {
       setError('');
@@ -40,23 +42,23 @@ export function NodeShaderDialog({ pass, shader, onCreate, onOpenHlsl, onClose }
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal node-shader-dialog" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-title">{pass} のシェーダーをノードで作る</div>
+        <div className="modal-title">{pass}{tr('makeShaderWithNodes')}</div>
         <div className="muted modal-note">
-          今の {fileName(shader)} は手書きの HLSL です。ノードには変えられないので、入出力の宣言だけを引き継いだ新しいシェーダーを、簡単な形から始めます。{fileName(shader)} は変わらず残ります
+          {tr('currentPre')}{fileName(shader)}{tr('handWrittenNote')}{fileName(shader)}{tr('staysAsIs')}
         </div>
         <label className="modal-row">
-          名前
+          {tr('name')}
           <input value={name} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && void create()} />
         </label>
         <div className="muted modal-note">
-          作るファイル: {name}.graph.json (ノード)、{name}.ps.hlsl、{name}.io.hlsli、パイプライン {name}.json
+          {tr('fileToCreate')}{name}{tr('graphJsonPart')}{name}.ps.hlsl, {name}{tr('ioHlsliPart')}{name}.json
         </div>
         {error && <div className="inspector-status error">{error}</div>}
         <div className="modal-actions">
-          <button onClick={onOpenHlsl}>HLSL を開く</button>
-          <button onClick={onClose}>やめる</button>
+          <button onClick={onOpenHlsl}>{tr('openHlsl')}</button>
+          <button onClick={onClose}>{tr('dontDo')}</button>
           <button onClick={() => void create()} disabled={busy || !name.trim()}>
-            {busy ? '作っています…' : 'ノードで作る'}
+            {busy ? tr('creating') : tr('makeWithNodes')}
           </button>
         </div>
       </div>

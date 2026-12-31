@@ -10,6 +10,7 @@
 import type { JsonObject, PassPorts } from '../bridge/protocol';
 import { asArray, asObject, passesOf } from '../state/graph';
 import { BLEND_LABEL, blendModeOfTarget } from '../state/blend';
+import { tr, type MsgId } from '../i18n';
 
 export type StateKind = 'depth' | 'blend';
 export interface StateNodeData extends Record<string, unknown> {
@@ -27,15 +28,15 @@ export interface StateRow {
   missing?: string;
 }
 
-export const DEPTH_FUNCS: [string, string][] = [
-  ['Less', '手前 (Less)'],
-  ['LessEqual', '手前か同じ (LessEqual)'],
-  ['Equal', '同じ (Equal)'],
-  ['Greater', '奥 (Greater)'],
-  ['GreaterEqual', '奥か同じ (GreaterEqual)'],
-  ['NotEqual', '違う (NotEqual)'],
-  ['Always', '常に描く (Always)'],
-  ['Never', '描かない (Never)'],
+export const DEPTH_FUNCS: [string, MsgId][] = [
+  ['Less', 'depthLess'],
+  ['LessEqual', 'depthLessEqual'],
+  ['Equal', 'depthEqual'],
+  ['Greater', 'depthGreater'],
+  ['GreaterEqual', 'depthGreaterEqual'],
+  ['NotEqual', 'depthNotEqual'],
+  ['Always', 'depthAlways'],
+  ['Never', 'depthNever'],
 ];
 export const BLEND_FACTORS = ['Zero', 'One', 'SrcColor', 'InvSrcColor', 'SrcAlpha', 'InvSrcAlpha', 'DestAlpha', 'InvDestAlpha', 'DestColor', 'InvDestColor', 'SrcAlphaSat'];
 export const BLEND_ALPHA_FACTORS = ['Zero', 'One', 'SrcAlpha', 'InvSrcAlpha', 'DestAlpha', 'InvDestAlpha'];
@@ -81,7 +82,7 @@ export function stateRows(g: JsonObject, pass: JsonObject, state: PassPorts['sta
   const d = state?.depth;
   const hasDepth = refs.some((r) => /^DSV/.test(String(r.as ?? '')));
   if (hasDepth || linkedState(g, name, 'depth'))
-    rows.push(row('depth', 'Depth State', d ? (d.depthEnable === false ? 'オフ' : `${String(d.depthFunc ?? 'Less')} / ${d.depthWriteMask === 'Zero' ? '書かない' : '書く'}`) : '', hasDepth ? undefined : 'このノードは深度を使っていないので、効きません'));
+    rows.push(row('depth', 'Depth State', d ? (d.depthEnable === false ? tr('off') : `${String(d.depthFunc ?? 'Less')} / ${d.depthWriteMask === 'Zero' ? tr('dontWrite') : tr('write')}`) : '', hasDepth ? undefined : tr('depthUnusedWarning')));
   const targets = asArray(pass.outputs).map(asObject).flatMap((o) => {
     const m = /^RTV(\d*)$/.exec(String(o.as ?? ''));
     return m ? [{ index: Number(m[1] || 0), name: String(o.name ?? '') || String(o.res ?? '') }] : [];
@@ -90,12 +91,12 @@ export function stateRows(g: JsonObject, pass: JsonObject, state: PassPorts['sta
   const mode = (index: number) => {
     const b = state?.blend.find((x) => x.target === index);
     const m = b ? blendModeOfTarget(b) : null;
-    return m === null ? '' : m === 'custom' ? 'カスタム' : BLEND_LABEL[m];
+    return m === null ? '' : m === 'custom' ? tr('custom') : tr(BLEND_LABEL[m]);
   };
   const own = targets.filter((t) => linkedState(g, name, `blend${t.index}`));
   const rest = [...new Set(targets.filter((t) => !own.includes(t)).map((t) => mode(t.index)))];
-  rows.push(row('blend', 'Blend State', rest.length > 1 ? '出力ごと' : (rest[0] ?? '')));
-  for (const t of own) rows.push(row(`blend${t.index}`, `Blend: ${t.name || `出力 ${t.index}`}`, mode(t.index)));
+  rows.push(row('blend', 'Blend State', rest.length > 1 ? tr('perOutput') : (rest[0] ?? '')));
+  for (const t of own) rows.push(row(`blend${t.index}`, `Blend: ${t.name || tr('outputIndex', t.index)}`, mode(t.index)));
   return rows;
 }
 

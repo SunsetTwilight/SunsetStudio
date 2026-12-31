@@ -14,6 +14,7 @@ import { useEffect, useRef } from 'react';
 import { call, isConnected } from '../bridge/client';
 import type { GizmoState, ViewportRect } from '../bridge/protocol';
 import { studioStore, useStudio } from '../state/store';
+import { useTr } from '../i18n';
 
 function sameRect(a: ViewportRect | null, b: ViewportRect): boolean {
   return (
@@ -29,34 +30,36 @@ function sameRect(a: ViewportRect | null, b: ViewportRect): boolean {
 }
 
 const MODES = [
-  { mode: 'move', label: '移動', key: 'W' },
-  { mode: 'rotate', label: '回転', key: 'E' },
-  { mode: 'scale', label: '拡大', key: 'R' },
+  { mode: 'move', label: 'gizmoMove', key: 'W' },
+  { mode: 'rotate', label: 'gizmoRotate', key: 'E' },
+  { mode: 'scale', label: 'gizmoScale', key: 'R' },
 ] as const;
 
 // ギズモの種類と軸。ビューポートの左上を切り抜いて出す (data-viewport-hole)
 function GizmoBar() {
+  const tr = useTr();
   const { mode, space } = useStudio((s) => s.gizmo);
   const set = (p: Partial<GizmoState>) => void call('gizmo.set', p).catch(() => {});
   return (
     <div className="gizmo-bar" data-viewport-hole>
       {MODES.map((m) => (
-        <button key={m.mode} className={mode === m.mode ? 'active' : ''} title={`${m.label} (${m.key})\nCtrl を押しながらドラッグすると、決まった幅で動きます`} onClick={() => set({ mode: m.mode })}>
-          {m.label}
+        <button key={m.mode} className={mode === m.mode ? 'active' : ''} title={tr('gizmoTitle', tr(m.label), m.key)} onClick={() => set({ mode: m.mode })}>
+          {tr(m.label)}
         </button>
       ))}
       <button
         disabled={mode === 'scale'}
-        title={mode === 'scale' ? '拡大は、いつも物体の軸です' : '動かす向きの軸を切り替える (X)'}
+        title={mode === 'scale' ? tr('gizmoScaleAxis') : tr('gizmoAxisToggle')}
         onClick={() => set({ space: space === 'world' ? 'local' : 'world' })}
       >
-        {mode === 'scale' || space === 'local' ? '物体の軸' : '世界の軸'}
+        {mode === 'scale' || space === 'local' ? tr('gizmoObjectAxis') : tr('gizmoWorldAxis')}
       </button>
     </div>
   );
 }
 
 export function ViewportPanel() {
+  const tr = useTr();
   const ref = useRef<HTMLDivElement>(null);
   const engine = useStudio((s) => s.engine);
   const floating = useStudio((s) => s.viewportFloating);
@@ -120,7 +123,7 @@ export function ViewportPanel() {
       <div className="placeholder">
         {floating ? (
           <div className="viewport-floating">
-            ビューポートは別ウィンドウに表示しています
+            {tr('viewportFloatingNote')}
             <button
               onClick={() =>
                 void call('viewport.float', { floating: false })
@@ -128,14 +131,14 @@ export function ViewportPanel() {
                   .catch(() => {})
               }
             >
-              ここに戻す
+              {tr('viewportBringBack')}
             </button>
           </div>
         ) : !isConnected()
-          ? '3D ビューポート (エディターの中で表示されます)'
+          ? tr('viewportOnlyInEditor')
           : engine?.status === 'failed'
-            ? `エンジンを初期化できませんでした: ${engine.error ?? ''}`
-            : 'ビューポートを準備しています…'}
+            ? tr('engineInitFailedReason', engine.error ?? '')
+            : tr('viewportPreparing')}
       </div>
     </div>
   );

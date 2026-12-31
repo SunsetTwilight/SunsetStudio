@@ -7,8 +7,10 @@
 import { useEffect } from 'react';
 import { answerClosePrompt } from '../state/commands';
 import { useStudio } from '../state/store';
+import { useTr } from '../i18n';
 
 export function UnsavedDialog() {
+  const tr = useTr();
   const prompt = useStudio((s) => s.closePrompt);
   const unsaved = useStudio((s) => s.unsaved);
   const sceneDirty = useStudio((s) => s.scene?.dirty ?? false);
@@ -24,26 +26,26 @@ export function UnsavedDialog() {
 
   if (!prompt) return null;
   const items: string[] = [];
-  if (unsaved?.graph) items.push('レンダーグラフ (ノードエディター)');
-  for (const p of unsaved?.pipelines ?? []) items.push(`パイプライン: ${p}`);
-  if (unsaved?.scene || sceneDirty) items.push('シーン');
-  const what = prompt === 'window' ? 'ウィンドウを閉じる' : 'プロジェクトを閉じる';
+  if (unsaved?.graph) items.push(tr('renderGraphNodeEditor'));
+  for (const p of unsaved?.pipelines ?? []) items.push(tr('pipelineColon', p));
+  if (unsaved?.scene || sceneDirty) items.push(tr('scene'));
+  const what = prompt === 'window' ? tr('closeTheWindow') : tr('closeProject');
 
   return (
     <div className="modal-backdrop">
       <div className="modal unsaved-dialog" data-viewport-hole>
-        <div className="modal-title">保存していない変更があります</div>
-        <p>{what}前に保存しますか？</p>
+        <div className="modal-title">{tr('unsavedTitle')}</div>
+        <p>{what}{tr('saveBeforeSuffix')}</p>
         <ul className="unsaved-list">
           {items.map((x) => (
             <li key={x}>{x}</li>
           ))}
         </ul>
         <div className="modal-actions">
-          <button onClick={() => void answerClosePrompt('cancel')}>キャンセル</button>
-          <button onClick={() => void answerClosePrompt('discard')}>保存しない</button>
+          <button onClick={() => void answerClosePrompt('cancel')}>{tr('cancel')}</button>
+          <button onClick={() => void answerClosePrompt('discard')}>{tr('dontSave')}</button>
           <button className="primary" autoFocus onClick={() => void answerClosePrompt('save')}>
-            保存して続ける
+            {tr('saveAndContinue')}
           </button>
         </div>
       </div>

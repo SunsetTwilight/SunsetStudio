@@ -10,10 +10,12 @@ import { call, isConnected } from '../bridge/client';
 import type { ViewerSettings } from '../bridge/protocol';
 import { asObject, errorText } from '../state/graph';
 import { studioStore, useStudio } from '../state/store';
+import { useTr } from '../i18n';
 
 const CHANNELS = ['R', 'G', 'B', 'A'];
 
 export function ViewerPanel() {
+  const tr = useTr();
   const graph = useStudio((s) => s.graph);
   const viewer = useStudio((s) => s.viewer);
   const pixel = useStudio((s) => s.viewerPixel);
@@ -26,8 +28,8 @@ export function ViewerPanel() {
       .catch((e) => setError(errorText(e)));
   }, [graph === null]);
 
-  if (!isConnected()) return <div className="panel"><div className="placeholder">エディターの中で表示されます</div></div>;
-  if (!graph || !viewer) return <div className="panel"><div className="placeholder">プロジェクトのグラフを待っています…</div></div>;
+  if (!isConnected()) return <div className="panel"><div className="placeholder">{tr('onlyInEditor')}</div></div>;
+  if (!graph || !viewer) return <div className="panel"><div className="placeholder">{tr('waitingForGraph')}</div></div>;
 
   const resources = asObject(graph.graph.resources);
   const textures = Object.entries(resources)
@@ -41,7 +43,7 @@ export function ViewerPanel() {
       <header className="panel-header">
         <label className="viewer-toggle">
           <input type="checkbox" checked={viewer.enabled} onChange={(e) => void setViewer({ enabled: e.target.checked }, setError)} />
-          ビューポートに表示
+          {tr('showInViewport')}
         </label>
         <select
           value={viewer.resource}
@@ -50,21 +52,21 @@ export function ViewerPanel() {
             void setViewer(defaultsFor(e.target.value, t?.format ?? ''), setError);
           }}
         >
-          <option value="">(リソースを選ぶ)</option>
-          {viewer.resource === '$backbuffer' && <option value="$backbuffer">画面</option>}
+          <option value="">{tr('chooseResource')}</option>
+          {viewer.resource === '$backbuffer' && <option value="$backbuffer">{tr('screen')}</option>}
           {textures.map((t) => (
             <option key={t.name} value={t.name}>
               {t.name} ({t.format})
             </option>
           ))}
         </select>
-        {viewer.after && <span className="muted">{viewer.group || viewer.after} の時点</span>}
+        {viewer.after && <span className="muted">{tr('atPoint', viewer.group || viewer.after)}</span>}
         <button
           disabled={!viewer.resource}
-          title="このリソースを別ウィンドウに表示する (今の設定で)"
+          title={tr('viewerPopoutTitle')}
           onClick={() => void openPreview(viewer.resource, current?.format ?? '', undefined, viewer).then(setError)}
         >
-          別ウィンドウ
+          {tr('separateWindow')}
         </button>
       </header>
       {error && <div className="inspector-status error">{error}</div>}
@@ -99,17 +101,17 @@ export function ViewerPanel() {
           {isDepth && (
             <label className="viewer-group">
               <input type="checkbox" checked={viewer.depthLinear} onChange={(e) => void setViewer({ depthLinear: e.target.checked }, setError)} />
-              距離にする
+              {tr('asDistance')}
             </label>
           )}
           <label className="viewer-group">
             <input type="checkbox" checked={viewer.gamma} onChange={(e) => void setViewer({ gamma: e.target.checked }, setError)} />
-            ガンマ
+            {tr('gamma')}
           </label>
         </div>
         <div className="viewer-controls">
-          <span className="viewer-group" title="露出 (EV)。表示する前に 2^EV 倍する (深度を距離にするときは使わない)">
-            露出
+          <span className="viewer-group" title={tr('exposureTitle')}>
+            {tr('exposure')}
             <input
               type="range"
               min={-8}
@@ -121,8 +123,8 @@ export function ViewerPanel() {
             />
             <span className="viewer-num">{viewer.exposure.toFixed(2)}</span>
           </span>
-          <span className="viewer-group" title={isDepth && viewer.depthLinear ? '表示する距離の範囲' : '表示する値の範囲 (この範囲を黒〜白にする)'}>
-            範囲
+          <span className="viewer-group" title={isDepth && viewer.depthLinear ? tr('distanceRangeTitle') : tr('valueRangeTitle')}>
+            {tr('range')}
             <RangeBox value={viewer.rangeMin} onCommit={(v) => void setViewer({ rangeMin: v }, setError)} />〜
             <RangeBox value={viewer.rangeMax} onCommit={(v) => void setViewer({ rangeMax: v }, setError)} />
           </span>
@@ -137,8 +139,8 @@ export function ViewerPanel() {
               <span className="viewer-swatch" style={{ background: swatch(pixel.pixel.value) }} />
               {pixel.pixel.distance !== undefined ? (
                 <>
-                  <span className="viewer-value">深度 {formatValue(pixel.pixel.value[0])}</span>
-                  <span className="viewer-value">距離 {formatValue(pixel.pixel.distance)}</span>
+                  <span className="viewer-value">{tr('depthSpace')}{formatValue(pixel.pixel.value[0])}</span>
+                  <span className="viewer-value">{tr('distanceSpace')}{formatValue(pixel.pixel.distance)}</span>
                 </>
               ) : (
                 pixel.pixel.value.map((v, i) => (
@@ -149,7 +151,7 @@ export function ViewerPanel() {
               )}
             </>
           ) : (
-            <span className="muted">{viewer.enabled ? 'ビューポートにカーソルを置くと、そのピクセルの値を表示します' : '「ビューポートに表示」をオンにすると、選んだリソースを表示します'}</span>
+            <span className="muted">{viewer.enabled ? tr('pixelHint') : tr('viewerHint')}</span>
           )}
         </div>
       </div>

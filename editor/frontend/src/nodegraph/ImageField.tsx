@@ -7,11 +7,13 @@ import type { LibraryThumbnail } from '../bridge/protocol';
 import { useStudio } from '../state/store';
 import { assetName } from '../state/library';
 import type { ResourceImage } from './images';
+import { msg, useTr } from '../i18n';
 
 const cache = new Map<string, Promise<LibraryThumbnail>>();
 on('library.changed', () => cache.clear());
 
 export function Thumbnail({ id }: { id: string }) {
+  const tr = useTr();
   const canvas = useRef<HTMLCanvasElement>(null);
   const library = useStudio((s) => s.library);
   const [size, setSize] = useState('');
@@ -29,7 +31,7 @@ export function Thumbnail({ id }: { id: string }) {
       setSize(`${t.sourceWidth} × ${t.sourceHeight}`);
     }).catch(() => {
       cache.delete(id);
-      if (alive) setSize('読めません');
+      if (alive) setSize(tr('unreadable'));
     });
     return () => {
       alive = false;
@@ -39,21 +41,22 @@ export function Thumbnail({ id }: { id: string }) {
 }
 
 export function ImageSelect({ image, onSet }: { image?: ResourceImage; onSet: (image: ResourceImage | null, label: string) => void }) {
+  const tr = useTr();
   const library = useStudio((s) => s.library);
   const textures = (library?.assets ?? []).filter((a) => a.importer === 'texture');
   const known = !image || textures.some((a) => a.id === image.asset);
   return (
     <select
       className="image-select"
-      title={textures.length === 0 ? 'ライブラリに画像がありません。ライブラリの「取り込む…」で加える' : 'このリソースに使う、ライブラリの画像'}
+      title={textures.length === 0 ? tr('noImagesTitle') : tr('imageSelectTitle')}
       value={image?.asset ?? ''}
       onChange={(e) => {
         const a = textures.find((t) => t.id === e.target.value);
-        onSet(a ? { asset: a.id, srgb: image?.srgb ?? true } : null, a ? assetName(a.path) : '画像を外す');
+        onSet(a ? { asset: a.id, srgb: image?.srgb ?? true } : null, a ? assetName(a.path) : msg('removeImage'));
       }}
     >
-      <option value="">{image ? '画像を外す' : textures.length === 0 ? '画像なし (ライブラリが空)' : '画像を選ぶ…'}</option>
-      {!known && image && <option value={image.asset}>⚠ ないアセット</option>}
+      <option value="">{image ? tr('removeImage') : textures.length === 0 ? tr('noImagesOption') : tr('chooseImage')}</option>
+      {!known && image && <option value={image.asset}>{tr('missingAsset')}</option>}
       {textures.map((a) => (
         <option key={a.id} value={a.id}>
           {a.missing ? '⚠ ' : ''}

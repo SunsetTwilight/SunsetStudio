@@ -67,3 +67,13 @@ TEST_CASE("履歴: 変化のない編集は入れない、上限を超えたら�
 	s.clear();
 	CHECK_FALSE(s.canRedo());
 }
+
+TEST_CASE("履歴: 名前は、引数の label か、なければ既定の文")
+{
+	CHECK(editLabel(Json{ { "label", "a" } }, tr(Msg::EditGraph)) == Text("a"));
+	CHECK(editLabel(Json::object(), tr(Msg::EditGraph)) == tr(Msg::EditGraph));
+	UndoStack s;
+	s.push({ tr(Msg::EditMoved, "Cube"), "scene", "", Json{ { "v", 1 } }, Json{ { "v", 2 } } });
+	CHECK(s.state()["undoLabel"] == Json{ { "id", "EditMoved" }, { "args", { "Cube" } } });   // 言語を決めずに送る
+	CHECK(s.state()["redoLabel"] == "");
+}

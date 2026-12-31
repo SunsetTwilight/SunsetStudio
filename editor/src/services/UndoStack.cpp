@@ -47,10 +47,16 @@ namespace Studio
 		return {
 			{ "canUndo",   canUndo() },
 			{ "canRedo",   canRedo() },
-			{ "undoLabel", canUndo() ? m_undo.back().label : std::string() },
-			{ "redoLabel", canRedo() ? m_redo.back().label : std::string() },
+			{ "undoLabel", canUndo() ? m_undo.back().label : Text() },
+			{ "redoLabel", canRedo() ? m_redo.back().label : Text() },
 			{ "undoCount", m_undo.size() },
 			{ "redoCount", m_redo.size() },
 		};
+	}
+
+	Text editLabel(const Json& params, Text fallback)
+	{
+		const auto it = params.find("label");
+		return it != params.end() && it->is_string() ? Text(it->get<std::string>()) : std::move(fallback);
 	}
 } // namespace Studio

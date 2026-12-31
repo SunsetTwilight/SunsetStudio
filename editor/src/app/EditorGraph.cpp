@@ -125,7 +125,7 @@ namespace Studio
 		//  label は履歴に出す名前 (省略可)
 		b.registerMethod("graph.set", [this](const Json& p, Bridge::Reply r) {
 			const std::string text  = p.at("graph").dump();
-			const std::string label = p.value("label", std::string("グラフを編集"));
+			const Text label = editLabel(p, tr(Msg::EditGraph));
 			m_render.postScene([this, r, text, label](GraphicsEngine&, ViewportRenderer* scene) {
 				if (!scene) {
 					return replyNoScene(r);

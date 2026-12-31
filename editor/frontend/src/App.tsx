@@ -37,9 +37,10 @@ import { UnsavedDialog } from './panels/UnsavedDialog';
 import { undoRedo, saveAll, migrateMaterials } from './state/commands';
 import { NodeEditorPanel } from './nodegraph/NodeEditorPanel';
 import { ViewportPanel } from './panels/ViewportPanel';
-import { defaultLayout, setDockApi, showPanel, watchDragOut } from './state/dock';
+import { defaultLayout, retitlePanels, setDockApi, showPanel, watchDragOut } from './state/dock';
 import { loadGraph } from './state/graph';
 import { studioStore, useStudio } from './state/store';
+import { useTr } from './i18n';
 
 const components: Record<string, React.FunctionComponent<IDockviewPanelProps>> = {
   viewport: () => <ViewportPanel />,
@@ -56,6 +57,7 @@ const components: Record<string, React.FunctionComponent<IDockviewPanelProps>> =
 };
 
 export function App() {
+  const tr = useTr();
   const connError = useStudio((s) => s.connError);
 
   useEffect(() => {
@@ -127,7 +129,7 @@ export function App() {
     };
 
     if (!isConnected()) {
-      studioStore.setConnError('エディターに接続されていません。SunsetEditor の中で開いてください (STUDIO_UI_DEV_URL)。');
+      studioStore.setConnError(tr('openInsideEditor'));
       return off;
     }
 
@@ -135,7 +137,7 @@ export function App() {
       try {
         const ready = await call('ui.ready');
         if (ready.protocol !== PROTOCOL_VERSION) {
-          studioStore.setConnError(`プロトコルのバージョンが違います (UI ${PROTOCOL_VERSION}, エディター ${ready.protocol})`);
+          studioStore.setConnError(tr('protocolMismatch', PROTOCOL_VERSION, ready.protocol));
         }
         studioStore.setTexts(await call('app.texts'));
         studioStore.setInfo(await call('app.info'));
@@ -264,7 +266,7 @@ export function App() {
         ) : project ? (
           <StartScreen />
         ) : (
-          <div className="placeholder">接続しています…</div>
+          <div className="placeholder">{tr('connecting')}</div>
         )}
       </main>
 
@@ -275,6 +277,7 @@ export function App() {
 
 // プロジェクトのパネル。配置は Saved/Layout.json から戻し、変わったら保存する
 function Workspace() {
+  const tr = useTr();
   const [layout, setLayout] = useState<JsonValue | undefined>(isConnected() ? undefined : null);
   useEffect(() => {
     if (!isConnected()) return;
@@ -282,7 +285,7 @@ function Workspace() {
       .then((r) => setLayout(r.layout ?? null))
       .catch(() => setLayout(null));
   }, []);
-  if (layout === undefined) return <div className="placeholder">パネルの配置を読み込んでいます…</div>;
+  if (layout === undefined) return <div className="placeholder">{tr('layoutLoading')}</div>;
 
   const onReady = (event: DockviewReadyEvent) => {
     setDockApi(event.api);
@@ -292,6 +295,7 @@ function Workspace() {
       try {
         event.api.fromJSON(layout as unknown as SerializedDockview);
         restored = event.api.panels.length > 0;
+        retitlePanels(event.api);
       } catch {
         restored = false;
       }
@@ -336,17 +340,18 @@ function StatusBar() {
 }
 
 function EngineStatus({ engine }: { engine: EngineInfo | null }) {
-  if (!engine) return <span className="status">エンジン: 接続中…</span>;
+  const tr = useTr();
+  if (!engine) return <span className="status">{tr('engineConnecting')}</span>;
   switch (engine.status) {
     case 'starting':
-      return <span className="status">エンジン: 初期化中…</span>;
+      return <span className="status">{tr('engineInitializingShort')}</span>;
     case 'ready':
       return (
         <span className="status ok">
-          エンジン: {engine.adapter} / {engine.api}
+          {tr('engineColon')}{engine.adapter} / {engine.api}
         </span>
       );
     case 'failed':
-      return <span className="status error">エンジン: 初期化に失敗 ({engine.error})</span>;
+      return <span className="status error">{tr('engineInitFailedOpen')}{engine.error})</span>;
   }
 }

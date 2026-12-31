@@ -32,5 +32,5 @@ namespace Studio
 	// edits で変えたパイプラインを、前の内容に戻す
 	void revertPipelines(ViewportRenderer& scene, const PipelineEdits& edits);
 	// グラフと、一緒に変えたパイプラインの履歴
-	UndoStack::Entry graphEntry(const std::string& label, Json before, Json after, const PipelineEdits& edits);
+	UndoStack::Entry graphEntry(Text label, Json before, Json after, const PipelineEdits& edits);
 } // namespace Studio

@@ -12,6 +12,7 @@ import type { JsonObject, SceneJson } from '../bridge/protocol';
 import { asArray, asObject, passesOf } from '../state/graph';
 import { isSelectableLayer } from '../state/layers';
 import type { MeshEdge } from './meshes';
+import { tr } from '../i18n';
 
 export interface MeshPort {
   id: string;
@@ -69,10 +70,10 @@ export function linkPort(ports: MeshPort[], from: string, pass: string, makeId =
     return { ports: add(list, [pass]) };
   }
   const id = parsePortNode(from);
-  if (id === null) return from === pass ? { error: 'すでにつながっています' } : { ports: add(ports, [from, pass]) };
+  if (id === null) return from === pass ? { error: tr('alreadyConnected') } : { ports: add(ports, [from, pass]) };
   const port = ports.find((p) => p.id === id);
-  if (!port) return { error: '入口の〇がありません' };
-  if (port.to.includes(pass)) return { error: `${port.name} はすでに ${pass.slice(5)} につながっています` };
+  if (!port) return { error: tr('noEntryPort') };
+  if (port.to.includes(pass)) return { error: tr('alreadyConnectedTo', port.name, pass.slice(5)) };
   return { ports: ports.map((p) => (p === port ? { ...p, to: [...p.to, pass] } : p)) };
 }
 

@@ -168,17 +168,17 @@ namespace Studio
 		}
 	}
 
-	UndoStack::Entry graphEntry(const std::string& label, Json before, Json after, const PipelineEdits& edits)
+	UndoStack::Entry graphEntry(Text label, Json before, Json after, const PipelineEdits& edits)
 	{
 		if (edits.items.empty()) {
-			return { label, "graph", "", std::move(before), std::move(after) };
+			return { std::move(label), "graph", "", std::move(before), std::move(after) };
 		}
 		Json pb = Json::object(), pa = Json::object();
 		for (const auto& [id, e] : edits.items) {
 			pb[id] = e.first;
 			pa[id] = e.second;
 		}
-		return { label, "graphPipelines", "", { { "graph", std::move(before) }, { "pipelines", std::move(pb) } },
+		return { std::move(label), "graphPipelines", "", { { "graph", std::move(before) }, { "pipelines", std::move(pb) } },
 		         { { "graph", std::move(after) }, { "pipelines", std::move(pa) } } };
 	}
 

@@ -10,9 +10,10 @@
 // ============================================================
 import type { JsonObject, JsonValue } from '../bridge/protocol';
 import { asArray, asObject } from './graph';
+import { type MsgId } from '../i18n';
 
 export type BlendMode = 'replace' | 'alpha' | 'add' | 'multiply';
-export const BLEND_LABEL: Record<BlendMode, string> = { replace: '上書き', alpha: '半透明 (アルファ)', add: '加算', multiply: '乗算' };
+export const BLEND_LABEL: Record<BlendMode, MsgId> = { replace: 'blendOpaque', alpha: 'blendAlpha', add: 'blendAdd', multiply: 'blendMultiply' };
 
 const FACTORS: Record<Exclude<BlendMode, 'replace'>, JsonObject> = {
   alpha: { srcBlend: 'SrcAlpha', destBlend: 'InvSrcAlpha', blendOp: 'Add', srcBlendAlpha: 'One', destBlendAlpha: 'InvSrcAlpha', blendOpAlpha: 'Add' },

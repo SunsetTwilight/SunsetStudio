@@ -11,6 +11,7 @@
 import type { JsonObject, JsonValue, NodeResourceVar } from '../bridge/protocol';
 import { asArray, asObject, passesOf } from '../state/graph';
 import { linkState, moveStateLinks, removeStateNode, savedStateNodes, stateKindOf, type StateNodeData } from './states';
+import { msg, tr, type MsgId } from '../i18n';
 
 export interface ConstNodeData extends Record<string, unknown> {
   kind: 'const';
@@ -44,11 +45,10 @@ export function parseSourceId(id: string): { kind: 'const' | 'sampler' | 'builti
   return null;
 }
 
-const LABEL: Record<string, string> = { frame: 'frame', lights: 'lights', object: 'object', zero: '未接続' };
-export const SOURCE_HELP: Record<string, string> = { frame: 'カメラ、画面の大きさ', lights: 'シーンのライト', object: '物体の行列と色 (描画ごと)', zero: 'すべて 0' };
+export const SOURCE_HELP: Record<string, MsgId> = { frame: 'sourceFrame', lights: 'sourceLights', object: 'sourceObject', zero: 'sourceZero' };
 export function sourceLabel(source: string): string {
   const custom = /^const:(.*?)(@b\d+)?$/.exec(source);
-  return custom ? custom[1] : (LABEL[source] ?? source);
+  return custom ? custom[1] : source === 'zero' ? tr('unconnected') : source;
 }
 
 export const FILTERS: [string, string][] = [
@@ -153,10 +153,10 @@ export function connectSource(g: JsonObject, source: string, target: string, tar
   const s = parseSourceId(source);
   if (!s || !target.startsWith('pass:') || !acceptsSource(s.kind, targetHandle)) return null;
   const pass = target.slice(5);
-  if (s.kind === 'depth' || s.kind === 'blend') return { graph: linkState(g, pass, targetHandle.slice(6), s.name), label: `つなぐ: ${s.name} → ${pass}` };
+  if (s.kind === 'depth' || s.kind === 'blend') return { graph: linkState(g, pass, targetHandle.slice(6), s.name), label: msg('connectFromTo', s.name, pass) };
   if (s.kind === 'sampler')
-    return { graph: linkSampler(g, pass, targetHandle.slice(5), s.name), label: `つなぐ: ${s.name} → ${pass}` };
-  return { graph: linkConstant(g, pass, Number(targetHandle.slice(6)), s.kind === 'const' ? `const:${s.name}` : s.name), label: `つなぐ: ${s.name} → ${pass}` };
+    return { graph: linkSampler(g, pass, targetHandle.slice(5), s.name), label: msg('connectFromTo', s.name, pass) };
+  return { graph: linkConstant(g, pass, Number(targetHandle.slice(6)), s.kind === 'const' ? `const:${s.name}` : s.name), label: msg('connectFromTo', s.name, pass) };
 }
 
 // 線 (c: / s:) とノード (const: / samp:) を消す。つないでいた〇は未接続にする。パスを消したときは、そのサンプラーのつながりも消す

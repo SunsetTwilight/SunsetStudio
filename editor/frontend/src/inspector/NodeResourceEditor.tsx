@@ -15,6 +15,7 @@ import { defaultNumbers, effectiveValue, type ParamTarget, toNumbers, withNodePa
 import { fromHex, toHex } from '../state/scene';
 import { useStudio } from '../state/store';
 import { NumberBox } from './GraphEditors';
+import { msg, type MsgId, useTr } from '../i18n';
 
 interface Props {
   scene: SceneJson;
@@ -23,9 +24,10 @@ interface Props {
   apply: (next: SceneJson, label: string) => Promise<void>;
 }
 
-const SOURCE_LABEL: Record<string, string> = { slot: 'スロット', object: '物体', imported: '取り込んだ値', default: '既定' };
+const SOURCE_LABEL: Record<string, MsgId> = { slot: 'sourceSlot', object: 'object', imported: 'sourceImported', default: 'sourceDefault' };
 
 export function NodeResourceEditor({ scene, obj, slots, apply }: Props) {
+  const tr = useTr();
   const graphRevision = useStudio((s) => s.graph?.revision ?? 0);
   const library = useStudio((s) => s.library);
   const shaderErrors = useStudio((s) => s.shaderErrors);
@@ -55,24 +57,24 @@ export function NodeResourceEditor({ scene, obj, slots, apply }: Props) {
   if (error) return <div className="inspector-status error">{error}</div>;
   if (!nodes || nodes.length === 0) return null;
   const textures = (library?.assets ?? []).filter((a) => a.importer === 'texture');
-  const targetLabel = target.slot === undefined ? '物体' : target.slot;
+  const targetLabel = target.slot === undefined ? tr('object') : target.slot;
   const set = (layer: string, name: string, value: JsonValue | undefined, label: string) =>
-    void apply(withNodeParam(scene, obj.id, target, layer, name, value), `${targetLabel} の ${layer}.${name}: ${label}`);
+    void apply(withNodeParam(scene, obj.id, target, layer, name, value), msg('resourceLabel', targetLabel, layer, name, label));
 
   return (
     <>
-      <div className="form-section muted" title="描画ノードのシェーダーが使う定数とテクスチャ (グラフがつながないもの)。物体ごとに設定する">
-        描画ノードのリソース
+      <div className="form-section muted" title={tr('nodeResourcesTitle')}>
+        {tr('nodeResources')}
       </div>
       {slots.length > 1 && (
         <div className="form-row">
-          <span className="form-label" title="物体全体に設定するか、スロットだけ上書きするか">設定する対象</span>
+          <span className="form-label" title={tr('nodeResourceTargetTitle')}>{tr('nodeResourceTarget')}</span>
           <span className="form-control">
             <select value={target.slot ?? ''} onChange={(e) => setTarget(e.target.value ? { slot: e.target.value } : {})}>
-              <option value="">物体全体</option>
+              <option value="">{tr('wholeObject')}</option>
               {slots.map((s) => (
                 <option key={s} value={s}>
-                  スロット: {s}
+                  {tr('slotColon')}{s}
                 </option>
               ))}
             </select>
@@ -88,18 +90,18 @@ export function NodeResourceEditor({ scene, obj, slots, apply }: Props) {
               {n.pass} <span className="muted">{n.pipeline.replace(/^pipelines\//, '')}</span>
             </div>
             {!n.ok && <div className="inspector-status error">{n.error}</div>}
-            {n.ok && vars.length === 0 && n.textures.length === 0 && <div className="muted object-slots-note">物体ごとのリソースはありません</div>}
+            {n.ok && vars.length === 0 && n.textures.length === 0 && <div className="muted object-slots-note">{tr('noObjectResources')}</div>}
             {vars.map(({ cb, v }) => {
               const eff = effectiveValue(obj, n.layer, target, v.name, imported);
               return (
                 <div className="form-row" key={`${cb}.${v.name}`}>
-                  <span className={`form-label ${eff.source === 'slot' || eff.source === 'object' ? 'changed' : ''}`} title={`cbuffer ${cb} の ${v.type}${v.columns > 1 ? v.columns : ''}${v.elements ? `[${v.elements}]` : ''} (${SOURCE_LABEL[eff.source]})`}>
+                  <span className={`form-label ${eff.source === 'slot' || eff.source === 'object' ? 'changed' : ''}`} title={tr('cbufferVarTitle', cb, v.type, v.columns > 1 ? v.columns : '', v.elements ? `[${v.elements}]` : '', tr(SOURCE_LABEL[eff.source]))}>
                     {v.name}
                   </span>
                   <span className="form-control node-resource-value">
                     <VarField v={v} value={eff.value} source={eff.source} onSet={(val, label) => set(n.layer, v.name, val, label)} />
                     {(eff.source === 'slot' && target.slot !== undefined) || (eff.source === 'object' && target.slot === undefined) ? (
-                      <button className="reset" title="設定を外す (取り込んだ値 / 既定に戻す)" onClick={() => set(n.layer, v.name, undefined, '設定を外す')}>
+                      <button className="reset" title={tr('clearValueTitle')} onClick={() => set(n.layer, v.name, undefined, msg('clearValue'))}>
                         ×
                       </button>
                     ) : null}
@@ -111,19 +113,19 @@ export function NodeResourceEditor({ scene, obj, slots, apply }: Props) {
               const eff = effectiveValue(obj, n.layer, target, t.name, imported);
               const current = typeof eff.value === 'string' ? eff.value : '';
               const own = (eff.source === 'slot' && target.slot !== undefined) || (eff.source === 'object' && target.slot === undefined);
-              const defaultLabel = t.default === 'flatNormal' ? '平らな法線' : '白';
+              const defaultLabel = t.default === 'flatNormal' ? tr('flatNormal') : tr('white');
               return (
                 <div className="form-row" key={`tex.${t.name}`}>
-                  <span className={`form-label ${own ? 'changed' : ''}`} title={`Texture2D (${t.srgb ? 'sRGB' : 'リニア'}。${SOURCE_LABEL[eff.source]})`}>
+                  <span className={`form-label ${own ? 'changed' : ''}`} title={tr('textureVarTitle', t.srgb ? 'sRGB' : tr('linear'), tr(SOURCE_LABEL[eff.source]))}>
                     {t.name}
                   </span>
                   <span className="form-control node-resource-value">
                     <select
                       value={own ? current : ''}
-                      onChange={(e) => set(n.layer, t.name, e.target.value || undefined, e.target.value ? assetLabel(e.target.value) : '設定を外す')}
+                      onChange={(e) => set(n.layer, t.name, e.target.value || undefined, e.target.value ? assetLabel(e.target.value) : msg('clearValue'))}
                     >
                       <option value="">
-                        {eff.source === 'imported' || (!own && current) ? `(${SOURCE_LABEL[eff.source]}: ${assetLabel(current)})` : `(既定: ${defaultLabel})`}
+                        {eff.source === 'imported' || (!own && current) ? `(${tr(SOURCE_LABEL[eff.source])}: ${assetLabel(current)})` : tr('defaultColonParen', defaultLabel)}
                       </option>
                       {textures.map((a) => (
                         <option key={a.id} value={`asset:${a.id}`}>
@@ -132,7 +134,7 @@ export function NodeResourceEditor({ scene, obj, slots, apply }: Props) {
                       ))}
                     </select>
                     {own && (
-                      <button className="reset" title="設定を外す (取り込んだ値 / 既定に戻す)" onClick={() => set(n.layer, t.name, undefined, '設定を外す')}>
+                      <button className="reset" title={tr('clearValueTitle')} onClick={() => set(n.layer, t.name, undefined, msg('clearValue'))}>
                         ×
                       </button>
                     )}
@@ -155,8 +157,9 @@ export function NodeResourceEditor({ scene, obj, slots, apply }: Props) {
 
 // 1 つの変数の欄 (float1〜4 は数、名前に Color を含む float3 / float4 は色、bool はチェック)
 export function VarField({ v, value, source, onSet }: { v: NodeResourceVar; value: JsonValue | undefined; source: string; onSet: (v: JsonValue, label: string) => void }) {
+  const tr = useTr();
   const count = v.columns * Math.max(v.elements, 1);
-  if (v.rows !== 1) return <span className="muted">行列はまだ設定できません</span>;
+  if (v.rows !== 1) return <span className="muted">{tr('matrixUnsupported')}</span>;
   const nums = toNumbers(value, count) ?? defaultNumbers(v.name, v.type, count);
   const faint = source === 'imported' || source === 'default';
   if (v.type === 'bool' && count === 1)

@@ -18,6 +18,7 @@ import { MESH_HANDLE } from './meshes';
 import { NEW_PORT, newPortId, portEdgeId, portNode, readMeshPorts, withMeshPorts, type MeshPort, type MeshPorts } from './meshPorts';
 import { plainHandle } from './vertical';
 import { savedPositions, withPositions, type ModelEdge, type ModelNode, type XY } from './model';
+import { tr } from '../i18n';
 
 export type Groups = Record<string, string[]>;
 export type PortKind = 'read' | 'write' | 'mesh' | 'light' | 'const' | 'sampler' | 'state';
@@ -130,8 +131,8 @@ export function groupNodes(g: JsonObject, ids: string[]): { graph: JsonObject; n
   const picked = ids.map(parseGroupId).filter((n): n is string => n !== null && !!groups[n]);
   const owned = new Set(Object.values(groups).flat());
   const nodes = ids.filter((id) => canGroup(id) && !owned.has(id));
-  if (nodes.length + picked.length === 0) return { error: 'まとめられるのは、パス、リソース、自作の定数、サンプラー、深度の設定、重ね方です' };
-  if (nodes.length + picked.length < 2) return { error: '2 つ以上のノードを選んでください (Shift + ドラッグで囲む、Ctrl + クリックで足す)' };
+  if (nodes.length + picked.length === 0) return { error: tr('groupableKinds') };
+  if (nodes.length + picked.length < 2) return { error: tr('chooseTwoNodes') };
   const name = picked[0] ?? uniqueGroupName(groups);
   const members = [...picked.flatMap((n) => groups[n]), ...nodes];
   const next: Groups = { ...groups };
@@ -168,9 +169,9 @@ export function takeOut(g: JsonObject, ids: string[]): JsonObject {
 export function renameGroup(g: JsonObject, from: string, to0: string): JsonObject | string {
   const to = to0.trim();
   const groups = readGroups(g);
-  if (!to) return '名前が空です';
+  if (!to) return tr('nameEmpty');
   if (to === from) return g;
-  if (groups[to]) return `グループ '${to}' はすでにあります`;
+  if (groups[to]) return tr('groupExists', to);
   const ids: [string, string][] = [[groupId(from), groupId(to)], [gateId('in', from), gateId('in', to)], [gateId('out', from), gateId('out', to)]];
   const move = (id: string) => {
     const [head, ...rest] = id.split('|');
@@ -276,7 +277,7 @@ export function groupView<M extends EdgeEnds>(model: { nodes: ModelNode[]; edges
     const count = (own: M[]) => own.reduce((a, e) => a + (e.items?.length ?? 1), 0);
     const rows = made.map((p) => {
       const own = meshEdges.filter((e) => e.port === p.id);
-      return { row: { handle: `${portNode(p.id)}|${MESH_HANDLE}`, label: p.name, owner: p.to.map(nameOf).join(', ') || '未接続', kind: 'mesh' as const, count: count(own.filter((e) => e.target === p.to[0])) }, id: p.id, to: p.to };
+      return { row: { handle: `${portNode(p.id)}|${MESH_HANDLE}`, label: p.name, owner: p.to.map(nameOf).join(', ') || tr('unconnected'), kind: 'mesh' as const, count: count(own.filter((e) => e.target === p.to[0])) }, id: p.id, to: p.to };
     });
     for (const n of drawNodes(name)) {
       const own = meshEdges.filter((e) => !e.port && e.target === n.id);
