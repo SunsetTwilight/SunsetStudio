@@ -15,20 +15,20 @@ namespace fs = std::filesystem;
 
 namespace
 {
-fs::path freshDir(const char* name)
-{
-	const fs::path d = fs::temp_directory_path() / name;
-	std::error_code ec;
-	fs::remove_all(d, ec);
-	fs::create_directories(d);
-	return d;
-}
+	fs::path freshDir(const char* name)
+	{
+		const fs::path d = fs::temp_directory_path() / name;
+		std::error_code ec;
+		fs::remove_all(d, ec);
+		fs::create_directories(d);
+		return d;
+	}
 
-void touch(const fs::path& p)
-{
-	fs::create_directories(p.parent_path());
-	std::ofstream(p, std::ios::binary) << "x";
-}
+	void touch(const fs::path& p)
+	{
+		fs::create_directories(p.parent_path());
+		std::ofstream(p, std::ios::binary) << "x";
+	}
 } // namespace
 
 TEST_CASE("アセットのパス: フォルダの中だけを受け付ける")

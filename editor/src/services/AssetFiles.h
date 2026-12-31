@@ -15,38 +15,38 @@
 
 namespace Studio
 {
-// rel をアセットのフォルダ root の中の絶対パスにする。外を指していれば false (error に理由)
-bool resolveAssetPath(const std::filesystem::path& root, const std::string& rel, std::filesystem::path& out, std::string& error);
+	// rel をアセットのフォルダ root の中の絶対パスにする。外を指していれば false (error に理由)
+	bool resolveAssetPath(const std::filesystem::path& root, const std::string& rel, std::filesystem::path& out, std::string& error);
 
-// abs が root の中ならアセットのパス ("shaders/x.hlsl")、外なら空
-std::string assetRelativePath(const std::filesystem::path& root, const std::filesystem::path& abs);
+	// abs が root の中ならアセットのパス ("shaders/x.hlsl")、外なら空
+	std::string assetRelativePath(const std::filesystem::path& root, const std::filesystem::path& abs);
 
-// root/dir の下 (サブフォルダも) で、拡張子 (".hlsl" など。空なら全部) が合うファイルのアセットのパスを、名前の順に返す
-std::vector<std::string> listAssetFiles(const std::filesystem::path& root, const std::string& dir,
-                                        const std::vector<std::string>& extensions);
+	// root/dir の下 (サブフォルダも) で、拡張子 (".hlsl" など。空なら全部) が合うファイルのアセットのパスを、名前の順に返す
+	std::vector<std::string> listAssetFiles(const std::filesystem::path& root, const std::string& dir,
+	                                        const std::vector<std::string>& extensions);
 
-// シェーダーのステージ ("vs" / "ps" / "cs")。ファイル名の ".ps.hlsl" などから推測する。分からなければ空
-std::string guessShaderStage(const std::string& path);
+	// シェーダーのステージ ("vs" / "ps" / "cs")。ファイル名の ".ps.hlsl" などから推測する。分からなければ空
+	std::string guessShaderStage(const std::string& path);
 
-// ---- 新しく作るときのテンプレート ----
-struct AssetTemplate
-{
-	std::string id;          // "shader.fullscreen.ps" など
-	std::string kind;        // "shader" / "pipeline"
-	std::string label;       // 画面に出す名前
-	std::string folder;      // 既定の置き場所 ("shaders" / "pipelines")
-	std::string suffix;      // ファイル名の末尾 (".ps.hlsl" / ".json")
-	std::string stage;       // シェーダーのとき: "vs" / "ps" / "cs"
-	std::string description;
-};
-const std::vector<AssetTemplate>& assetTemplates();
-const AssetTemplate*              findAssetTemplate(const std::string& id);
+	// ---- 新しく作るときのテンプレート ----
+	struct AssetTemplate
+	{
+		std::string id;          // "shader.fullscreen.ps" など
+		std::string kind;        // "shader" / "pipeline"
+		std::string label;       // 画面に出す名前
+		std::string folder;      // 既定の置き場所 ("shaders" / "pipelines")
+		std::string suffix;      // ファイル名の末尾 (".ps.hlsl" / ".json")
+		std::string stage;       // シェーダーのとき: "vs" / "ps" / "cs"
+		std::string description;
+	};
+	const std::vector<AssetTemplate>& assetTemplates();
+	const AssetTemplate*              findAssetTemplate(const std::string& id);
 
-// テンプレートの中身。パイプラインのテンプレートでは shader に PS (Compute なら CS) のアセットのパスを入れる。
-// 描画ノードのパイプライン ("pipeline.draw") は vs に VS のパスも入れる。テンプレートがなければ false
-bool assetTemplateText(const std::string& id, const std::string& shader, std::string& out, const std::string& vs = {});
+	// テンプレートの中身。パイプラインのテンプレートでは shader に PS (Compute なら CS) のアセットのパスを入れる。
+	// 描画ノードのパイプライン ("pipeline.draw") は vs に VS のパスも入れる。テンプレートがなければ false
+	bool assetTemplateText(const std::string& id, const std::string& shader, std::string& out, const std::string& vs = {});
 
-// 描画ノードの既定のファイル (テスト用)
-const std::string& drawPixelShader();
-std::string        drawPipelineText(const std::string& vs, const std::string& ps, bool depth);
+	// 描画ノードの既定のファイル (テスト用)
+	const std::string& drawPixelShader();
+	std::string        drawPipelineText(const std::string& vs, const std::string& ps, bool depth);
 } // namespace Studio

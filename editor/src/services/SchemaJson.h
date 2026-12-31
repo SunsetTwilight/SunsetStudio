@@ -22,29 +22,29 @@
 
 namespace Studio
 {
-using Json = nlohmann::json;
+	using Json = nlohmann::json;
 
-// 型名が見つからなければ null
-Json describeType(const std::string& typeName);
-Json listTypes();
+	// 型名が見つからなければ null
+	Json describeType(const std::string& typeName);
+	Json listTypes();
 
-Json structToJson(const GfxStructInfo* si, const void* obj);
+	Json structToJson(const GfxStructInfo* si, const void* obj);
 
-// o[key] がオブジェクトならそれを、なければ空のオブジェクトを返す
-Json objectMember(const Json& o, const std::string& key);
+	// o[key] がオブジェクトならそれを、なければ空のオブジェクトを返す
+	Json objectMember(const Json& o, const std::string& key);
 
-struct ApplyResult
-{
-	bool                     ok = false;
-	std::vector<std::string> errors;     // "rasterizerState.cullMode: ..." の形
-	std::vector<std::string> warnings;
-};
-// 失敗しても obj は変えない (成功したときだけ書き込む)
-ApplyResult applyJson(const GfxStructInfo* si, const Json& json, void* obj);
+	struct ApplyResult
+	{
+		bool                     ok = false;
+		std::vector<std::string> errors;     // "rasterizerState.cullMode: ..." の形
+		std::vector<std::string> warnings;
+	};
+	// 失敗しても obj は変えない (成功したときだけ書き込む)
+	ApplyResult applyJson(const GfxStructInfo* si, const Json& json, void* obj);
 
-template<typename T>
-ApplyResult applyJson(const Json& json, T& value)
-{
-	return applyJson(gfxStructInfo<T>(), json, &value);
-}
+	template<typename T>
+	ApplyResult applyJson(const Json& json, T& value)
+	{
+		return applyJson(gfxStructInfo<T>(), json, &value);
+	}
 } // namespace Studio

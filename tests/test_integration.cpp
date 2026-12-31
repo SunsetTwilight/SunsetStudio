@@ -16,13 +16,13 @@
 
 namespace
 {
-bool useSoftwareAdapter()
-{
-	char   buf[32] = {};
-	size_t len     = 0;
-	return getenv_s(&len, buf, sizeof(buf), "GFX_TEST_ADAPTER") == 0 && len > 0
-		&& std::string(buf) == "software";
-}
+	bool useSoftwareAdapter()
+	{
+		char   buf[32] = {};
+		size_t len     = 0;
+		return getenv_s(&len, buf, sizeof(buf), "GFX_TEST_ADAPTER") == 0 && len > 0
+			&& std::string(buf) == "software";
+	}
 } // namespace
 
 TEST_CASE("エンジン: 配置された DLL を読み込んで初期化できる")

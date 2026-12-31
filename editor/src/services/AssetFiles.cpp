@@ -9,87 +9,87 @@
 
 namespace Studio
 {
-namespace fs = std::filesystem;
+	namespace fs = std::filesystem;
 
-namespace
-{
-fs::path fromUtf8(const std::string& s)
-{
-	return fs::path(std::u8string(s.begin(), s.end()));
-}
+	namespace
+	{
+		fs::path fromUtf8(const std::string& s)
+		{
+			return fs::path(std::u8string(s.begin(), s.end()));
+		}
 
-std::string toUtf8(const fs::path& p)
-{
-	const std::u8string u = p.generic_u8string();
-	return std::string(u.begin(), u.end());
-}
-} // namespace
+		std::string toUtf8(const fs::path& p)
+		{
+			const std::u8string u = p.generic_u8string();
+			return std::string(u.begin(), u.end());
+		}
+	} // namespace
 
-bool resolveAssetPath(const fs::path& root, const std::string& rel, fs::path& out, std::string& error)
-{
-	if (rel.empty()) {
-		return error = "パスがありません", false;
+	bool resolveAssetPath(const fs::path& root, const std::string& rel, fs::path& out, std::string& error)
+	{
+		if (rel.empty()) {
+			return error = "パスがありません", false;
+		}
+		const fs::path r = fromUtf8(rel);
+		if (r.is_absolute() || r.has_root_name() || r.has_root_directory()) {
+			return error = "アセットのフォルダからの相対パスにしてください: " + rel, false;
+		}
+		const fs::path normal = r.lexically_normal();
+		if (normal.empty() || *normal.begin() == "..") {
+			return error = "アセットのフォルダの外は扱えません: " + rel, false;
+		}
+		out = (root / normal).lexically_normal();
+		return true;
 	}
-	const fs::path r = fromUtf8(rel);
-	if (r.is_absolute() || r.has_root_name() || r.has_root_directory()) {
-		return error = "アセットのフォルダからの相対パスにしてください: " + rel, false;
-	}
-	const fs::path normal = r.lexically_normal();
-	if (normal.empty() || *normal.begin() == "..") {
-		return error = "アセットのフォルダの外は扱えません: " + rel, false;
-	}
-	out = (root / normal).lexically_normal();
-	return true;
-}
 
-std::string assetRelativePath(const fs::path& root, const fs::path& abs)
-{
-	const fs::path rel = abs.lexically_normal().lexically_relative(root.lexically_normal());
-	if (rel.empty() || *rel.begin() == ".." || rel.is_absolute()) {
-		return {};
+	std::string assetRelativePath(const fs::path& root, const fs::path& abs)
+	{
+		const fs::path rel = abs.lexically_normal().lexically_relative(root.lexically_normal());
+		if (rel.empty() || *rel.begin() == ".." || rel.is_absolute()) {
+			return {};
+		}
+		return toUtf8(rel);
 	}
-	return toUtf8(rel);
-}
 
-std::vector<std::string> listAssetFiles(const fs::path& root, const std::string& dir, const std::vector<std::string>& extensions)
-{
-	std::vector<std::string> out;
-	fs::path base;
-	std::string error;
-	if (!resolveAssetPath(root, dir.empty() ? "." : dir, base, error)) {
+	std::vector<std::string> listAssetFiles(const fs::path& root, const std::string& dir, const std::vector<std::string>& extensions)
+	{
+		std::vector<std::string> out;
+		fs::path base;
+		std::string error;
+		if (!resolveAssetPath(root, dir.empty() ? "." : dir, base, error)) {
+			return out;
+		}
+		std::error_code ec;
+		for (fs::recursive_directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec)) {
+			if (!it->is_regular_file(ec)) {
+				continue;
+			}
+			const std::string name = toLowerAscii(toUtf8(it->path().filename()));
+			const bool match = extensions.empty() || std::any_of(extensions.begin(), extensions.end(),
+				[&](const std::string& e) { return name.ends_with(toLowerAscii(e)); });
+			if (match) {
+				out.push_back(assetRelativePath(root, it->path()));
+			}
+		}
+		std::sort(out.begin(), out.end());
 		return out;
 	}
-	std::error_code ec;
-	for (fs::recursive_directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec)) {
-		if (!it->is_regular_file(ec)) {
-			continue;
-		}
-		const std::string name = toLowerAscii(toUtf8(it->path().filename()));
-		const bool match = extensions.empty() || std::any_of(extensions.begin(), extensions.end(),
-			[&](const std::string& e) { return name.ends_with(toLowerAscii(e)); });
-		if (match) {
-			out.push_back(assetRelativePath(root, it->path()));
-		}
-	}
-	std::sort(out.begin(), out.end());
-	return out;
-}
 
-std::string guessShaderStage(const std::string& path)
-{
-	const std::string p = toLowerAscii(path);
-	for (const char* s : { "vs", "ps", "cs" }) {
-		if (p.find(std::string(".") + s + ".") != std::string::npos || p.ends_with(std::string("_") + s + ".hlsl")) {
-			return s;
+	std::string guessShaderStage(const std::string& path)
+	{
+		const std::string p = toLowerAscii(path);
+		for (const char* s : { "vs", "ps", "cs" }) {
+			if (p.find(std::string(".") + s + ".") != std::string::npos || p.ends_with(std::string("_") + s + ".hlsl")) {
+				return s;
+			}
 		}
+		return {};
 	}
-	return {};
-}
 
-// ---- テンプレート ----
-namespace
-{
-const char* k_FullscreenPS = R"hlsl(// 全画面のピクセルシェーダー (VS は shaders/fullscreen.vs.hlsl)
+	// ---- テンプレート ----
+	namespace
+	{
+		const char* k_FullscreenPS = R"hlsl(// 全画面のピクセルシェーダー (VS は shaders/fullscreen.vs.hlsl)
 //   入力のテクスチャはパスの inputs (SRV) の順に t0, t1, ...。フレームの定数は b1 (common.hlsli)
 #include "common.hlsli"
 
@@ -108,7 +108,7 @@ PSOut main(float4 pos : SV_Position, float2 uv : TEXCOORD0)
 }
 )hlsl";
 
-const char* k_RasterVS = R"hlsl(// メッシュの頂点シェーダー (b0: オブジェクト、b1: フレーム。common.hlsli)
+		const char* k_RasterVS = R"hlsl(// メッシュの頂点シェーダー (b0: オブジェクト、b1: フレーム。common.hlsli)
 #include "common.hlsli"
 
 struct VSIn
@@ -132,7 +132,7 @@ VSOut main(VSIn v)
 }
 )hlsl";
 
-const char* k_RasterPS = R"hlsl(// メッシュのピクセルシェーダー (b0: オブジェクト、b1: フレーム。common.hlsli)
+		const char* k_RasterPS = R"hlsl(// メッシュのピクセルシェーダー (b0: オブジェクト、b1: フレーム。common.hlsli)
 #include "common.hlsli"
 
 struct PSIn
@@ -155,10 +155,10 @@ PSOut main(PSIn i)
 }
 )hlsl";
 
-// 描画ノード (メッシュを描く drawList のパス) の既定のシェーダー。b0 = 物体 (エディターが描画ごとにつなぐ)、b1 = フレーム、
-// b2 = シーンのライト (生成した lights.hlsli。どのプロジェクトにもある)、b3 / t0〜 = 描画ノードのリソース (グラフがつながないもの。物体ごとにインスペクターで設定する)。
-// 描画ノードのシェーダーは common.hlsli を include しない (空のテンプレートのプロジェクトにはない)。
-// 物体とフレームの定数は、エディターが渡す並び (render/ViewportRenderer.cpp、common.hlsli と同じ) をここに書く
+		// 描画ノード (メッシュを描く drawList のパス) の既定のシェーダー。b0 = 物体 (エディターが描画ごとにつなぐ)、b1 = フレーム、
+		// b2 = シーンのライト (生成した lights.hlsli。どのプロジェクトにもある)、b3 / t0〜 = 描画ノードのリソース (グラフがつながないもの。物体ごとにインスペクターで設定する)。
+		// 描画ノードのシェーダーは common.hlsli を include しない (空のテンプレートのプロジェクトにはない)。
+		// 物体とフレームの定数は、エディターが渡す並び (render/ViewportRenderer.cpp、common.hlsli と同じ) をここに書く
 #define DRAW_NODE_CONSTANTS R"hlsl(
 cbuffer Object : register(b0)   // 物体 (エディターが描画ごとにつなぐ)
 {
@@ -178,7 +178,7 @@ cbuffer Frame : register(b1)    // フレーム (グラフの constants の "fra
 };
 )hlsl"
 
-const char* k_DrawVS = R"hlsl(// 描画ノードの頂点シェーダー (b0: 物体、b1: フレーム)
+		const char* k_DrawVS = R"hlsl(// 描画ノードの頂点シェーダー (b0: 物体、b1: フレーム)
 )hlsl" DRAW_NODE_CONSTANTS R"hlsl(
 
 struct VSIn
@@ -208,7 +208,7 @@ VSOut main(VSIn v)
 }
 )hlsl";
 
-const char* k_DrawPS = R"hlsl(// 描画ノードのピクセルシェーダー: 基本色 × テクスチャ × 物体の色を、シーンのライトで照らす
+		const char* k_DrawPS = R"hlsl(// 描画ノードのピクセルシェーダー: 基本色 × テクスチャ × 物体の色を、シーンのライトで照らす
 //   ライトは、ノードエディターで Light の〇につないだものだけが届く (generated/lights.hlsli の gLights)
 //   cbuffer Params (b3) の変数とテクスチャ (t0〜) は「描画ノードのリソース」で、物体ごとにインスペクターで設定する。
 //   設定していなければ、モデルから取り込んだ値 (baseColor / baseColorMap など、名前で合わせる) が入る。
@@ -263,7 +263,7 @@ PSOut main(PSIn i)
 }
 )hlsl";
 
-const char* k_ComputeCS = R"hlsl(// コンピュートシェーダー: 入力 (t0) を読んで出力 (u0) に書く
+		const char* k_ComputeCS = R"hlsl(// コンピュートシェーダー: 入力 (t0) を読んで出力 (u0) に書く
 Texture2D<float4>   gInput  : register(t0);
 RWTexture2D<float4> gOutput : register(u0);
 
@@ -278,9 +278,9 @@ void main(uint3 id : SV_DispatchThreadID)
 }
 )hlsl";
 
-std::string fullscreenPipeline(const std::string& ps)
-{
-	return R"({
+		std::string fullscreenPipeline(const std::string& ps)
+		{
+			return R"({
   "version": 1,
   "type": "graphics",
   "shaders": {
@@ -302,12 +302,12 @@ std::string fullscreenPipeline(const std::string& ps)
   }
 }
 )";
-}
+		}
 
-// depth = false: 深度を使わない (前後関係によらず、いつも手前に重ねるとき)
-std::string drawPipeline(const std::string& vs, const std::string& ps, bool depth)
-{
-	return R"({
+		// depth = false: 深度を使わない (前後関係によらず、いつも手前に重ねるとき)
+		std::string drawPipeline(const std::string& vs, const std::string& ps, bool depth)
+		{
+			return R"({
   "version": 1,
   "type": "graphics",
   "shaders": {
@@ -331,7 +331,7 @@ std::string drawPipeline(const std::string& vs, const std::string& ps, bool dept
   },
   "state": {
     "rasterizerState": { "cullMode": "Back", "frontCounterClockwise": true },)" +
-	       std::string(depth ? "" : R"(
+			       std::string(depth ? "" : R"(
     "depthStencilState": { "depthEnable": false, "depthWriteMask": "Zero" },)") + R"(
     "inputLayout": {
       "elements": [
@@ -345,11 +345,11 @@ std::string drawPipeline(const std::string& vs, const std::string& ps, bool dept
   }
 }
 )";
-}
+		}
 
-std::string computePipeline(const std::string& cs)
-{
-	return R"({
+		std::string computePipeline(const std::string& cs)
+		{
+			return R"({
   "version": 1,
   "type": "compute",
   "shaders": {
@@ -369,62 +369,62 @@ std::string computePipeline(const std::string& cs)
   }
 }
 )";
-}
-} // namespace
-
-const std::vector<AssetTemplate>& assetTemplates()
-{
-	static const std::vector<AssetTemplate> list = {
-		{ "shader.fullscreen.ps", "shader",   "全画面の PS",        "shaders",   ".ps.hlsl", "ps", "テクスチャを読んで全画面に描く (Lighting / Composite のようなパス)" },
-		{ "shader.raster.vs",     "shader",   "メッシュの VS",      "shaders",   ".vs.hlsl", "vs", "頂点を変換する (GBuffer のようなパス)" },
-		{ "shader.raster.ps",     "shader",   "メッシュの PS",      "shaders",   ".ps.hlsl", "ps", "メッシュの色を出す" },
-		{ "shader.compute.cs",    "shader",   "Compute",            "shaders",   ".cs.hlsl", "cs", "テクスチャを読んで UAV に書く" },
-		{ "shader.draw.vs",       "shader",   "描画ノードの VS",    "shaders",   ".vs.hlsl", "vs", "メッシュの頂点を変換する (位置 / 法線 / UV を渡す)" },
-		{ "shader.draw.ps",       "shader",   "描画ノードの PS",    "shaders",   ".ps.hlsl", "ps", "基本色 × テクスチャ × 物体の色をシーンのライトで照らす (基本色とテクスチャは物体ごとに設定できる)" },
-		{ "pipeline.fullscreen",  "pipeline", "全画面のパイプライン", "pipelines", ".json",    "",   "fullscreen.vs.hlsl + 選んだ PS、SRV 1 つ" },
-		{ "pipeline.compute",     "pipeline", "Compute のパイプライン", "pipelines", ".json",    "",   "選んだ CS、SRV 1 つ + UAV 1 つ" },
-		{ "pipeline.draw",        "pipeline", "描画ノードのパイプライン", "pipelines", ".json",    "",   "選んだ VS / PS、物体 (b0)、フレーム (b1)、ライト (b2)、物体ごとのリソース (b3 の定数と t0 のテクスチャ)" },
-		{ "pipeline.draw.nodepth", "pipeline", "描画ノードのパイプライン (深度なし)", "pipelines", ".json", "", "上と同じで深度を使わない (いつも手前に重ねるとき)" },
-	};
-	return list;
-}
-
-const AssetTemplate* findAssetTemplate(const std::string& id)
-{
-	for (const auto& t : assetTemplates()) {
-		if (t.id == id) {
-			return &t;
 		}
-	}
-	return nullptr;
-}
+	} // namespace
 
-bool assetTemplateText(const std::string& id, const std::string& shader, std::string& out, const std::string& vs)
-{
-	if (id == "shader.draw.vs")       { return out = k_DrawVS, true; }
-	if (id == "shader.draw.ps")       { return out = k_DrawPS, true; }
-	if (id == "pipeline.draw" || id == "pipeline.draw.nodepth") {
-		return out = drawPipeline(vs.empty() ? std::string("shaders/draw.vs.hlsl") : vs, shader.empty() ? std::string("shaders/draw.ps.hlsl") : shader,
-		                          id == "pipeline.draw"), true;
+	const std::vector<AssetTemplate>& assetTemplates()
+	{
+		static const std::vector<AssetTemplate> list = {
+			{ "shader.fullscreen.ps", "shader",   "全画面の PS",        "shaders",   ".ps.hlsl", "ps", "テクスチャを読んで全画面に描く (Lighting / Composite のようなパス)" },
+			{ "shader.raster.vs",     "shader",   "メッシュの VS",      "shaders",   ".vs.hlsl", "vs", "頂点を変換する (GBuffer のようなパス)" },
+			{ "shader.raster.ps",     "shader",   "メッシュの PS",      "shaders",   ".ps.hlsl", "ps", "メッシュの色を出す" },
+			{ "shader.compute.cs",    "shader",   "Compute",            "shaders",   ".cs.hlsl", "cs", "テクスチャを読んで UAV に書く" },
+			{ "shader.draw.vs",       "shader",   "描画ノードの VS",    "shaders",   ".vs.hlsl", "vs", "メッシュの頂点を変換する (位置 / 法線 / UV を渡す)" },
+			{ "shader.draw.ps",       "shader",   "描画ノードの PS",    "shaders",   ".ps.hlsl", "ps", "基本色 × テクスチャ × 物体の色をシーンのライトで照らす (基本色とテクスチャは物体ごとに設定できる)" },
+			{ "pipeline.fullscreen",  "pipeline", "全画面のパイプライン", "pipelines", ".json",    "",   "fullscreen.vs.hlsl + 選んだ PS、SRV 1 つ" },
+			{ "pipeline.compute",     "pipeline", "Compute のパイプライン", "pipelines", ".json",    "",   "選んだ CS、SRV 1 つ + UAV 1 つ" },
+			{ "pipeline.draw",        "pipeline", "描画ノードのパイプライン", "pipelines", ".json",    "",   "選んだ VS / PS、物体 (b0)、フレーム (b1)、ライト (b2)、物体ごとのリソース (b3 の定数と t0 のテクスチャ)" },
+			{ "pipeline.draw.nodepth", "pipeline", "描画ノードのパイプライン (深度なし)", "pipelines", ".json", "", "上と同じで深度を使わない (いつも手前に重ねるとき)" },
+		};
+		return list;
 	}
-	if (id == "shader.fullscreen.ps") { return out = k_FullscreenPS, true; }
-	if (id == "shader.raster.vs")     { return out = k_RasterVS, true; }
-	if (id == "shader.raster.ps")     { return out = k_RasterPS, true; }
-	if (id == "shader.compute.cs")    { return out = k_ComputeCS, true; }
-	if (id == "pipeline.fullscreen")  {
-		return out = fullscreenPipeline(shader.empty() ? "shaders/composite.ps.hlsl" : shader), true;
-	}
-	if (id == "pipeline.compute")     { return out = computePipeline(shader), true; }
-	return false;
-}
-const std::string& drawPixelShader()
-{
-	static const std::string s = k_DrawPS;
-	return s;
-}
 
-std::string drawPipelineText(const std::string& vs, const std::string& ps, bool depth)
-{
-	return drawPipeline(vs, ps, depth);
-}
+	const AssetTemplate* findAssetTemplate(const std::string& id)
+	{
+		for (const auto& t : assetTemplates()) {
+			if (t.id == id) {
+				return &t;
+			}
+		}
+		return nullptr;
+	}
+
+	bool assetTemplateText(const std::string& id, const std::string& shader, std::string& out, const std::string& vs)
+	{
+		if (id == "shader.draw.vs")       { return out = k_DrawVS, true; }
+		if (id == "shader.draw.ps")       { return out = k_DrawPS, true; }
+		if (id == "pipeline.draw" || id == "pipeline.draw.nodepth") {
+			return out = drawPipeline(vs.empty() ? std::string("shaders/draw.vs.hlsl") : vs, shader.empty() ? std::string("shaders/draw.ps.hlsl") : shader,
+			                          id == "pipeline.draw"), true;
+		}
+		if (id == "shader.fullscreen.ps") { return out = k_FullscreenPS, true; }
+		if (id == "shader.raster.vs")     { return out = k_RasterVS, true; }
+		if (id == "shader.raster.ps")     { return out = k_RasterPS, true; }
+		if (id == "shader.compute.cs")    { return out = k_ComputeCS, true; }
+		if (id == "pipeline.fullscreen")  {
+			return out = fullscreenPipeline(shader.empty() ? "shaders/composite.ps.hlsl" : shader), true;
+		}
+		if (id == "pipeline.compute")     { return out = computePipeline(shader), true; }
+		return false;
+	}
+	const std::string& drawPixelShader()
+	{
+		static const std::string s = k_DrawPS;
+		return s;
+	}
+
+	std::string drawPipelineText(const std::string& vs, const std::string& ps, bool depth)
+	{
+		return drawPipeline(vs, ps, depth);
+	}
 } // namespace Studio

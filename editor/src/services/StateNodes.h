@@ -20,7 +20,7 @@
 
 namespace Studio
 {
-// now / before: 編集のあとと前の、グラフの editor。変えたら true
-bool applyStateNodes(const Gfx::Rg::GraphDesc& graph, const Gfx::Rg::PassDesc& pass, const nlohmann::json& now, const nlohmann::json& before,
-                     GfxBlendDesc& blend, GfxDepthStencilStateDesc& depth);
+	// now / before: 編集のあとと前の、グラフの editor。変えたら true
+	bool applyStateNodes(const Gfx::Rg::GraphDesc& graph, const Gfx::Rg::PassDesc& pass, const nlohmann::json& now, const nlohmann::json& before,
+	                     GfxBlendDesc& blend, GfxDepthStencilStateDesc& depth);
 } // namespace Studio

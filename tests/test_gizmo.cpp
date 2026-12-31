@@ -11,47 +11,47 @@ using namespace Studio;
 
 namespace
 {
-constexpr uint32_t W = 1280, H = 720;
+	constexpr uint32_t W = 1280, H = 720;
 
-GizmoView view(float pixel = 1) { return GizmoView::from(OrbitCamera{}, W, H, pixel); }
+	GizmoView view(float pixel = 1) { return GizmoView::from(OrbitCamera{}, W, H, pixel); }
 
-SceneObject cube(std::array<float, 3> p = { 0, 1, 0 })
-{
-	SceneObject o;
-	o.id = "a";
-	o.position = p;
-	return o;
-}
-Matrix identity()
-{
-	Matrix m {};
-	m[0] = m[5] = m[10] = m[15] = 1;
-	return m;
-}
-struct Pt { float x = 0, y = 0; };
-Pt at(const GizmoView& v, Float3 p)
-{
-	Pt r;
-	REQUIRE(v.project(p, r.x, r.y));
-	return r;
-}
-Float3 worldPos(const SceneObject& o, const Matrix& parent)
-{
-	const auto p = transformPoint(parent, o.position);
-	return { p[0], p[1], p[2] };
-}
-// 親 × 回転 (ワールドでの物体の軸)
-std::array<Float3, 3> worldAxes(const SceneObject& o, const Matrix& parent)
-{
-	GizmoSettings s;
-	s.space = GizmoSpace::Local;
-	const GizmoFrame f = gizmoFrame(o, parent, s, view());
-	return { f.axes[0], f.axes[1], f.axes[2] };
-}
-bool near3(Float3 a, Float3 b, float e = 1e-3f)
-{
-	return std::fabs(a.x - b.x) < e && std::fabs(a.y - b.y) < e && std::fabs(a.z - b.z) < e;
-}
+	SceneObject cube(std::array<float, 3> p = { 0, 1, 0 })
+	{
+		SceneObject o;
+		o.id = "a";
+		o.position = p;
+		return o;
+	}
+	Matrix identity()
+	{
+		Matrix m {};
+		m[0] = m[5] = m[10] = m[15] = 1;
+		return m;
+	}
+	struct Pt { float x = 0, y = 0; };
+	Pt at(const GizmoView& v, Float3 p)
+	{
+		Pt r;
+		REQUIRE(v.project(p, r.x, r.y));
+		return r;
+	}
+	Float3 worldPos(const SceneObject& o, const Matrix& parent)
+	{
+		const auto p = transformPoint(parent, o.position);
+		return { p[0], p[1], p[2] };
+	}
+	// 親 × 回転 (ワールドでの物体の軸)
+	std::array<Float3, 3> worldAxes(const SceneObject& o, const Matrix& parent)
+	{
+		GizmoSettings s;
+		s.space = GizmoSpace::Local;
+		const GizmoFrame f = gizmoFrame(o, parent, s, view());
+		return { f.axes[0], f.axes[1], f.axes[2] };
+	}
+	bool near3(Float3 a, Float3 b, float e = 1e-3f)
+	{
+		return std::fabs(a.x - b.x) < e && std::fabs(a.y - b.y) < e && std::fabs(a.z - b.z) < e;
+	}
 } // namespace
 
 TEST_CASE("gizmo: 画面の点とワールドの点が行き来できる")

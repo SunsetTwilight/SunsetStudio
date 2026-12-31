@@ -14,17 +14,17 @@
 
 namespace Studio
 {
-struct ResultPoint
-{
-	std::string resource;   // "$backbuffer" も使える
-	std::string after;      // このパスのあとの内容
-	bool operator==(const ResultPoint&) const = default;
-};
+	struct ResultPoint
+	{
+		std::string resource;   // "$backbuffer" も使える
+		std::string after;      // このパスのあとの内容
+		bool operator==(const ResultPoint&) const = default;
+	};
 
-// 写しのテクスチャの名前 (挟むパスも同じ名前)
-std::string resultPointName(const ResultPoint& p);
-bool        isResultPointName(const std::string& name);
+	// 写しのテクスチャの名前 (挟むパスも同じ名前)
+	std::string resultPointName(const ResultPoint& p);
+	bool        isResultPointName(const std::string& name);
 
-// graph に、写しを取るパスを足す。パスかリソースがないものは飛ばす。1 つでも足したら true
-bool addResultPoints(Gfx::Rg::GraphDesc& graph, const std::vector<ResultPoint>& points, GfxFormat backbuffer);
+	// graph に、写しを取るパスを足す。パスかリソースがないものは飛ばす。1 つでも足したら true
+	bool addResultPoints(Gfx::Rg::GraphDesc& graph, const std::vector<ResultPoint>& points, GfxFormat backbuffer);
 } // namespace Studio

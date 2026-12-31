@@ -14,30 +14,30 @@ namespace fs = std::filesystem;
 
 namespace
 {
-fs::path freshDir(const char* name)
-{
-	const fs::path d = fs::temp_directory_path() / name;
-	std::error_code ec;
-	fs::remove_all(d, ec);
-	fs::create_directories(d);
-	return d;
-}
-
-void writeText(const fs::path& p, const std::string& text)
-{
-	fs::create_directories(p.parent_path());
-	std::ofstream(p, std::ios::binary) << text;
-}
-
-bool hasPrefix(const std::vector<std::string>& v, const char* prefix)
-{
-	for (const auto& s : v) {
-		if (s.rfind(prefix, 0) == 0) {
-			return true;
-		}
+	fs::path freshDir(const char* name)
+	{
+		const fs::path d = fs::temp_directory_path() / name;
+		std::error_code ec;
+		fs::remove_all(d, ec);
+		fs::create_directories(d);
+		return d;
 	}
-	return false;
-}
+
+	void writeText(const fs::path& p, const std::string& text)
+	{
+		fs::create_directories(p.parent_path());
+		std::ofstream(p, std::ios::binary) << text;
+	}
+
+	bool hasPrefix(const std::vector<std::string>& v, const char* prefix)
+	{
+		for (const auto& s : v) {
+			if (s.rfind(prefix, 0) == 0) {
+				return true;
+			}
+		}
+		return false;
+	}
 } // namespace
 
 TEST_CASE("プロジェクト: JSON の読み書きと診断")
@@ -252,16 +252,16 @@ TEST_CASE("プロジェクト: 最近のプロジェクトの一覧")
 
 namespace
 {
-// M4a (version 1) の形のプロジェクトを作る
-fs::path makeLegacyProject(const fs::path& dir)
-{
-	writeText(dir / "Old.sunsetproj", R"({ "version": 1, "name": "Old", "engine": "0.4", "assets": "Assets", "viewport": { "graph": "graphs/viewport.json" } })");
-	writeText(dir / "Assets" / "graphs" / "viewport.json", "{}");
-	writeText(dir / "Assets" / "shaders" / "a.hlsl", "// a");
-	writeText(dir / "Saved" / "Layout.json", "{}");
-	writeText(dir / ".gitignore", "Saved/\n");
-	return dir / "Old.sunsetproj";
-}
+	// M4a (version 1) の形のプロジェクトを作る
+	fs::path makeLegacyProject(const fs::path& dir)
+	{
+		writeText(dir / "Old.sunsetproj", R"({ "version": 1, "name": "Old", "engine": "0.4", "assets": "Assets", "viewport": { "graph": "graphs/viewport.json" } })");
+		writeText(dir / "Assets" / "graphs" / "viewport.json", "{}");
+		writeText(dir / "Assets" / "shaders" / "a.hlsl", "// a");
+		writeText(dir / "Saved" / "Layout.json", "{}");
+		writeText(dir / ".gitignore", "Saved/\n");
+		return dir / "Old.sunsetproj";
+	}
 } // namespace
 
 TEST_CASE("プロジェクト: version 1 (Assets/) を開いて、新しい構成に移す")

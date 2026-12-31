@@ -13,13 +13,13 @@
 
 namespace Studio
 {
-// 1 つのパスのつながり (pass.linkage)
-//  { pipeline, stages: [{ stage, file }], inputs: [{ index, slot?, var?, status }],
-//    outputs: [{ index, target? / slot?, var?, status }], unconnected: [{ name, type, cls, reg, space, used, file, line }],
-//    targets: [{ index, name, line, connected }] }。入力 / 出力には type (シェーダーの型)、format、mismatch (型のずれ) も入る
-Json linkageJson(ViewportRenderer& scene, const std::string& passName);
+	// 1 つのパスのつながり (pass.linkage)
+	//  { pipeline, stages: [{ stage, file }], inputs: [{ index, slot?, var?, status }],
+	//    outputs: [{ index, target? / slot?, var?, status }], unconnected: [{ name, type, cls, reg, space, used, file, line }],
+	//    targets: [{ index, name, line, connected }] }。入力 / 出力には type (シェーダーの型)、format、mismatch (型のずれ) も入る
+	Json linkageJson(ViewportRenderer& scene, const std::string& passName);
 
-// すべてのパスの入力 / 出力の型とフォーマット (graph.portTypes)
-//  { revision, passes: { <パス>: { inputs: [{ index, type?, format?, mismatch? }], outputs: [...] } }, constants }
-Json portTypesJson(ViewportRenderer& scene);
+	// すべてのパスの入力 / 出力の型とフォーマット (graph.portTypes)
+	//  { revision, passes: { <パス>: { inputs: [{ index, type?, format?, mismatch? }], outputs: [...] } }, constants }
+	Json portTypesJson(ViewportRenderer& scene);
 } // namespace Studio

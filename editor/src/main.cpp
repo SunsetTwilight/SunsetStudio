@@ -27,15 +27,15 @@
 
 namespace
 {
-std::filesystem::path executableDir()
-{
-	wchar_t buf[MAX_PATH * 2] = {};
-	const DWORD n = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(std::size(buf)));
-	if (n == 0 || n >= std::size(buf)) {
-		return std::filesystem::current_path();
+	std::filesystem::path executableDir()
+	{
+		wchar_t buf[MAX_PATH * 2] = {};
+		const DWORD n = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(std::size(buf)));
+		if (n == 0 || n >= std::size(buf)) {
+			return std::filesystem::current_path();
+		}
+		return std::filesystem::path(buf).parent_path();
 	}
-	return std::filesystem::path(buf).parent_path();
-}
 } // namespace
 
 int main(int argc, char** argv)

@@ -24,42 +24,42 @@
 
 namespace Studio
 {
-using Json = nlohmann::json;
+	using Json = nlohmann::json;
 
-class UndoStack
-{
-public:
-	struct Entry
+	class UndoStack
 	{
-		std::string label;    // 表示名 ("Grid を無効にしました")
-		std::string kind;     // "graph" / "pipeline"
-		std::string target;   // パイプラインのアセットのパスなど (graph は空)
-		Json        before;
-		Json        after;
+	public:
+		struct Entry
+		{
+			std::string label;    // 表示名 ("Grid を無効にしました")
+			std::string kind;     // "graph" / "pipeline"
+			std::string target;   // パイプラインのアセットのパスなど (graph は空)
+			Json        before;
+			Json        after;
+		};
+
+		explicit UndoStack(size_t maxEntries = 200) : m_max(maxEntries) {}
+
+		// before と after が同じ編集は入れない (false を返す)
+		bool push(Entry entry);
+
+		const Entry* peekUndo() const { return m_undo.empty() ? nullptr : &m_undo.back(); }
+		const Entry* peekRedo() const { return m_redo.empty() ? nullptr : &m_redo.back(); }
+		void         didUndo();
+		void         didRedo();
+		void         clear();
+
+		bool   canUndo() const   { return !m_undo.empty(); }
+		bool   canRedo() const   { return !m_redo.empty(); }
+		size_t undoCount() const { return m_undo.size(); }
+		size_t redoCount() const { return m_redo.size(); }
+
+		// UI に送る状態 { canUndo, canRedo, undoLabel, redoLabel, undoCount, redoCount }
+		Json state() const;
+
+	private:
+		size_t             m_max;
+		std::vector<Entry> m_undo;   // 末尾が最新
+		std::vector<Entry> m_redo;   // 末尾が次にやり直すもの
 	};
-
-	explicit UndoStack(size_t maxEntries = 200) : m_max(maxEntries) {}
-
-	// before と after が同じ編集は入れない (false を返す)
-	bool push(Entry entry);
-
-	const Entry* peekUndo() const { return m_undo.empty() ? nullptr : &m_undo.back(); }
-	const Entry* peekRedo() const { return m_redo.empty() ? nullptr : &m_redo.back(); }
-	void         didUndo();
-	void         didRedo();
-	void         clear();
-
-	bool   canUndo() const   { return !m_undo.empty(); }
-	bool   canRedo() const   { return !m_redo.empty(); }
-	size_t undoCount() const { return m_undo.size(); }
-	size_t redoCount() const { return m_redo.size(); }
-
-	// UI に送る状態 { canUndo, canRedo, undoLabel, redoLabel, undoCount, redoCount }
-	Json state() const;
-
-private:
-	size_t             m_max;
-	std::vector<Entry> m_undo;   // 末尾が最新
-	std::vector<Entry> m_redo;   // 末尾が次にやり直すもの
-};
 } // namespace Studio

@@ -8,10 +8,10 @@ using namespace Studio;
 
 namespace
 {
-UndoStack::Entry edit(const char* label, int before, int after)
-{
-	return { label, "graph", "", Json{ { "v", before } }, Json{ { "v", after } } };
-}
+	UndoStack::Entry edit(const char* label, int before, int after)
+	{
+		return { label, "graph", "", Json{ { "v", before } }, Json{ { "v", after } } };
+	}
 } // namespace
 
 TEST_CASE("履歴: 元に戻す / やり直す")

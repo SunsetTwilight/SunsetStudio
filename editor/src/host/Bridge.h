@@ -28,60 +28,60 @@
 
 namespace Studio
 {
-using Json = nlohmann::json;
+	using Json = nlohmann::json;
 
-// エラーコード (JSON-RPC 2.0 と同じ値)
-enum class BridgeError : int
-{
-	InvalidRequest = -32600,   // 引数の形が不正
-	MethodNotFound = -32601,
-	InvalidParams  = -32602,   // ハンドラーが params を受け付けない
-	Internal       = -32603,   // ハンドラーの例外、返答なし
-	Unavailable    = -32000,   // 今は処理できない (エンジンが初期化されていないなど)
-};
-
-class Bridge
-{
-public:
-	// 返答を送る関数: (呼び出しの id, status (0 = 成功), 結果の JSON)
-	using Sender = std::function<void(const std::string& id, int status, const std::string& resultJson)>;
-
-	class Reply
+	// エラーコード (JSON-RPC 2.0 と同じ値)
+	enum class BridgeError : int
 	{
-	public:
-		void ok(Json result = Json::object()) const;
-		void error(BridgeError code, const std::string& message) const;
-		void error(int code, const std::string& message) const;
-		bool done() const;
-
-	private:
-		friend class Bridge;
-		struct State;
-		explicit Reply(std::shared_ptr<State> s) : m_state(std::move(s)) {}
-		std::shared_ptr<State> m_state;
+		InvalidRequest = -32600,   // 引数の形が不正
+		MethodNotFound = -32601,
+		InvalidParams  = -32602,   // ハンドラーが params を受け付けない
+		Internal       = -32603,   // ハンドラーの例外、返答なし
+		Unavailable    = -32000,   // 今は処理できない (エンジンが初期化されていないなど)
 	};
 
-	using Handler = std::function<void(const Json& params, Reply reply)>;
+	class Bridge
+	{
+	public:
+		// 返答を送る関数: (呼び出しの id, status (0 = 成功), 結果の JSON)
+		using Sender = std::function<void(const std::string& id, int status, const std::string& resultJson)>;
 
-	explicit Bridge(Sender sender) : m_sender(std::move(sender)) {}
+		class Reply
+		{
+		public:
+			void ok(Json result = Json::object()) const;
+			void error(BridgeError code, const std::string& message) const;
+			void error(int code, const std::string& message) const;
+			bool done() const;
 
-	// 同じ名前を登録し直すと置き換える
-	void registerMethod(const std::string& name, Handler handler);
-	bool hasMethod(const std::string& name) const;
-	std::vector<std::string> methods() const;
+		private:
+			friend class Bridge;
+			struct State;
+			explicit Reply(std::shared_ptr<State> s) : m_state(std::move(s)) {}
+			std::shared_ptr<State> m_state;
+		};
 
-	// webview のバインドから呼ぶ。argsJson は JS の引数の配列 ('["method", params]')
-	void handleCall(const std::string& id, const std::string& argsJson);
+		using Handler = std::function<void(const Json& params, Reply reply)>;
 
-	// C++ の中から同じメソッドを呼ぶ (自動テストなど)。返答は done に届く (返答したスレッドから呼ばれる)
-	using LocalDone = std::function<void(int status, const Json& result)>;
-	void callLocal(const std::string& method, const Json& params, LocalDone done);
+		explicit Bridge(Sender sender) : m_sender(std::move(sender)) {}
 
-private:
-	void dispatch(const std::string& id, const std::string& argsJson, const Sender& sender);
+		// 同じ名前を登録し直すと置き換える
+		void registerMethod(const std::string& name, Handler handler);
+		bool hasMethod(const std::string& name) const;
+		std::vector<std::string> methods() const;
 
-	Sender                         m_sender;
-	mutable std::mutex             m_mutex;
-	std::map<std::string, Handler> m_handlers;
-};
+		// webview のバインドから呼ぶ。argsJson は JS の引数の配列 ('["method", params]')
+		void handleCall(const std::string& id, const std::string& argsJson);
+
+		// C++ の中から同じメソッドを呼ぶ (自動テストなど)。返答は done に届く (返答したスレッドから呼ばれる)
+		using LocalDone = std::function<void(int status, const Json& result)>;
+		void callLocal(const std::string& method, const Json& params, LocalDone done);
+
+	private:
+		void dispatch(const std::string& id, const std::string& argsJson, const Sender& sender);
+
+		Sender                         m_sender;
+		mutable std::mutex             m_mutex;
+		std::map<std::string, Handler> m_handlers;
+	};
 } // namespace Studio

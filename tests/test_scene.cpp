@@ -10,32 +10,32 @@ using namespace Studio;
 
 namespace
 {
-bool hasPrefix(const std::vector<std::string>& v, const char* prefix)
-{
-	for (const auto& s : v) {
-		if (s.rfind(prefix, 0) == 0) {
-			return true;
+	bool hasPrefix(const std::vector<std::string>& v, const char* prefix)
+	{
+		for (const auto& s : v) {
+			if (s.rfind(prefix, 0) == 0) {
+				return true;
+			}
 		}
+		return false;
 	}
-	return false;
-}
 
-// 列優先の行列で点を変換する
-std::array<float, 3> apply(const Matrix& m, std::array<float, 3> p)
-{
-	return { m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
-	         m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14] };
-}
+	// 列優先の行列で点を変換する
+	std::array<float, 3> apply(const Matrix& m, std::array<float, 3> p)
+	{
+		return { m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+		         m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14] };
+	}
 
-SceneObject obj(const char* id, std::array<float, 3> pos, const char* parent = "")
-{
-	SceneObject o;
-	o.id       = id;
-	o.name     = id;
-	o.position = pos;
-	o.parent   = parent;
-	return o;
-}
+	SceneObject obj(const char* id, std::array<float, 3> pos, const char* parent = "")
+	{
+		SceneObject o;
+		o.id       = id;
+		o.name     = id;
+		o.position = pos;
+		o.parent   = parent;
+		return o;
+	}
 } // namespace
 
 TEST_CASE("シーン: JSON の読み書きと診断")

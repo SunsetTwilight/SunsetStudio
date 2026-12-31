@@ -7,8 +7,8 @@ using namespace Studio;
 
 namespace
 {
-const char* k_Main = "// 本体\n#include \"common.hlsli\"\n\nTexture2D gA : register(t0);\ncbuffer Params : register(b2)   // 値\n{\n\tfloat4 tint;\n};\nSamplerState gS : register(s0);\n\n"
-                     "float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target\n{\n\treturn gA.Sample(gS, uv) * tint;\n}\n";
+	const char* k_Main = "// 本体\n#include \"common.hlsli\"\n\nTexture2D gA : register(t0);\ncbuffer Params : register(b2)   // 値\n{\n\tfloat4 tint;\n};\nSamplerState gS : register(s0);\n\n"
+	                     "float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target\n{\n\treturn gA.Sample(gS, uv) * tint;\n}\n";
 }
 
 TEST_CASE("ShaderIo: ファイルの名前")

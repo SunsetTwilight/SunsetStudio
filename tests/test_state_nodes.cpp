@@ -12,26 +12,26 @@ using Json = nlohmann::json;
 
 namespace
 {
-GraphDesc graph(const std::string& depth = R"("outputs": [ { "res": "a", "as": "RTV0" }, { "res": "n", "as": "RTV1" }, { "res": "m", "as": "RTV2" }, { "res": "d", "as": "DSV" } ])")
-{
-	GraphDesc g;
-	REQUIRE(graphFromString(R"({ "resources": { "a": { "format": "R8G8B8A8_Unorm" }, "n": { "format": "R16G16B16A16_Float" }, "m": { "format": "R8_Uint" }, "d": { "format": "D32_Float" } },
+	GraphDesc graph(const std::string& depth = R"("outputs": [ { "res": "a", "as": "RTV0" }, { "res": "n", "as": "RTV1" }, { "res": "m", "as": "RTV2" }, { "res": "d", "as": "DSV" } ])")
+	{
+		GraphDesc g;
+		REQUIRE(graphFromString(R"({ "resources": { "a": { "format": "R8G8B8A8_Unorm" }, "n": { "format": "R16G16B16A16_Float" }, "m": { "format": "R8_Uint" }, "d": { "format": "D32_Float" } },
 	  "passes": [ { "name": "Draw", "type": "Raster", "pipeline": "p.json", )" + depth + R"(, "content": { "drawList": { "layer": "Draw" } } } ] })", g));
-	return g;
-}
-Json editor(const Json& links)
-{
-	return { { "stateLinks", { { "Draw", links } } },
-	         { "depths", { { "near", { { "depthFunc", "LessEqual" }, { "depthWriteMask", "All" } } } } },
-	         { "blends", { { "alpha", { { "blendEnable", true }, { "srcBlend", "SrcAlpha" }, { "destBlend", "InvSrcAlpha" } } },
-	                       { "add", { { "blendEnable", true }, { "srcBlend", "One" }, { "destBlend", "One" } } } } } };
-}
-struct State
-{
-	GfxBlendDesc             blend;
-	GfxDepthStencilStateDesc depth;
-	bool apply(const GraphDesc& g, const Json& now, const Json& before = Json::object()) { return applyStateNodes(g, g.passes[0], now, before, blend, depth); }
-};
+		return g;
+	}
+	Json editor(const Json& links)
+	{
+		return { { "stateLinks", { { "Draw", links } } },
+		         { "depths", { { "near", { { "depthFunc", "LessEqual" }, { "depthWriteMask", "All" } } } } },
+		         { "blends", { { "alpha", { { "blendEnable", true }, { "srcBlend", "SrcAlpha" }, { "destBlend", "InvSrcAlpha" } } },
+		                       { "add", { { "blendEnable", true }, { "srcBlend", "One" }, { "destBlend", "One" } } } } } };
+	}
+	struct State
+	{
+		GfxBlendDesc             blend;
+		GfxDepthStencilStateDesc depth;
+		bool apply(const GraphDesc& g, const Json& now, const Json& before = Json::object()) { return applyStateNodes(g, g.passes[0], now, before, blend, depth); }
+	};
 } // namespace
 
 TEST_CASE("深度と重ね方: つないだことがなければ、パイプラインのまま")

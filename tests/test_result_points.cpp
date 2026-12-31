@@ -12,7 +12,7 @@ using namespace Gfx::Rg;
 
 namespace
 {
-const char* k_Graph = R"({
+	const char* k_Graph = R"({
   "resources": { "color": { "format": "R16G16B16A16_Float", "size": { "relative": 1 } }, "depth": { "format": "D32_Float", "size": { "relative": 1 } } },
   "passes": [
     { "name": "A", "type": "Raster", "pipeline": "p.json", "outputs": [ { "res": "color", "as": "RTV0", "load": "clear" }, { "res": "depth", "as": "DSV", "load": "clear" } ], "content": { "drawList": { "layer": "A" } } },
@@ -20,15 +20,15 @@ const char* k_Graph = R"({
     { "name": "Out", "type": "Raster", "pipeline": "p.json", "inputs": [ { "res": "color", "as": "SRV", "bind": { "param": 0, "offset": 0 } } ], "outputs": [ { "res": "$backbuffer", "as": "RTV0", "load": "clear" } ], "content": { "fullscreen": true } },
     { "name": "Ui", "type": "Raster", "pipeline": "p.json", "outputs": [ { "res": "$backbuffer", "as": "RTV0", "load": "load" } ], "content": { "drawList": { "layer": "Ui" } } }
   ] })";
-std::vector<std::string> order(const GraphDesc& g)
-{
-	const CompiledGraph c = compile(g);
-	for (const auto& d : c.errors()) { MESSAGE(d.text()); }
-	REQUIRE(c.ok);
-	std::vector<std::string> out;
-	for (const auto& p : c.passes) { out.push_back(p.name); }
-	return out;
-}
+	std::vector<std::string> order(const GraphDesc& g)
+	{
+		const CompiledGraph c = compile(g);
+		for (const auto& d : c.errors()) { MESSAGE(d.text()); }
+		REQUIRE(c.ok);
+		std::vector<std::string> out;
+		for (const auto& p : c.passes) { out.push_back(p.name); }
+		return out;
+	}
 } // namespace
 
 TEST_CASE("途中の結果: 見たいパスの直後に写しを取り、最後まで描く")

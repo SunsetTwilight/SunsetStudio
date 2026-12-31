@@ -15,19 +15,19 @@ using namespace Gfx::Rg;
 
 namespace
 {
-GraphDesc load(const std::string& text)
-{
-	GraphDesc g;
-	REQUIRE(graphFromString(text, g));
-	return g;
-}
-std::string draw(const std::string& name, const std::string& outputs)
-{
-	return R"({ "name": ")" + name + R"(", "type": "Raster", "pipeline": "p.json", "outputs": [ )" + outputs + R"( ], "content": { "drawList": { "layer": ")" + name + R"(" } } })";
-}
-std::string graph(const std::string& resources, const std::string& passes) { return R"({ "resources": { )" + resources + R"( }, "passes": [ )" + passes + " ] }"; }
-const std::string k_Background =
-    R"({ "name": "Background", "type": "Raster", "pipeline": "b.json", "outputs": [ { "res": "$backbuffer", "as": "RTV0", "load": "dontCare" } ], "content": { "fullscreen": true } })";
+	GraphDesc load(const std::string& text)
+	{
+		GraphDesc g;
+		REQUIRE(graphFromString(text, g));
+		return g;
+	}
+	std::string draw(const std::string& name, const std::string& outputs)
+	{
+		return R"({ "name": ")" + name + R"(", "type": "Raster", "pipeline": "p.json", "outputs": [ )" + outputs + R"( ], "content": { "drawList": { "layer": ")" + name + R"(" } } })";
+	}
+	std::string graph(const std::string& resources, const std::string& passes) { return R"({ "resources": { )" + resources + R"( }, "passes": [ )" + passes + " ] }"; }
+	const std::string k_Background =
+	    R"({ "name": "Background", "type": "Raster", "pipeline": "b.json", "outputs": [ { "res": "$backbuffer", "as": "RTV0", "load": "dontCare" } ], "content": { "fullscreen": true } })";
 } // namespace
 
 TEST_CASE("重ね方: $backbuffer に描く 2 つの描画ノードは、深度を共有して前の結果を残す")

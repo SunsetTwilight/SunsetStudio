@@ -8,32 +8,32 @@ using namespace Studio;
 
 namespace
 {
-// b0 / b1 と、t0〜t2 (SRV 3 つ) のテーブル、u1 (UAV 1 つ) のテーブル
-GfxBindingLayoutDesc layout()
-{
-	GfxBindingLayoutDesc l;
-	l.numParameters = 4;
-	l.parameters[0].parameterType = GfxRootParameterType::CBV;
-	l.parameters[0].shaderRegister = 0;
-	l.parameters[1].parameterType = GfxRootParameterType::CBV;
-	l.parameters[1].shaderRegister = 1;
-	l.parameters[2].parameterType = GfxRootParameterType::DescriptorTable;
-	l.parameters[2].firstRange = 0;
-	l.parameters[2].numRanges  = 1;
-	l.parameters[3].parameterType = GfxRootParameterType::DescriptorTable;
-	l.parameters[3].firstRange = 1;
-	l.parameters[3].numRanges  = 1;
-	l.numRanges = 2;
-	l.ranges[0].rangeType = GfxDescriptorRangeType::SRV;
-	l.ranges[0].numDescriptors = 3;
-	l.ranges[0].baseShaderRegister = 0;
-	l.ranges[1].rangeType = GfxDescriptorRangeType::UAV;
-	l.ranges[1].numDescriptors = 1;
-	l.ranges[1].baseShaderRegister = 1;
-	return l;
-}
+	// b0 / b1 と、t0〜t2 (SRV 3 つ) のテーブル、u1 (UAV 1 つ) のテーブル
+	GfxBindingLayoutDesc layout()
+	{
+		GfxBindingLayoutDesc l;
+		l.numParameters = 4;
+		l.parameters[0].parameterType = GfxRootParameterType::CBV;
+		l.parameters[0].shaderRegister = 0;
+		l.parameters[1].parameterType = GfxRootParameterType::CBV;
+		l.parameters[1].shaderRegister = 1;
+		l.parameters[2].parameterType = GfxRootParameterType::DescriptorTable;
+		l.parameters[2].firstRange = 0;
+		l.parameters[2].numRanges  = 1;
+		l.parameters[3].parameterType = GfxRootParameterType::DescriptorTable;
+		l.parameters[3].firstRange = 1;
+		l.parameters[3].numRanges  = 1;
+		l.numRanges = 2;
+		l.ranges[0].rangeType = GfxDescriptorRangeType::SRV;
+		l.ranges[0].numDescriptors = 3;
+		l.ranges[0].baseShaderRegister = 0;
+		l.ranges[1].rangeType = GfxDescriptorRangeType::UAV;
+		l.ranges[1].numDescriptors = 1;
+		l.ranges[1].baseShaderRegister = 1;
+		return l;
+	}
 
-const char* k_PS = R"(// テスト
+	const char* k_PS = R"(// テスト
 #include "common.hlsli"
 
 Texture2D        gAlbedo : register(t0);

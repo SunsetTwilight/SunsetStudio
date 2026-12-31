@@ -13,12 +13,12 @@
 
 namespace Studio
 {
-// .sunsetproj を選ぶ。キャンセルなら nullopt
-std::optional<std::filesystem::path> openProjectDialog(void* ownerWindow);
-// フォルダを選ぶ。キャンセルなら nullopt
-std::optional<std::filesystem::path> pickFolderDialog(void* ownerWindow, const std::filesystem::path& initial);
-// 取り込むファイルを選ぶ (M5-3)。extensions は ".fbx" の形 (絞り込み)。キャンセルなら nullopt
-std::optional<std::filesystem::path> openAssetDialog(void* ownerWindow, const std::vector<std::string>& extensions);
-// ユーザーのドキュメントのフォルダ (新規作成の既定の場所の親)
-std::filesystem::path documentsFolder();
+	// .sunsetproj を選ぶ。キャンセルなら nullopt
+	std::optional<std::filesystem::path> openProjectDialog(void* ownerWindow);
+	// フォルダを選ぶ。キャンセルなら nullopt
+	std::optional<std::filesystem::path> pickFolderDialog(void* ownerWindow, const std::filesystem::path& initial);
+	// 取り込むファイルを選ぶ (M5-3)。extensions は ".fbx" の形 (絞り込み)。キャンセルなら nullopt
+	std::optional<std::filesystem::path> openAssetDialog(void* ownerWindow, const std::vector<std::string>& extensions);
+	// ユーザーのドキュメントのフォルダ (新規作成の既定の場所の親)
+	std::filesystem::path documentsFolder();
 } // namespace Studio

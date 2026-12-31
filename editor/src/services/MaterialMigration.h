@@ -17,25 +17,25 @@
 
 namespace Studio
 {
-struct MaterialMigrationPlan
-{
-	struct Change
+	struct MaterialMigrationPlan
 	{
-		std::string file;   // アセットのパス ("pipelines/shadow.json")
-		std::string text;   // 書く中身
-		std::string what;   // 画面に出す説明
+		struct Change
+		{
+			std::string file;   // アセットのパス ("pipelines/shadow.json")
+			std::string text;   // 書く中身
+			std::string what;   // 画面に出す説明
+		};
+		std::vector<Change>      changes;
+		std::vector<std::string> manual;   // 手で直すもの (説明。今はない)
+		bool needed() const { return !changes.empty(); }
 	};
-	std::vector<Change>      changes;
-	std::vector<std::string> manual;   // 手で直すもの (説明。今はない)
-	bool needed() const { return !changes.empty(); }
-};
 
-// root はプロジェクトのフォルダ、graphFile はビューポートのグラフ (root からの相対パス)、
-// templateRoot はテンプレートのフォルダ (deferred/ の影のファイルを使う)
-MaterialMigrationPlan planMaterialRemoval(const std::filesystem::path& root, const std::string& graphFile,
-                                          const std::filesystem::path& templateRoot);
+	// root はプロジェクトのフォルダ、graphFile はビューポートのグラフ (root からの相対パス)、
+	// templateRoot はテンプレートのフォルダ (deferred/ の影のファイルを使う)
+	MaterialMigrationPlan planMaterialRemoval(const std::filesystem::path& root, const std::string& graphFile,
+	                                          const std::filesystem::path& templateRoot);
 
-// 書く。書いたファイルを written に入れる。失敗したら false (error に理由。途中まで書いたものはそのまま)
-bool applyMaterialRemoval(const std::filesystem::path& root, const MaterialMigrationPlan& plan,
-                          std::vector<std::string>& written, std::string& error);
+	// 書く。書いたファイルを written に入れる。失敗したら false (error に理由。途中まで書いたものはそのまま)
+	bool applyMaterialRemoval(const std::filesystem::path& root, const MaterialMigrationPlan& plan,
+	                          std::vector<std::string>& written, std::string& error);
 } // namespace Studio

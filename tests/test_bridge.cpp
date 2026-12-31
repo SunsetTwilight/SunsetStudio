@@ -16,20 +16,20 @@ using Studio::Json;
 
 namespace
 {
-struct Sent
-{
-	std::string id;
-	int         status = -1;
-	Json        value;
-};
+	struct Sent
+	{
+		std::string id;
+		int         status = -1;
+		Json        value;
+	};
 
-struct Fixture
-{
-	std::vector<Sent> sent;
-	Bridge bridge{ [this](const std::string& id, int status, const std::string& json) {
-		sent.push_back({ id, status, Json::parse(json) });
-	} };
-};
+	struct Fixture
+	{
+		std::vector<Sent> sent;
+		Bridge bridge{ [this](const std::string& id, int status, const std::string& json) {
+			sent.push_back({ id, status, Json::parse(json) });
+		} };
+	};
 } // namespace
 
 TEST_CASE("Bridge: メソッドを呼んで結果を返す")

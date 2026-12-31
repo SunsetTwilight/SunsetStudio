@@ -10,24 +10,24 @@
 
 namespace Studio
 {
-// 編集の結果 (描画スレッドで作る)
-struct EditOutcome
-{
-	bool                     ok   = false;
-	BridgeError              code = BridgeError::InvalidParams;
-	std::string              message;
-	Json                     result;
-	Json                     before, after;   // 履歴に入れる内容
-	std::vector<std::string> warnings;
-	PipelineEdits            pipelines;       // グラフと一緒に変えたパイプライン
-};
+	// 編集の結果 (描画スレッドで作る)
+	struct EditOutcome
+	{
+		bool                     ok   = false;
+		BridgeError              code = BridgeError::InvalidParams;
+		std::string              message;
+		Json                     result;
+		Json                     before, after;   // 履歴に入れる内容
+		std::vector<std::string> warnings;
+		PipelineEdits            pipelines;       // グラフと一緒に変えたパイプライン
+	};
 
-// EditorGraph.cpp
-EditOutcome applyGraphEdit(ViewportRenderer& scene, const std::string& text, bool fillNames = false);
+	// EditorGraph.cpp
+	EditOutcome applyGraphEdit(ViewportRenderer& scene, const std::string& text, bool fillNames = false);
 
-// EditorPipelines.cpp
-EditOutcome applyPipelineEdit(ViewportRenderer& scene, const std::string& id, const Json& json);
-EditOutcome applyPipelineAssetEdit(ViewportRenderer& scene, const std::string& id, const Json& json);
-// ビューポートのシーンがないときの返答
-void replyNoScene(const Bridge::Reply& r);
+	// EditorPipelines.cpp
+	EditOutcome applyPipelineEdit(ViewportRenderer& scene, const std::string& id, const Json& json);
+	EditOutcome applyPipelineAssetEdit(ViewportRenderer& scene, const std::string& id, const Json& json);
+	// ビューポートのシーンがないときの返答
+	void replyNoScene(const Bridge::Reply& r);
 } // namespace Studio

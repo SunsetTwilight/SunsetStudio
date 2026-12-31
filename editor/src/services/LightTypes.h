@@ -28,49 +28,49 @@
 
 namespace Studio
 {
-using Json = nlohmann::json;
+	using Json = nlohmann::json;
 
-constexpr int      k_LightTypeVersion  = 1;
-constexpr uint32_t k_MaxLights         = 64;   // Lighting パスに渡すライトの数の上限
-constexpr uint32_t k_LightParamFloats  = 16;   // 1 つのライトのパラメーターの float の数
+	constexpr int      k_LightTypeVersion  = 1;
+	constexpr uint32_t k_MaxLights         = 64;   // Lighting パスに渡すライトの数の上限
+	constexpr uint32_t k_LightParamFloats  = 16;   // 1 つのライトのパラメーターの float の数
 
-struct LightParamDef
-{
-	enum class Kind { Float, Float2, Float3, Float4, Color };
-	std::string name;
-	Kind        kind  = Kind::Float;
-	std::string label;               // UI の表示名 (空なら name)
-	std::vector<float> defaults;     // 成分の数だけ
-	float       min = -1e30f, max = 1e30f;
-	uint32_t    offset = 0;          // params の float の位置
-	uint32_t    components() const;
-};
+	struct LightParamDef
+	{
+		enum class Kind { Float, Float2, Float3, Float4, Color };
+		std::string name;
+		Kind        kind  = Kind::Float;
+		std::string label;               // UI の表示名 (空なら name)
+		std::vector<float> defaults;     // 成分の数だけ
+		float       min = -1e30f, max = 1e30f;
+		uint32_t    offset = 0;          // params の float の位置
+		uint32_t    components() const;
+	};
 
-struct LightTypeDef
-{
-	std::string                id;      // ファイル名 ("point")
-	std::string                label;
-	std::string                shape;   // "directional" / "point" / "spot" / "" (印の形の手がかり)
-	std::vector<LightParamDef> params;
-};
+	struct LightTypeDef
+	{
+		std::string                id;      // ファイル名 ("point")
+		std::string                label;
+		std::string                shape;   // "directional" / "point" / "spot" / "" (印の形の手がかり)
+		std::vector<LightParamDef> params;
+	};
 
-struct LightTypeDiagnostics
-{
-	std::vector<std::string> errors;
-	std::vector<std::string> warnings;
-};
+	struct LightTypeDiagnostics
+	{
+		std::vector<std::string> errors;
+		std::vector<std::string> warnings;
+	};
 
-bool isValidLightTypeId(const std::string& id);
-// 定義を読み、パラメーターの位置を決める。形が違えばエラー
-bool lightTypeFromJson(const std::string& id, const Json& json, LightTypeDef& out, LightTypeDiagnostics& diag);
-// UI 用: { id, label, shape, params: [ { name, label, type, default, min?, max? } ] }
-Json lightTypeToJson(const LightTypeDef& t);
+	bool isValidLightTypeId(const std::string& id);
+	// 定義を読み、パラメーターの位置を決める。形が違えばエラー
+	bool lightTypeFromJson(const std::string& id, const Json& json, LightTypeDef& out, LightTypeDiagnostics& diag);
+	// UI 用: { id, label, shape, params: [ { name, label, type, default, min?, max? } ] }
+	Json lightTypeToJson(const LightTypeDef& t);
 
-// ライトの値 (名前 → 数 / 配列) を 16 個の float に詰める。書いていない / 形が違うものは既定値
-std::vector<float> packLightParams(const LightTypeDef& t, const Json& values, std::vector<std::string>* warnings = nullptr);
+	// ライトの値 (名前 → 数 / 配列) を 16 個の float に詰める。書いていない / 形が違うものは既定値
+	std::vector<float> packLightParams(const LightTypeDef& t, const Json& values, std::vector<std::string>* warnings = nullptr);
 
-// Lighting シェーダーが include する hlsli (cbuffer Lights: ライトの数、影の値 (gShadowInfo / gShadowParams /
-// gShadowViewProj)、ライトの配列)。types は名前の順に並べたもの (番号 = 並びの位置)。
-// 関数のファイルは include する (パスは生成したファイルからの相対: "../../lights/<種類>.light.hlsl")
-std::string generateLightsHlsli(const std::vector<LightTypeDef>& types);
+	// Lighting シェーダーが include する hlsli (cbuffer Lights: ライトの数、影の値 (gShadowInfo / gShadowParams /
+	// gShadowViewProj)、ライトの配列)。types は名前の順に並べたもの (番号 = 並びの位置)。
+	// 関数のファイルは include する (パスは生成したファイルからの相対: "../../lights/<種類>.light.hlsl")
+	std::string generateLightsHlsli(const std::vector<LightTypeDef>& types);
 } // namespace Studio

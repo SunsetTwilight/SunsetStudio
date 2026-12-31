@@ -13,16 +13,16 @@ using namespace Studio;
 
 namespace
 {
-const Json k_Spot = {
-	{ "version", 1 }, { "label", "スポット" }, { "shape", "spot" },
-	{ "params", {
-		{ { "name", "color" }, { "type", "color" }, { "default", { 1, 0.5, 0.25 } } },
-		{ { "name", "intensity" }, { "type", "float" }, { "default", 5 }, { "min", 0 } },
-		{ { "name", "range" }, { "type", "float" }, { "default", 10 } },
-		{ { "name", "cone" }, { "type", "float2" }, { "default", { 20, 30 } } },   // range の次は float4 の境目をまたぐので次の float4 へ
-		{ { "name", "tint" }, { "type", "float4" } },
-	} },
-};
+	const Json k_Spot = {
+		{ "version", 1 }, { "label", "スポット" }, { "shape", "spot" },
+		{ "params", {
+			{ { "name", "color" }, { "type", "color" }, { "default", { 1, 0.5, 0.25 } } },
+			{ { "name", "intensity" }, { "type", "float" }, { "default", 5 }, { "min", 0 } },
+			{ { "name", "range" }, { "type", "float" }, { "default", 10 } },
+			{ { "name", "cone" }, { "type", "float2" }, { "default", { 20, 30 } } },   // range の次は float4 の境目をまたぐので次の float4 へ
+			{ { "name", "tint" }, { "type", "float4" } },
+		} },
+	};
 } // namespace
 
 TEST_CASE("ライトの種類: 定義を読み、パラメーターの位置を決める")

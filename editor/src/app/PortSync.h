@@ -12,8 +12,8 @@
 
 namespace Studio
 {
-// 定義名のない入力 / 出力に既定の名前を入れる (シェーダーの変数名など)
-void fillPortNames(ViewportRenderer& scene, Gfx::Rg::GraphDesc& graph);
-// 〇を、シェーダーの宣言に合わせて足す。変えたら true
-bool syncPortsWithShaders(ViewportRenderer& scene, Gfx::Rg::GraphDesc& graph);
+	// 定義名のない入力 / 出力に既定の名前を入れる (シェーダーの変数名など)
+	void fillPortNames(ViewportRenderer& scene, Gfx::Rg::GraphDesc& graph);
+	// 〇を、シェーダーの宣言に合わせて足す。変えたら true
+	bool syncPortsWithShaders(ViewportRenderer& scene, Gfx::Rg::GraphDesc& graph);
 } // namespace Studio

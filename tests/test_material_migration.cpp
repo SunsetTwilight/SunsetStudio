@@ -14,31 +14,31 @@ namespace fs = std::filesystem;
 
 namespace
 {
-fs::path freshDir(const char* name)
-{
-	const fs::path d = fs::temp_directory_path() / name;
-	std::error_code ec;
-	fs::remove_all(d, ec);
-	fs::create_directories(d);
-	return d;
-}
+	fs::path freshDir(const char* name)
+	{
+		const fs::path d = fs::temp_directory_path() / name;
+		std::error_code ec;
+		fs::remove_all(d, ec);
+		fs::create_directories(d);
+		return d;
+	}
 
-void write(const fs::path& p, const std::string& text)
-{
-	fs::create_directories(p.parent_path());
-	std::ofstream(p, std::ios::binary) << text;
-}
+	void write(const fs::path& p, const std::string& text)
+	{
+		fs::create_directories(p.parent_path());
+		std::ofstream(p, std::ios::binary) << text;
+	}
 
-std::string read(const fs::path& p)
-{
-	std::ifstream f(p, std::ios::binary);
-	std::ostringstream ss;
-	ss << f.rdbuf();
-	return ss.str();
-}
+	std::string read(const fs::path& p)
+	{
+		std::ifstream f(p, std::ios::binary);
+		std::ostringstream ss;
+		ss << f.rdbuf();
+		return ss.str();
+	}
 
-// マテリアルのころのディファードのグラフ (影はマテリアルの影のパイプライン、描画ノード Draw が 1 つ)
-const char* k_Graph = R"({
+	// マテリアルのころのディファードのグラフ (影はマテリアルの影のパイプライン、描画ノード Draw が 1 つ)
+	const char* k_Graph = R"({
   "version": 1,
   "resources": {},
   "passes": [
@@ -53,24 +53,24 @@ const char* k_Graph = R"({
   ]
 })";
 
-// 今の gbuffer.json と同じく、マテリアルの定数を使わないパイプライン
-const char* k_PlainPipeline = R"({ "version": 1, "type": "graphics",
+	// 今の gbuffer.json と同じく、マテリアルの定数を使わないパイプライン
+	const char* k_PlainPipeline = R"({ "version": 1, "type": "graphics",
   "shaders": { "vs": { "file": "shaders/gbuffer.vs.hlsl" }, "ps": { "file": "shaders/gbuffer.ps.hlsl" } },
   "layout": { "parameters": [ { "parameterType": "CBV", "shaderRegister": 0 }, { "parameterType": "CBV", "shaderRegister": 1 } ], "numParameters": 2 } })";
 
-// 自分で書き換えた (テンプレートと違う) マテリアル前提のパイプライン
-const char* k_CustomPipeline = R"({ "version": 1, "type": "graphics",
+	// 自分で書き換えた (テンプレートと違う) マテリアル前提のパイプライン
+	const char* k_CustomPipeline = R"({ "version": 1, "type": "graphics",
   "shaders": { "vs": { "file": "shaders/custom.vs.hlsl" }, "ps": { "file": "shaders/custom.ps.hlsl" } },
   "layout": { "parameters": [ { "parameterType": "CBV", "shaderRegister": 0 }, { "parameterType": "CBV", "shaderRegister": 1 },
                               { "parameterType": "CBV", "shaderRegister": 2 } ], "numParameters": 3 } })";
 
-void makeTemplate(const fs::path& tmpl)
-{
-	write(tmpl / "deferred/pipelines/shadow.json", "SHADOW-PIPELINE");
-	write(tmpl / "deferred/shaders/shadow.vs.hlsl", "SHADOW-VS");
-	write(tmpl / "deferred/shaders/shadow.ps.hlsl", "SHADOW-PS");
-	write(tmpl / "deferred/shaders/common.hlsli", "COMMON");
-}
+	void makeTemplate(const fs::path& tmpl)
+	{
+		write(tmpl / "deferred/pipelines/shadow.json", "SHADOW-PIPELINE");
+		write(tmpl / "deferred/shaders/shadow.vs.hlsl", "SHADOW-VS");
+		write(tmpl / "deferred/shaders/shadow.ps.hlsl", "SHADOW-PS");
+		write(tmpl / "deferred/shaders/common.hlsli", "COMMON");
+	}
 } // namespace
 
 TEST_CASE("マテリアルの移行: 影のパスを pipelines/shadow.json に替え、描画ノードは触らない")

@@ -14,34 +14,34 @@ namespace fs = std::filesystem;
 
 namespace
 {
-fs::path freshDir(const char* name)
-{
-	const fs::path p = fs::temp_directory_path() / name;
-	std::error_code ec;
-	fs::remove_all(p, ec);
-	fs::create_directories(p);
-	return p;
-}
+	fs::path freshDir(const char* name)
+	{
+		const fs::path p = fs::temp_directory_path() / name;
+		std::error_code ec;
+		fs::remove_all(p, ec);
+		fs::create_directories(p);
+		return p;
+	}
 
-void writeText(const fs::path& p, const std::string& text)
-{
-	fs::create_directories(p.parent_path());
-	std::ofstream(p, std::ios::binary).write(text.data(), static_cast<std::streamsize>(text.size()));
-}
+	void writeText(const fs::path& p, const std::string& text)
+	{
+		fs::create_directories(p.parent_path());
+		std::ofstream(p, std::ios::binary).write(text.data(), static_cast<std::streamsize>(text.size()));
+	}
 
-// 2 × 2 の非圧縮 TGA
-std::string tga()
-{
-	std::string t(18, '\0');
-	t[2] = 2; t[12] = 2; t[14] = 2; t[16] = 32; t[17] = 0x28;
-	t.append(16, '\x7f');
-	return t;
-}
+	// 2 × 2 の非圧縮 TGA
+	std::string tga()
+	{
+		std::string t(18, '\0');
+		t[2] = 2; t[12] = 2; t[14] = 2; t[16] = 32; t[17] = 0x28;
+		t.append(16, '\x7f');
+		return t;
+	}
 
-bool contains(const std::vector<std::string>& v, const std::string& s)
-{
-	return std::find(v.begin(), v.end(), s) != v.end();
-}
+	bool contains(const std::vector<std::string>& v, const std::string& s)
+	{
+		return std::find(v.begin(), v.end(), s) != v.end();
+	}
 } // namespace
 
 TEST_CASE("ライブラリ: OBJ をコピーで取り込み、.mtl とテクスチャも一緒にコピーする")

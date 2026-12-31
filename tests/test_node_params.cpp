@@ -11,26 +11,26 @@ using namespace Studio;
 
 namespace
 {
-float f32(const std::vector<uint8_t>& b, size_t off)
-{
-	float v = 0;
-	std::memcpy(&v, b.data() + off, 4);
-	return v;
-}
+	float f32(const std::vector<uint8_t>& b, size_t off)
+	{
+		float v = 0;
+		std::memcpy(&v, b.data() + off, 4);
+		return v;
+	}
 
-// cbuffer Params { float4 baseColor; float roughness; int mode; float2 tiling; }
-CBufferLayout params()
-{
-	CBufferLayout l;
-	l.name = "Params";
-	l.reg  = 2;
-	l.size = 48;
-	l.vars = { { "baseColor", 0, 16, CBufferVar::Kind::Float, 1, 4, 0 },
-	           { "roughness", 16, 4, CBufferVar::Kind::Float, 1, 1, 0 },
-	           { "mode", 20, 4, CBufferVar::Kind::Int, 1, 1, 0 },
-	           { "tiling", 24, 8, CBufferVar::Kind::Float, 1, 2, 0 } };
-	return l;
-}
+	// cbuffer Params { float4 baseColor; float roughness; int mode; float2 tiling; }
+	CBufferLayout params()
+	{
+		CBufferLayout l;
+		l.name = "Params";
+		l.reg  = 2;
+		l.size = 48;
+		l.vars = { { "baseColor", 0, 16, CBufferVar::Kind::Float, 1, 4, 0 },
+		           { "roughness", 16, 4, CBufferVar::Kind::Float, 1, 1, 0 },
+		           { "mode", 20, 4, CBufferVar::Kind::Int, 1, 1, 0 },
+		           { "tiling", 24, 8, CBufferVar::Kind::Float, 1, 2, 0 } };
+		return l;
+	}
 } // namespace
 
 TEST_CASE("描画ノードのリソース: cbuffer に詰める (書いていない変数は 0、ほかの変数とテクスチャは無視)")

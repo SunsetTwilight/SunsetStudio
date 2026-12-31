@@ -17,12 +17,12 @@
 
 namespace Studio
 {
-struct TargetSharing
-{
-	bool                     changed = false;
-	std::vector<std::string> enableDepth;   // 深度の〇を足したパス (パイプラインの深度テストを有効にする)
-};
+	struct TargetSharing
+	{
+		bool                     changed = false;
+		std::vector<std::string> enableDepth;   // 深度の〇を足したパス (パイプラインの深度テストを有効にする)
+	};
 
-// before: 編集の前のグラフ (つなぎ直したかどうかを見る)
-TargetSharing shareTargets(const Gfx::Rg::GraphDesc& before, Gfx::Rg::GraphDesc& graph);
+	// before: 編集の前のグラフ (つなぎ直したかどうかを見る)
+	TargetSharing shareTargets(const Gfx::Rg::GraphDesc& before, Gfx::Rg::GraphDesc& graph);
 } // namespace Studio

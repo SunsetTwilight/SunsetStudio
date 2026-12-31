@@ -19,178 +19,178 @@
 
 namespace Studio
 {
-namespace
-{
-// エディターの中のパイプラインのアセットが、ファイルと違うか (読めないファイルは違うとみなさない)
-bool pipelineDiffers(ViewportRenderer& scene, const std::string& id)
-{
-	const Gfx::Rg::PipelineAsset* current = scene.pipelines().asset(id);
-	if (!current) {
-		return false;
-	}
-	std::string text;
-	if (!Gfx::Rg::readTextFile(scene.assetRoot() / Gfx::Rg::pathFromUtf8(id), text)) {
-		return true;   // ファイルが消えた
-	}
-	GfxJson json;
-	Gfx::Rg::PipelineAsset onDisk;
-	if (!gfxJsonParse(text, json) || !Gfx::Rg::pipelineAssetFromJson(json, onDisk)) {
-		return false;
-	}
-	return gfxJsonStringify(Gfx::Rg::pipelineAssetToJson(*current)) != gfxJsonStringify(Gfx::Rg::pipelineAssetToJson(onDisk));
-}
-
-bool graphDiffers(ViewportRenderer& scene)
-{
-	if (!scene.graph().valid()) {
-		return false;
-	}
-	std::string text;
-	if (!Gfx::Rg::readTextFile(scene.graph().file(), text)) {
-		return true;
-	}
-	Gfx::Rg::GraphDesc onDisk;
-	if (!Gfx::Rg::graphFromString(text, onDisk)) {
-		return false;
-	}
-	return Gfx::Rg::graphToString(scene.graph().desc()) != Gfx::Rg::graphToString(onDisk);
-}
-} // namespace
-
-Json EditorApp::unsavedJson() const
-{
-	const bool any = m_unsaved.graph || !m_unsaved.pipelines.empty() || m_scene.dirty;
-	return { { "graph", m_unsaved.graph }, { "pipelines", m_unsaved.pipelines }, { "scene", m_scene.dirty }, { "any", any } };
-}
-
-void EditorApp::refreshUnsaved()
-{
-	if (!m_project) {
-		m_unsaved.graph = false;
-		m_unsaved.pipelines.clear();
-		m_host.emit("unsaved.changed", unsavedJson());
-		return;
-	}
-	if (m_unsaved.busy) {
-		m_unsaved.again = true;   // 調べている途中: 終わったらもう一度
-		return;
-	}
-	m_unsaved.busy = true;
-	m_render.postScene([this](GraphicsEngine&, ViewportRenderer* scene) {
-		bool graph = false;
-		std::vector<std::string> pipelines;
-		if (scene) {
-			graph = graphDiffers(*scene);
-			for (const auto& id : scene->pipelineFiles()) {
-				if (pipelineDiffers(*scene, id)) {
-					pipelines.push_back(id);
-				}
+	namespace
+	{
+		// エディターの中のパイプラインのアセットが、ファイルと違うか (読めないファイルは違うとみなさない)
+		bool pipelineDiffers(ViewportRenderer& scene, const std::string& id)
+		{
+			const Gfx::Rg::PipelineAsset* current = scene.pipelines().asset(id);
+			if (!current) {
+				return false;
 			}
+			std::string text;
+			if (!Gfx::Rg::readTextFile(scene.assetRoot() / Gfx::Rg::pathFromUtf8(id), text)) {
+				return true;   // ファイルが消えた
+			}
+			GfxJson json;
+			Gfx::Rg::PipelineAsset onDisk;
+			if (!gfxJsonParse(text, json) || !Gfx::Rg::pipelineAssetFromJson(json, onDisk)) {
+				return false;
+			}
+			return gfxJsonStringify(Gfx::Rg::pipelineAssetToJson(*current)) != gfxJsonStringify(Gfx::Rg::pipelineAssetToJson(onDisk));
 		}
-		m_host.post([this, graph, pipelines] {
-			m_unsaved.busy      = false;
-			m_unsaved.graph     = graph;
-			m_unsaved.pipelines = pipelines;
+
+		bool graphDiffers(ViewportRenderer& scene)
+		{
+			if (!scene.graph().valid()) {
+				return false;
+			}
+			std::string text;
+			if (!Gfx::Rg::readTextFile(scene.graph().file(), text)) {
+				return true;
+			}
+			Gfx::Rg::GraphDesc onDisk;
+			if (!Gfx::Rg::graphFromString(text, onDisk)) {
+				return false;
+			}
+			return Gfx::Rg::graphToString(scene.graph().desc()) != Gfx::Rg::graphToString(onDisk);
+		}
+	} // namespace
+
+	Json EditorApp::unsavedJson() const
+	{
+		const bool any = m_unsaved.graph || !m_unsaved.pipelines.empty() || m_scene.dirty;
+		return { { "graph", m_unsaved.graph }, { "pipelines", m_unsaved.pipelines }, { "scene", m_scene.dirty }, { "any", any } };
+	}
+
+	void EditorApp::refreshUnsaved()
+	{
+		if (!m_project) {
+			m_unsaved.graph = false;
+			m_unsaved.pipelines.clear();
 			m_host.emit("unsaved.changed", unsavedJson());
-			if (m_unsaved.again) {
-				m_unsaved.again = false;
-				refreshUnsaved();
-			}
-		});
-	});
-}
-
-void EditorApp::saveAll(std::function<void(bool ok, const Json& result, const std::string& error)> done)
-{
-	if (!m_project) {
-		return done(false, {}, "プロジェクトを開いていません");
-	}
-	m_render.postScene([this, done](GraphicsEngine&, ViewportRenderer* scene) {
-		Json saved = Json::array();
-		std::string error;
-		if (scene) {
-			if (graphDiffers(*scene)) {
-				if (scene->graph().save()) {
-					saved.push_back(scene->graphFile());
-				} else {
-					error += "グラフを保存できません: " + scene->graphFile() + "\n";
-				}
-			}
-			for (const auto& id : scene->pipelineFiles()) {
-				if (pipelineDiffers(*scene, id)) {
-					if (scene->pipelines().save(id)) {
-						saved.push_back(id);
-					} else {
-						error += "パイプラインを保存できません: " + id + "\n";
-					}
-				}
-			}
+			return;
 		}
-		m_host.post([this, done, saved, error]() mutable {
-			auto finish = [this, done, saved](std::string err) {
-				for (const auto& s : saved) {
-					log("info", "project", "保存しました: " + s.get<std::string>());
-				}
-				refreshUnsaved();
-				if (!err.empty()) {
-					return done(false, { { "saved", saved } }, err);
-				}
-				done(true, { { "saved", saved } }, {});
-			};
-			if (!m_scene.dirty) {
-				return finish(error);
-			}
-			m_host.bridge().callLocal("scene.save", Json::object(), [this, finish, error, saved](int status, const Json& r) mutable {
-				m_host.post([this, finish, error, status, r, saved]() mutable {
-					std::string err = error;
-					if (status != 0) {
-						err += "シーンを保存できません: " + r.value("message", r.dump()) + "\n";
+		if (m_unsaved.busy) {
+			m_unsaved.again = true;   // 調べている途中: 終わったらもう一度
+			return;
+		}
+		m_unsaved.busy = true;
+		m_render.postScene([this](GraphicsEngine&, ViewportRenderer* scene) {
+			bool graph = false;
+			std::vector<std::string> pipelines;
+			if (scene) {
+				graph = graphDiffers(*scene);
+				for (const auto& id : scene->pipelineFiles()) {
+					if (pipelineDiffers(*scene, id)) {
+						pipelines.push_back(id);
 					}
-					finish(err);
+				}
+			}
+			m_host.post([this, graph, pipelines] {
+				m_unsaved.busy      = false;
+				m_unsaved.graph     = graph;
+				m_unsaved.pipelines = pipelines;
+				m_host.emit("unsaved.changed", unsavedJson());
+				if (m_unsaved.again) {
+					m_unsaved.again = false;
+					refreshUnsaved();
+				}
+			});
+		});
+	}
+
+	void EditorApp::saveAll(std::function<void(bool ok, const Json& result, const std::string& error)> done)
+	{
+		if (!m_project) {
+			return done(false, {}, "プロジェクトを開いていません");
+		}
+		m_render.postScene([this, done](GraphicsEngine&, ViewportRenderer* scene) {
+			Json saved = Json::array();
+			std::string error;
+			if (scene) {
+				if (graphDiffers(*scene)) {
+					if (scene->graph().save()) {
+						saved.push_back(scene->graphFile());
+					} else {
+						error += "グラフを保存できません: " + scene->graphFile() + "\n";
+					}
+				}
+				for (const auto& id : scene->pipelineFiles()) {
+					if (pipelineDiffers(*scene, id)) {
+						if (scene->pipelines().save(id)) {
+							saved.push_back(id);
+						} else {
+							error += "パイプラインを保存できません: " + id + "\n";
+						}
+					}
+				}
+			}
+			m_host.post([this, done, saved, error]() mutable {
+				auto finish = [this, done, saved](std::string err) {
+					for (const auto& s : saved) {
+						log("info", "project", "保存しました: " + s.get<std::string>());
+					}
+					refreshUnsaved();
+					if (!err.empty()) {
+						return done(false, { { "saved", saved } }, err);
+					}
+					done(true, { { "saved", saved } }, {});
+				};
+				if (!m_scene.dirty) {
+					return finish(error);
+				}
+				m_host.bridge().callLocal("scene.save", Json::object(), [this, finish, error, saved](int status, const Json& r) mutable {
+					m_host.post([this, finish, error, status, r, saved]() mutable {
+						std::string err = error;
+						if (status != 0) {
+							err += "シーンを保存できません: " + r.value("message", r.dump()) + "\n";
+						}
+						finish(err);
+					});
 				});
 			});
 		});
-	});
-}
+	}
 
-void EditorApp::registerSaveMethods()
-{
-	Bridge& b = m_host.bridge();
+	void EditorApp::registerSaveMethods()
+	{
+		Bridge& b = m_host.bridge();
 
-	b.registerMethod("project.unsaved", [this](const Json&, Bridge::Reply r) { r.ok(unsavedJson()); });
+		b.registerMethod("project.unsaved", [this](const Json&, Bridge::Reply r) { r.ok(unsavedJson()); });
 
-	b.registerMethod("project.saveAll", [this](const Json&, Bridge::Reply r) {
-		saveAll([r](bool ok, const Json& result, const std::string& error) {
-			if (!ok) {
-				return r.error(BridgeError::Internal, error);
-			}
-			r.ok(result);
+		b.registerMethod("project.saveAll", [this](const Json&, Bridge::Reply r) {
+			saveAll([r](bool ok, const Json& result, const std::string& error) {
+				if (!ok) {
+					return r.error(BridgeError::Internal, error);
+				}
+				r.ok(result);
+			});
 		});
-	});
 
-	// 閉じるときの確認の答え。save なら保存してから閉じる (保存に失敗したら閉じない)、discard ならそのまま閉じる
-	b.registerMethod("app.closeAnswer", [this](const Json& p, Bridge::Reply r) {
-		const std::string action = p.value("action", "cancel");
-		if (action == "cancel") {
-			m_host.cancelClose();
-			return r.ok({ { "closing", false } });
-		}
-		if (action == "discard") {
-			m_unsaved.closeConfirmed = true;
-			m_host.cancelClose();
-			m_host.closeWindow();
-			return r.ok({ { "closing", true } });
-		}
-		saveAll([this, r](bool ok, const Json&, const std::string& error) {
-			if (!ok) {
+		// 閉じるときの確認の答え。save なら保存してから閉じる (保存に失敗したら閉じない)、discard ならそのまま閉じる
+		b.registerMethod("app.closeAnswer", [this](const Json& p, Bridge::Reply r) {
+			const std::string action = p.value("action", "cancel");
+			if (action == "cancel") {
 				m_host.cancelClose();
-				return r.error(BridgeError::Internal, error);
+				return r.ok({ { "closing", false } });
 			}
-			m_unsaved.closeConfirmed = true;
-			m_host.cancelClose();
-			m_host.closeWindow();
-			r.ok({ { "closing", true } });
+			if (action == "discard") {
+				m_unsaved.closeConfirmed = true;
+				m_host.cancelClose();
+				m_host.closeWindow();
+				return r.ok({ { "closing", true } });
+			}
+			saveAll([this, r](bool ok, const Json&, const std::string& error) {
+				if (!ok) {
+					m_host.cancelClose();
+					return r.error(BridgeError::Internal, error);
+				}
+				m_unsaved.closeConfirmed = true;
+				m_host.cancelClose();
+				m_host.closeWindow();
+				r.ok({ { "closing", true } });
+			});
 		});
-	});
-}
+	}
 } // namespace Studio

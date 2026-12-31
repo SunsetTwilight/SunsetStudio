@@ -19,18 +19,18 @@
 
 namespace Studio
 {
-class GizmoOverlay
-{
-public:
-	bool init(GraphicsEngine& engine, std::string& error);
-	void shutdown(GraphicsEngine& engine);
-	// 1 フレームに 1 回だけ呼ぶ (定数バッファは 1 つ)
-	void record(GraphicsEngine& engine, ICommandBuffer* cb, IRenderTarget* rt, uint32_t w, uint32_t h, const std::vector<GizmoShape>& shapes);
+	class GizmoOverlay
+	{
+	public:
+		bool init(GraphicsEngine& engine, std::string& error);
+		void shutdown(GraphicsEngine& engine);
+		// 1 フレームに 1 回だけ呼ぶ (定数バッファは 1 つ)
+		void record(GraphicsEngine& engine, ICommandBuffer* cb, IRenderTarget* rt, uint32_t w, uint32_t h, const std::vector<GizmoShape>& shapes);
 
-private:
-	ShaderHandle        m_vs, m_ps;
-	BindingLayoutHandle m_layout;
-	PipelineHandle      m_pipe;
-	BufferHandle        m_cb;
-};
+	private:
+		ShaderHandle        m_vs, m_ps;
+		BindingLayoutHandle m_layout;
+		PipelineHandle      m_pipe;
+		BufferHandle        m_cb;
+	};
 } // namespace Studio
