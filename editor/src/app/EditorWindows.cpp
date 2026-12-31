@@ -45,7 +45,7 @@ void screenPoint(const Json& p, int& x, int& y)
 Json EditorApp::previewsJson() const
 {
 	Json list = Json::array();
-	for (const auto& e : m_previews) {
+	for (const auto& e : m_windows.previews) {
 		if (!e.closing) {
 			list.push_back({ { "id", e.id }, { "resource", e.settings.resource }, { "after", e.settings.after }, { "group", e.settings.group }, { "status", e.status },
 			                 { "mode", e.window->isChild() ? "panel" : "window" } });
@@ -61,15 +61,15 @@ void EditorApp::emitPreviews()
 
 void EditorApp::closePreview(uint32_t id)
 {
-	const auto it = std::find_if(m_previews.begin(), m_previews.end(), [id](const PreviewEntry& e) { return e.id == id; });
-	if (it == m_previews.end() || it->closing) {
+	const auto it = std::find_if(m_windows.previews.begin(), m_windows.previews.end(), [id](const PreviewEntry& e) { return e.id == id; });
+	if (it == m_windows.previews.end() || it->closing) {
 		return;
 	}
 	it->closing = true;
 	emitPreviews();
 	m_render.removePreview(id, [this, id] {
 		m_host.post([this, id] {
-			std::erase_if(m_previews, [id](const PreviewEntry& e) { return e.id == id; });   // ウィンドウを壊す
+			std::erase_if(m_windows.previews, [id](const PreviewEntry& e) { return e.id == id; });   // ウィンドウを壊す
 			checkSmokeTest();
 		});
 	});
@@ -78,7 +78,7 @@ void EditorApp::closePreview(uint32_t id)
 void EditorApp::closeAllPreviews()
 {
 	std::vector<uint32_t> ids;
-	for (const auto& e : m_previews) {
+	for (const auto& e : m_windows.previews) {
 		ids.push_back(e.id);
 	}
 	for (uint32_t id : ids) {
@@ -88,8 +88,8 @@ void EditorApp::closeAllPreviews()
 
 void EditorApp::onPreviewStatus(uint32_t id, const std::string& status)
 {
-	const auto it = std::find_if(m_previews.begin(), m_previews.end(), [id](const PreviewEntry& e) { return e.id == id; });
-	if (it == m_previews.end() || it->closing) {
+	const auto it = std::find_if(m_windows.previews.begin(), m_windows.previews.end(), [id](const PreviewEntry& e) { return e.id == id; });
+	if (it == m_windows.previews.end() || it->closing) {
 		return;
 	}
 	const bool changed = !it->statusKnown || it->status != status;
@@ -106,27 +106,27 @@ void EditorApp::onPreviewStatus(uint32_t id, const std::string& status)
 
 void EditorApp::floatViewport(bool floating, int x, int y, std::function<void(bool, const std::string&)> done)
 {
-	if (m_viewportBusy) {
+	if (m_windows.viewportBusy) {
 		return done(false, "ビューポートを移しています");
 	}
-	if (floating == static_cast<bool>(m_viewportFrame)) {
-		if (m_viewportFrame) {
-			m_viewportFrame->focus();
+	if (floating == static_cast<bool>(m_windows.viewportFrame)) {
+		if (m_windows.viewportFrame) {
+			m_windows.viewportFrame->focus();
 		}
 		return done(true, {});
 	}
-	m_viewportBusy = true;
+	m_windows.viewportBusy = true;
 	const uint32_t lastW = m_viewport.width(), lastH = m_viewport.height();
 	// 先に隠す (描画スレッドが古い親のまま、スワップチェーンを作り直さないように)
 	m_viewport.setRect(0, 0, 0, 0, false);
 	m_render.resetViewport([this, floating, x, y, lastW, lastH, done] {
 		m_host.post([this, floating, x, y, lastW, lastH, done] {
-			m_viewportBusy = false;
+			m_windows.viewportBusy = false;
 			if (floating) {
 				auto frame = std::make_unique<FloatingWindow>();
 				FloatingWindow::Callbacks cb;
 				cb.resize = [this](uint32_t w, uint32_t h) {
-					if (!m_viewportFrame) {
+					if (!m_windows.viewportFrame) {
 						return;
 					}
 					m_viewport.setRect(0, 0, static_cast<int>(w), static_cast<int>(h), w > 0 && h > 0);
@@ -140,14 +140,14 @@ void EditorApp::floatViewport(bool floating, int x, int y, std::function<void(bo
 					return done(false, "ウィンドウを作れません");
 				}
 				m_viewport.reparent(frame->nativeHandle());
-				m_viewportFrame = std::move(frame);
-				m_viewport.setRect(0, 0, static_cast<int>(m_viewportFrame->width()), static_cast<int>(m_viewportFrame->height()), true);
+				m_windows.viewportFrame = std::move(frame);
+				m_viewport.setRect(0, 0, static_cast<int>(m_windows.viewportFrame->width()), static_cast<int>(m_windows.viewportFrame->height()), true);
 				log("info", "viewport", "ビューポートを別ウィンドウにしました");
 			} else {
 				m_viewport.reparent(m_host.nativeWindow());
-				m_viewportFrame.reset();
+				m_windows.viewportFrame.reset();
 				// 最後に受け取った Web のパネルの矩形に戻す (パネルも viewport.changed を受けて送り直す)
-				const auto& rc = m_viewportWebRect;
+				const auto& rc = m_windows.viewportWebRect;
 				m_viewport.setRect(rc.x, rc.y, rc.w, rc.h, rc.visible);
 				log("info", "viewport", "ビューポートをメインのウィンドウに戻しました");
 			}
@@ -161,7 +161,7 @@ void EditorApp::floatViewport(bool floating, int x, int y, std::function<void(bo
 void EditorApp::releaseWindows(std::function<void()> done)
 {
 	closeAllPreviews();
-	if (!m_viewportFrame) {
+	if (!m_windows.viewportFrame) {
 		// プレビューの後片付け (描画スレッドの順番どおり) のあとで done を呼ぶ
 		m_render.resetViewport([this, done] { m_host.post(done); });
 		return;
@@ -170,7 +170,7 @@ void EditorApp::releaseWindows(std::function<void()> done)
 	m_render.resetViewport([this, done] {
 		m_host.post([this, done] {
 			m_viewport.reparent(m_host.nativeWindow());
-			m_viewportFrame.reset();
+			m_windows.viewportFrame.reset();
 			done();
 		});
 	});
@@ -235,7 +235,7 @@ void EditorApp::registerWindowMethods()
 		}
 		const bool panel = mode == "panel";
 		// 別ウィンドウは同じリソースなら 1 つにする (タブはパネルごとに別)
-		for (auto& e : m_previews) {
+		for (auto& e : m_windows.previews) {
 			if (!panel && !e.closing && !e.window->isChild() && e.settings.resource == s.resource &&
 			    e.settings.after == s.after && e.settings.group == s.group) {
 				e.settings = s;
@@ -252,7 +252,7 @@ void EditorApp::registerWindowMethods()
 		const int w = 640;
 		const int h = (vw > 0 && vh > 0) ? std::clamp(static_cast<int>(640.0 * vh / vw), 200, 900) : 400;
 
-		const uint32_t id = m_nextPreviewId++;
+		const uint32_t id = m_windows.nextPreviewId++;
 		PreviewEntry entry;
 		entry.id       = id;
 		entry.settings = s;
@@ -266,7 +266,7 @@ void EditorApp::registerWindowMethods()
 			return r.error(BridgeError::Internal, "プレビューのウィンドウを作れません");
 		}
 		m_render.addPreview(id, entry.window.get(), s);
-		m_previews.push_back(std::move(entry));
+		m_windows.previews.push_back(std::move(entry));
 		m_render.wake();
 		emitPreviews();
 		r.ok({ { "id", id } });
@@ -275,8 +275,8 @@ void EditorApp::registerWindowMethods()
 	// プレビューの設定を変える (書かれた項目だけ)
 	b.registerMethod("preview.set", [this](const Json& p, Bridge::Reply r) {
 		const uint32_t id = p.value("id", 0u);
-		const auto it = std::find_if(m_previews.begin(), m_previews.end(), [id](const PreviewEntry& e) { return e.id == id && !e.closing; });
-		if (it == m_previews.end()) {
+		const auto it = std::find_if(m_windows.previews.begin(), m_windows.previews.end(), [id](const PreviewEntry& e) { return e.id == id && !e.closing; });
+		if (it == m_windows.previews.end()) {
 			return r.error(BridgeError::InvalidParams, "そのプレビューはありません");
 		}
 		ResourceViewer::Settings s = it->settings;
@@ -295,8 +295,8 @@ void EditorApp::registerWindowMethods()
 	// タブのプレビュー: Web のパネルの矩形 (WebView のクライアント座標の CSS px) と dpr。viewport.setRect と同じ形
 	b.registerMethod("preview.setRect", [this](const Json& p, Bridge::Reply r) {
 		const uint32_t id = p.value("id", 0u);
-		const auto it = std::find_if(m_previews.begin(), m_previews.end(), [id](const PreviewEntry& e) { return e.id == id && !e.closing; });
-		if (it == m_previews.end() || !it->window->isChild()) {
+		const auto it = std::find_if(m_windows.previews.begin(), m_windows.previews.end(), [id](const PreviewEntry& e) { return e.id == id && !e.closing; });
+		if (it == m_windows.previews.end() || !it->window->isChild()) {
 			return r.error(BridgeError::InvalidParams, "そのタブのプレビューはありません");
 		}
 		try {
@@ -321,7 +321,7 @@ void EditorApp::registerWindowMethods()
 	});
 
 	b.registerMethod("viewport.state", [this](const Json&, Bridge::Reply r) {
-		r.ok({ { "floating", static_cast<bool>(m_viewportFrame) } });
+		r.ok({ { "floating", static_cast<bool>(m_windows.viewportFrame) } });
 	});
 
 	// ビューポートを別ウィンドウにする / 戻す。x / y (CSS px のスクリーン座標) と dpr があれば、そこに出す
@@ -333,7 +333,7 @@ void EditorApp::registerWindowMethods()
 			if (!ok) {
 				return r.error(BridgeError::Unavailable, error);
 			}
-			r.ok({ { "floating", static_cast<bool>(m_viewportFrame) } });
+			r.ok({ { "floating", static_cast<bool>(m_windows.viewportFrame) } });
 		});
 	});
 }

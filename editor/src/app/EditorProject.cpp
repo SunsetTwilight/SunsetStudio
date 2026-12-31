@@ -146,7 +146,7 @@ void EditorApp::registerProjectMethods()
 		}
 		closeAllPreviews();
 		m_shaderErrors.clear();
-		if (m_viewportFrame) {
+		if (m_windows.viewportFrame) {
 			floatViewport(false, -1, -1, [](bool, const std::string&) {});
 		}
 		m_projectBusy = true;
@@ -209,7 +209,7 @@ void EditorApp::registerProjectMethods()
 		}
 		closeAllPreviews();
 		m_shaderErrors.clear();
-		if (m_viewportFrame) {
+		if (m_windows.viewportFrame) {
 			floatViewport(false, -1, -1, [](bool, const std::string&) {});
 		}
 		m_render.closeProject([this, r] {

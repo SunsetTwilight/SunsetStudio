@@ -13,63 +13,109 @@
 
 namespace Studio
 {
+// 一時フォルダにテンプレートからプロジェクトを作る。できたら checkSmokeTest が続きを進める
+void EditorApp::startSmokeTest()
+{
+	std::error_code ec;
+	m_smoke.dir = std::filesystem::temp_directory_path() / ("sunset_editor_smoke_" + std::to_string(_getpid()));
+	std::filesystem::remove_all(m_smoke.dir, ec);
+	m_host.bridge().callLocal("project.create",
+		{ { "location", pathToUtf8(m_smoke.dir) }, { "name", "Smoke" }, { "template", "deferred" }, { "remember", false } },
+		[this](int status, const Json& r) {
+			m_host.post([this, status, r] {
+				if (status != 0) {
+					log("error", "smoke", "テンプレートからプロジェクトを作れません: " + r.dump());
+					m_smoke.projectFailed = true;
+					return checkSmokeTest();
+				}
+				// テンプレートのシーンは地面と平行光源だけ (立方体なし)。
+				// あとの確認は中央の立方体を使うので、既定のシーン (立方体 49 個 + 地面 + 平行光源) に置き換えて保存する
+				if (m_scene.data.objects.size() != 2 || !m_scene.data.find("ground") || !m_scene.data.find("sun")) {
+					log("error", "smoke", "テンプレートのシーンが地面と平行光源だけではありません");
+					m_smoke.projectFailed = true;
+					return checkSmokeTest();
+				}
+				m_host.bridge().callLocal("scene.set", { { "scene", sceneToJson(defaultScene()) }, { "label", "既定のシーン" } },
+					[this](int s1, const Json& r1) {
+						m_host.post([this, s1, r1] {
+							if (s1 != 0) {
+								log("error", "smoke", "scene.set (既定のシーン): " + r1.dump());
+								m_smoke.projectFailed = true;
+								return checkSmokeTest();
+							}
+							m_host.bridge().callLocal("scene.save", Json::object(), [this](int s2, const Json& r2) {
+								m_host.post([this, s2, r2] {
+									if (s2 != 0) {
+										log("error", "smoke", "scene.save (既定のシーン): " + r2.dump());
+										m_smoke.projectFailed = true;
+									}
+									m_smoke.sceneReady = true;
+									checkSmokeTest();
+								});
+							});
+						});
+					});
+			});
+		});
+}
+
 void EditorApp::checkSmokeTest()
 {
-	if (!m_options.smokeTest || m_smokeStage == SmokeStage::Finished || !m_uiReady || !m_infoRequested || !m_engineDone) {
+	if (!m_options.smokeTest || m_smoke.stage == SmokeStage::Finished || !m_smoke.uiReady || !m_smoke.infoRequested || !m_smoke.engineDone) {
 		return;
 	}
 
 	auto finish = [this](int code, const std::string& what) {
-		m_smokeStage = SmokeStage::Finished;
+		m_smoke.stage = SmokeStage::Finished;
 		const uint32_t problems = m_d3dProblems.load();
 		if (code == 0 && problems > 0) {
 			code = 5;
 		}
 		m_exitCode = code;
 		std::cerr << "[SunsetEditor] smoke test: " << (code == 0 ? "OK" : what.empty() ? "D3D12 のエラー / 警告がある" : what)
-		          << " (frames=" << m_framesDrawn << ", d3d12=" << problems << ")\n";
+		          << " (frames=" << m_smoke.framesDrawn << ", d3d12=" << problems << ")\n";
 		// すでに UI スレッドのキューに積んだイベントを送ってから閉じる
 		m_host.post([this] { m_host.terminate(); });
 	};
 
-	if (!m_engineOk) {
+	if (!m_smoke.engineOk) {
 		return finish(4, "エンジンの初期化に失敗");
 	}
 
-	switch (m_smokeStage) {
+	switch (m_smoke.stage) {
 	case SmokeStage::WaitProject:
-		if (m_smokeProjectFailed) {
+		if (m_smoke.projectFailed) {
 			return finish(8, "テンプレートからプロジェクトを作って開けない");
 		}
-		if (!m_project || !m_smokeSceneReady) {
+		if (!m_project || !m_smoke.sceneReady) {
 			return;
 		}
-		m_smokeStage = SmokeStage::WaitFrames;
+		m_smoke.stage = SmokeStage::WaitFrames;
 		[[fallthrough]];
 	case SmokeStage::WaitFrames:
 		// ビューポートが描けるまで待つ
-		if (m_framesDrawn < m_options.smokeFrames) {
+		if (m_smoke.framesDrawn < m_options.smokeFrames) {
 			return;
 		}
 		// テンプレートのグラフが、エラーなく描けている (シェーダーのコンパイル、パイプライン、マテリアル、ライト)
 		if (m_viewportErrors.load() > 0) {
 			return finish(13, "テンプレートのプロジェクトの描画でエラーが出た (ログの viewport を見る)");
 		}
-		m_smokeStage = SmokeStage::Inspector;
+		m_smoke.stage = SmokeStage::Inspector;
 		runInspectorSelfCheck([this, finish](bool ok, const std::string& error) {
 			// 返答は描画スレッドから届くので、UI スレッドで続ける
 			m_host.post([this, finish, ok, error] {
 				if (!ok) {
 					return finish(6, "インスペクターの経路の確認に失敗: " + error);
 				}
-				m_smokeStage = SmokeStage::Graph;
+				m_smoke.stage = SmokeStage::Graph;
 				runGraphSelfCheck([this, finish](bool ok2, const std::string& error2) {
 					m_host.post([this, finish, ok2, error2] {
 						if (!ok2) {
 							return finish(7, "グラフの経路の確認に失敗: " + error2);
 						}
-						m_smokeStage = SmokeStage::Viewer;
-						m_viewerCheckStart = std::chrono::steady_clock::now();
+						m_smoke.stage = SmokeStage::Viewer;
+						m_smoke.viewerStart = std::chrono::steady_clock::now();
 						// 中央の立方体のアルベド (0.92, 0.55, 0.30) を、画面の中央のテクセルで読む
 						m_host.bridge().callLocal("viewer.set",
 							{ { "enabled", true }, { "resource", "gbAlbedo" }, { "pin", nullptr } }, [](int, const Json&) {});
@@ -82,8 +128,8 @@ void EditorApp::checkSmokeTest()
 	case SmokeStage::Viewer:
 	{
 		// pin を画面の中央にする (テクスチャの大きさ = ビューポートの大きさ)
-		if (!m_viewerPinned) {
-			m_viewerPinned = true;
+		if (!m_smoke.viewerPinned) {
+			m_smoke.viewerPinned = true;
 			const int cx = static_cast<int>(m_viewport.width() / 2), cy = static_cast<int>(m_viewport.height() / 2);
 			m_host.bridge().callLocal("viewer.set", { { "pin", { cx, cy } } }, [](int, const Json&) {});
 			return;
@@ -93,7 +139,7 @@ void EditorApp::checkSmokeTest()
 			std::lock_guard lock(m_viewerMutex);
 			pixel = m_viewerPixel;
 		}
-		const auto elapsed = std::chrono::steady_clock::now() - m_viewerCheckStart;
+		const auto elapsed = std::chrono::steady_clock::now() - m_smoke.viewerStart;
 		if (pixel.contains("pixel") && pixel["pixel"]["resource"] == "gbAlbedo") {
 			const auto& v = pixel["pixel"]["value"];
 			const bool ok = std::fabs(v[0].get<float>() - 0.92f) < 0.02f && std::fabs(v[1].get<float>() - 0.55f) < 0.02f
@@ -108,9 +154,9 @@ void EditorApp::checkSmokeTest()
 						m_host.bridge().callLocal("viewer.set", { { "enabled", false }, { "pin", nullptr } }, [](int, const Json&) {});
 					});
 				});
-			m_smokeStage       = SmokeStage::Windows;
-			m_smokeWindowStep  = 0;
-			m_smokeWindowStart = std::chrono::steady_clock::now();
+			m_smoke.stage       = SmokeStage::Windows;
+			m_smoke.windowStep  = 0;
+			m_smoke.windowStart = std::chrono::steady_clock::now();
 			return checkSmokeTest();
 		}
 		if (elapsed > std::chrono::seconds(15)) {
@@ -121,12 +167,12 @@ void EditorApp::checkSmokeTest()
 	case SmokeStage::Windows:
 	{
 		// 別ウィンドウ: gbAlbedo のプレビューを開き、ビューポートを別ウィンドウにして描けること、戻せることを確かめる
-		if (std::chrono::steady_clock::now() - m_smokeWindowStart > std::chrono::seconds(20)) {
-			return finish(10, "別ウィンドウの確認が終わらない (step " + std::to_string(m_smokeWindowStep) + ")");
+		if (std::chrono::steady_clock::now() - m_smoke.windowStart > std::chrono::seconds(20)) {
+			return finish(10, "別ウィンドウの確認が終わらない (step " + std::to_string(m_smoke.windowStep) + ")");
 		}
-		switch (m_smokeWindowStep) {
+		switch (m_smoke.windowStep) {
 		case 0:
-			m_smokeWindowStep = 1;
+			m_smoke.windowStep = 1;
 			m_host.bridge().callLocal("preview.open", { { "resource", "gbAlbedo" } }, [this, finish](int status, const Json& r) {
 				m_host.post([this, finish, status, r] {
 					if (status != 0) {
@@ -146,7 +192,7 @@ void EditorApp::checkSmokeTest()
 											if (status3 != 0) {
 												return finish(10, "preview.setRect: " + r3.dump());
 											}
-											m_smokeWindowStep = 2;
+											m_smoke.windowStep = 2;
 										});
 									});
 							});
@@ -158,7 +204,7 @@ void EditorApp::checkSmokeTest()
 		{
 			// 2 つのプレビューが描けた (表示できない理由が空) ことが描画スレッドから届くまで待つ
 			size_t known = 0;
-			for (const auto& e : m_previews) {
+			for (const auto& e : m_windows.previews) {
 				if (e.statusKnown) {
 					if (!e.status.empty()) {
 						return finish(10, "プレビューを表示できない: " + e.settings.resource + ": " + e.status);
@@ -170,42 +216,42 @@ void EditorApp::checkSmokeTest()
 				return;
 			}
 			log("info", "smoke", "preview: gbAlbedo を別ウィンドウに、depth をタブに表示");
-			m_smokeWindowStep = 3;
+			m_smoke.windowStep = 3;
 			floatViewport(true, -1, -1, [this, finish](bool ok, const std::string& error) {
 				if (!ok) {
 					return finish(10, "ビューポートを別ウィンドウにできない: " + error);
 				}
-				m_smokeFrameMark  = m_framesDrawn;
-				m_smokeWindowStep = 4;
+				m_smoke.frameMark  = m_smoke.framesDrawn;
+				m_smoke.windowStep = 4;
 			});
 			return;
 		}
 		case 4:
-			if (m_framesDrawn < m_smokeFrameMark + 10) {
+			if (m_smoke.framesDrawn < m_smoke.frameMark + 10) {
 				return;
 			}
 			log("info", "smoke", "viewport: 別ウィンドウで描画");
-			m_smokeWindowStep = 5;
+			m_smoke.windowStep = 5;
 			floatViewport(false, -1, -1, [this, finish](bool ok, const std::string& error) {
 				if (!ok) {
 					return finish(10, "ビューポートを戻せない: " + error);
 				}
 				closeAllPreviews();
-				m_smokeWindowStep = 6;
+				m_smoke.windowStep = 6;
 			});
 			return;
 		case 6:
-			if (!m_previews.empty()) {
+			if (!m_windows.previews.empty()) {
 				return;
 			}
-			m_smokeStage = SmokeStage::Shader;
+			m_smoke.stage = SmokeStage::Shader;
 			runShaderSelfCheck([this, finish](bool ok, const std::string& error) {
 				m_host.post([this, finish, ok, error] {
 					if (!ok) {
 						return finish(11, "シェーダー編集の経路の確認に失敗: " + error);
 					}
-					m_smokeStage     = SmokeStage::WaitAfter;
-					m_smokeFrameMark = m_framesDrawn;
+					m_smoke.stage     = SmokeStage::WaitAfter;
+					m_smoke.frameMark = m_smoke.framesDrawn;
 				});
 			});
 			return;
@@ -215,33 +261,33 @@ void EditorApp::checkSmokeTest()
 	}
 	case SmokeStage::WaitAfter:
 		// パイプラインとグラフを作り直したあとも描けていること
-		if (m_framesDrawn < m_smokeFrameMark + 20) {
+		if (m_smoke.framesDrawn < m_smoke.frameMark + 20) {
 			return;
 		}
 		// 空のテンプレートからも作って開けること (背景だけのグラフ、空のシーン)
-		m_smokeStage     = SmokeStage::EmptyProject;
-		m_smokeErrorMark = m_viewportErrors.load();
+		m_smoke.stage     = SmokeStage::EmptyProject;
+		m_smoke.errorMark = m_viewportErrors.load();
 		m_host.bridge().callLocal("project.create",
-			{ { "location", pathToUtf8(m_smokeDir) }, { "name", "SmokeEmpty" }, { "template", "empty" }, { "remember", false } },
+			{ { "location", pathToUtf8(m_smoke.dir) }, { "name", "SmokeEmpty" }, { "template", "empty" }, { "remember", false } },
 			[this, finish](int status, const Json& r) {
 				m_host.post([this, finish, status, r] {
 					if (status != 0) {
 						return finish(14, "空のテンプレートからプロジェクトを作って開けない: " + r.dump());
 					}
-					m_smokeStage     = SmokeStage::EmptyFrames;
-					m_smokeFrameMark = m_framesDrawn;
+					m_smoke.stage     = SmokeStage::EmptyFrames;
+					m_smoke.frameMark = m_smoke.framesDrawn;
 				});
 			});
 		return;
 	case SmokeStage::EmptyFrames:
-		if (m_framesDrawn < m_smokeFrameMark + 20) {
+		if (m_smoke.framesDrawn < m_smoke.frameMark + 20) {
 			return;
 		}
-		if (m_viewportErrors.load() != m_smokeErrorMark) {
+		if (m_viewportErrors.load() != m_smoke.errorMark) {
 			return finish(14, "空のプロジェクトの描画でエラーが出た (ログの viewport を見る)");
 		}
-		if (!m_sceneError.empty() || !m_sceneData.objects.empty()) {
-			return finish(14, "空のプロジェクトのシーンが空でない: " + m_sceneError);
+		if (!m_scene.error.empty() || !m_scene.data.objects.empty()) {
+			return finish(14, "空のプロジェクトのシーンが空でない: " + m_scene.error);
 		}
 		log("info", "smoke", "project.create: 空のテンプレートから作って開き、エラーなく描けた");
 		finish(0, "");
@@ -348,8 +394,8 @@ void EditorApp::runSceneSelfCheck(std::function<void(bool ok, const std::string&
 					m_host.post([this, done] {
 						m_host.bridge().callLocal("edit.undo", Json::object(), [this, done](int s4, const Json& r4) {
 							m_host.post([this, done, s4, r4] {
-								if (s4 != 0 || r4.value("kind", std::string()) != "scene" || m_sceneData.objects.empty()
-								    || m_sceneData.objects[0].position[1] != 1.5f) {
+								if (s4 != 0 || r4.value("kind", std::string()) != "scene" || m_scene.data.objects.empty()
+								    || m_scene.data.objects[0].position[1] != 1.5f) {
 									return done(false, "edit.undo (シーン): " + r4.dump());
 								}
 								log("info", "smoke", "scene: 51 個 (立方体 49 + 地面 + ライト) を読み、中央をクリックで選び、動かして元に戻した");
@@ -470,8 +516,8 @@ void EditorApp::runGraphSelfCheck(std::function<void(bool ok, const std::string&
 							m_host.post([this, done] {
 								std::error_code ec;
 								const auto file = m_project ? m_project->assetRoot() / pathFromUtf8(m_project->desc.viewportGraph) : std::filesystem::path();
-								const bool inProject = !file.empty() && std::filesystem::exists(file, ec) && !m_smokeDir.empty()
-									&& pathToUtf8(file).rfind(pathToUtf8(m_smokeDir), 0) == 0;
+								const bool inProject = !file.empty() && std::filesystem::exists(file, ec) && !m_smoke.dir.empty()
+									&& pathToUtf8(file).rfind(pathToUtf8(m_smoke.dir), 0) == 0;
 								if (!inProject) {
 									return done(false, "graph.save がプロジェクトに書いていない: " + pathToUtf8(file));
 								}

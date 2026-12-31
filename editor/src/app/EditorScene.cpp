@@ -1,7 +1,7 @@
 // ============================================================
 //  editor/src/app/EditorScene.cpp
 //
-//  シーンのファイル (M5-2): 何を描くか。データは UI スレッドが持ち (m_sceneData)、描画スレッドにはコピーを渡す。
+//  シーンのファイル (M5-2): 何を描くか。データは UI スレッドが持ち (m_scene.data)、描画スレッドにはコピーを渡す。
 //    scene.get      シーンの JSON、ファイル、版、保存していない変更があるか
 //    scene.set      シーン全体の JSON を受け取り、検証して描画に反映する (元に戻す / やり直すの対象。保存はしない)
 //    scene.save     ファイルに書く
@@ -21,26 +21,26 @@ namespace Studio
 Json EditorApp::sceneInfoJson() const
 {
 	Json j = {
-		{ "file", m_sceneFile }, { "revision", m_sceneRevision }, { "dirty", m_sceneDirty },
-		{ "scene", sceneToJson(m_sceneData) },
+		{ "file", m_scene.file }, { "revision", m_scene.revision }, { "dirty", m_scene.dirty },
+		{ "scene", sceneToJson(m_scene.data) },
 	};
-	if (!m_sceneError.empty()) {
-		j["error"] = m_sceneError;
+	if (!m_scene.error.empty()) {
+		j["error"] = m_scene.error;
 	}
 	return j;
 }
 
 void EditorApp::emitSceneChanged()
 {
-	m_host.emit("scene.changed", { { "revision", m_sceneRevision }, { "dirty", m_sceneDirty } });
+	m_host.emit("scene.changed", { { "revision", m_scene.revision }, { "dirty", m_scene.dirty } });
 	m_host.emit("unsaved.changed", unsavedJson());
 }
 
 void EditorApp::pushSceneToRenderer()
 {
 	requestSceneModels();
-	SceneDesc copy = m_sceneData;
-	const std::string selection = m_sceneSelection;
+	SceneDesc copy = m_scene.data;
+	const std::string selection = m_scene.selection;
 	m_render.postScene([copy = std::move(copy), selection](GraphicsEngine& engine, ViewportRenderer* scene) {
 		if (!scene) {
 			return;
@@ -53,26 +53,26 @@ void EditorApp::pushSceneToRenderer()
 void EditorApp::loadProjectScene()
 {
 	openLibrary();
-	m_sceneData = {};
-	m_sceneError.clear();
-	m_sceneDirty = false;
-	m_sceneSelection.clear();
-	++m_sceneRevision;
+	m_scene.data = {};
+	m_scene.error.clear();
+	m_scene.dirty = false;
+	m_scene.selection.clear();
+	++m_scene.revision;
 	if (!m_project) {
-		m_sceneFile.clear();
+		m_scene.file.clear();
 		return;
 	}
-	m_sceneFile = m_project->desc.viewportScene;
-	const std::filesystem::path file = m_project->assetRoot() / Gfx::Rg::pathFromUtf8(m_sceneFile);
+	m_scene.file = m_project->desc.viewportScene;
+	const std::filesystem::path file = m_project->assetRoot() / Gfx::Rg::pathFromUtf8(m_scene.file);
 	std::error_code ec;
 	if (!std::filesystem::exists(file, ec)) {
 		// シーンのないプロジェクト (M5-2 より前に作ったもの): 今までの固定の立方体と同じ並びのシーンを書く
-		m_sceneData = defaultScene();
+		m_scene.data = defaultScene();
 		std::string error;
-		if (Gfx::Rg::writeTextFileAtomic(file, sceneToJson(m_sceneData).dump(2) + "\n", &error)) {
-			log("info", "scene", "シーンがないので、既定のシーンを作りました: " + m_sceneFile);
+		if (Gfx::Rg::writeTextFileAtomic(file, sceneToJson(m_scene.data).dump(2) + "\n", &error)) {
+			log("info", "scene", "シーンがないので、既定のシーンを作りました: " + m_scene.file);
 		} else {
-			log("error", "scene", "既定のシーンを書けません: " + m_sceneFile + " " + error);
+			log("error", "scene", "既定のシーンを書けません: " + m_scene.file + " " + error);
 		}
 	} else {
 		std::string text;
@@ -89,18 +89,18 @@ void EditorApp::loadProjectScene()
 		} else {
 			diag.errors.push_back("読めません");
 		}
-		if (ok && sceneFromJson(json, m_sceneData, diag)) {
+		if (ok && sceneFromJson(json, m_scene.data, diag)) {
 			for (const auto& w : diag.warnings) {
-				log("warning", "scene", m_sceneFile + ": " + w);
+				log("warning", "scene", m_scene.file + ": " + w);
 			}
 		} else {
 			// 読めないシーンは空にして、上書きしない (保存を断る)
-			m_sceneData  = {};
-			m_sceneError = m_sceneFile + " を読めません";
+			m_scene.data  = {};
+			m_scene.error = m_scene.file + " を読めません";
 			for (const auto& e : diag.errors) {
-				m_sceneError += "\n" + e;
+				m_scene.error += "\n" + e;
 			}
-			log("error", "scene", m_sceneError);
+			log("error", "scene", m_scene.error);
 		}
 	}
 	pushSceneToRenderer();
@@ -111,12 +111,12 @@ void EditorApp::loadProjectScene()
 // 元に戻す / やり直すから (UI スレッド)。描画スレッドにはすでに渡してある
 void EditorApp::applySceneFromUndo(const SceneDesc& scene)
 {
-	m_sceneData = scene;
-	m_sceneDirty = true;
+	m_scene.data = scene;
+	m_scene.dirty = true;
 	requestSceneModels();
-	++m_sceneRevision;
-	if (!m_sceneSelection.empty() && !m_sceneData.find(m_sceneSelection)) {
-		m_sceneSelection.clear();
+	++m_scene.revision;
+	if (!m_scene.selection.empty() && !m_scene.data.find(m_scene.selection)) {
+		m_scene.selection.clear();
 	}
 	emitSceneChanged();
 }
@@ -142,7 +142,7 @@ void EditorApp::onGizmo(const SceneObject& object, bool done)
 	if (!done || !m_project) {
 		return;
 	}
-	for (SceneObject& o : m_sceneData.objects) {
+	for (SceneObject& o : m_scene.data.objects) {
 		if (o.id != object.id) {
 			continue;
 		}
@@ -150,15 +150,15 @@ void EditorApp::onGizmo(const SceneObject& object, bool done)
 		if (!moved && !turned && !scaled) {
 			return;
 		}
-		Json before = sceneToJson(m_sceneData);
+		Json before = sceneToJson(m_scene.data);
 		o.position = object.position;
 		o.rotation = object.rotation;
 		o.scale    = object.scale;
-		m_sceneDirty = true;
-		++m_sceneRevision;
+		m_scene.dirty = true;
+		++m_scene.revision;
 		pushSceneToRenderer();
-		recordEdit({ (o.name.empty() ? o.id : o.name) + (moved ? ": 移動" : turned ? ": 回転" : ": 拡大"), "scene", m_sceneFile,
-		             std::move(before), sceneToJson(m_sceneData) });
+		recordEdit({ (o.name.empty() ? o.id : o.name) + (moved ? ": 移動" : turned ? ": 回転" : ": 拡大"), "scene", m_scene.file,
+		             std::move(before), sceneToJson(m_scene.data) });
 		emitSceneChanged();
 		return;
 	}
@@ -224,7 +224,7 @@ void EditorApp::registerSceneMethods()
 		if (!m_project) {
 			return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
 		}
-		if (!m_sceneError.empty()) {
+		if (!m_scene.error.empty()) {
 			return r.error(BridgeError::Unavailable, "シーンのファイルを読めなかったので、編集できません (ファイルを直して開き直してください)");
 		}
 		SceneDesc next;
@@ -234,44 +234,44 @@ void EditorApp::registerSceneMethods()
 			for (const auto& e : diag.errors) { message += "\n" + e; }
 			return r.error(BridgeError::InvalidParams, message);
 		}
-		Json before = sceneToJson(m_sceneData);
+		Json before = sceneToJson(m_scene.data);
 		Json after  = sceneToJson(next);
 		if (before == after) {
-			return r.ok({ { "revision", m_sceneRevision }, { "dirty", m_sceneDirty }, { "warnings", diag.warnings } });
+			return r.ok({ { "revision", m_scene.revision }, { "dirty", m_scene.dirty }, { "warnings", diag.warnings } });
 		}
-		m_sceneData = std::move(next);
-		m_sceneDirty = true;
-		++m_sceneRevision;
-		if (!m_sceneSelection.empty() && !m_sceneData.find(m_sceneSelection)) {
-			m_sceneSelection.clear();
+		m_scene.data = std::move(next);
+		m_scene.dirty = true;
+		++m_scene.revision;
+		if (!m_scene.selection.empty() && !m_scene.data.find(m_scene.selection)) {
+			m_scene.selection.clear();
 		}
 		pushSceneToRenderer();
-		recordEdit({ p.value("label", std::string("シーンを編集")), "scene", m_sceneFile, std::move(before), std::move(after) });
+		recordEdit({ p.value("label", std::string("シーンを編集")), "scene", m_scene.file, std::move(before), std::move(after) });
 		emitSceneChanged();
-		r.ok({ { "revision", m_sceneRevision }, { "dirty", m_sceneDirty }, { "warnings", diag.warnings } });
+		r.ok({ { "revision", m_scene.revision }, { "dirty", m_scene.dirty }, { "warnings", diag.warnings } });
 	});
 
 	b.registerMethod("scene.save", [this](const Json&, Bridge::Reply r) {
 		if (!m_project) {
 			return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
 		}
-		if (!m_sceneError.empty()) {
+		if (!m_scene.error.empty()) {
 			return r.error(BridgeError::Unavailable, "シーンのファイルを読めなかったので、上書きしません");
 		}
-		const std::filesystem::path file = m_project->assetRoot() / Gfx::Rg::pathFromUtf8(m_sceneFile);
+		const std::filesystem::path file = m_project->assetRoot() / Gfx::Rg::pathFromUtf8(m_scene.file);
 		std::string error;
-		if (!Gfx::Rg::writeTextFileAtomic(file, sceneToJson(m_sceneData).dump(2) + "\n", &error)) {
-			return r.error(BridgeError::Internal, "保存できません: " + m_sceneFile + " " + error);
+		if (!Gfx::Rg::writeTextFileAtomic(file, sceneToJson(m_scene.data).dump(2) + "\n", &error)) {
+			return r.error(BridgeError::Internal, "保存できません: " + m_scene.file + " " + error);
 		}
-		m_sceneDirty = false;
-		log("info", "scene", "保存しました: " + m_sceneFile);
+		m_scene.dirty = false;
+		log("info", "scene", "保存しました: " + m_scene.file);
 		emitSceneChanged();
-		r.ok({ { "revision", m_sceneRevision }, { "dirty", m_sceneDirty } });
+		r.ok({ { "revision", m_scene.revision }, { "dirty", m_scene.dirty } });
 	});
 
 	b.registerMethod("scene.select", [this](const Json& p, Bridge::Reply r) {
-		m_sceneSelection = p.value("id", std::string());
-		const std::string id = m_sceneSelection;
+		m_scene.selection = p.value("id", std::string());
+		const std::string id = m_scene.selection;
 		m_render.postScene([id](GraphicsEngine&, ViewportRenderer* scene) {
 			if (scene) {
 				scene->setSelection(id);

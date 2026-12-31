@@ -62,13 +62,13 @@ Json modelInfo(const sa::Model& m)
 
 void EditorApp::openLibrary()
 {
-	++m_libraryGeneration;
-	m_modelStates.clear();
-	m_textureStates.clear();
-	m_library.close();
+	++m_library.generation;
+	m_library.models.clear();
+	m_library.textures.clear();
+	m_library.assets.close();
 	if (m_project) {
 		sa::Diagnostics diag;
-		m_library.open(m_project->dir(), diag);
+		m_library.assets.open(m_project->dir(), diag);
 		for (const auto& w : diag.warnings) { log("warning", "library", w); }
 		for (const auto& e : diag.errors)   { log("error", "library", e); }
 	}
@@ -77,10 +77,10 @@ void EditorApp::openLibrary()
 
 Json EditorApp::libraryJson() const
 {
-	Json assets = m_library.listJson();
+	Json assets = m_library.assets.listJson();
 	for (Json& a : assets) {
-		auto it = m_modelStates.find(a.at("id").get<std::string>());
-		if (it == m_modelStates.end()) {
+		auto it = m_library.models.find(a.at("id").get<std::string>());
+		if (it == m_library.models.end()) {
 			continue;
 		}
 		Json m = { { "status", it->second.status } };
@@ -88,13 +88,13 @@ Json EditorApp::libraryJson() const
 		if (!it->second.info.is_null()) { m["info"] = it->second.info; }
 		a["model"] = std::move(m);
 	}
-	return { { "assets", std::move(assets) }, { "extensions", m_library.extensions() } };
+	return { { "assets", std::move(assets) }, { "extensions", m_library.assets.extensions() } };
 }
 
 void EditorApp::requestSceneModels()
 {
-	for (const SceneObject& o : m_sceneData.objects) {
-		if (const auto id = assetIdOfModel(o.model); id && !m_modelStates.contains(*id)) {
+	for (const SceneObject& o : m_scene.data.objects) {
+		if (const auto id = assetIdOfModel(o.model); id && !m_library.models.contains(*id)) {
 			requestModel(*id);
 		}
 	}
@@ -102,10 +102,10 @@ void EditorApp::requestSceneModels()
 
 void EditorApp::requestModel(const std::string& id)
 {
-	ModelState& st = m_modelStates[id];
+	ModelState& st = m_library.models[id];
 	const uint64_t ticket = ++st.ticket;
 	st.info = nullptr;
-	const sa::AssetRecord* rec = m_library.find(id);
+	const sa::AssetRecord* rec = m_library.assets.find(id);
 	if (!rec || rec->missing || rec->meta.importer != "model") {
 		st.status = "error";
 		st.error  = !rec ? "アセットがありません (assets/ に .meta がない)" : rec->missing ? "元のファイルがありません: " + rec->path
@@ -119,11 +119,11 @@ void EditorApp::requestModel(const std::string& id)
 	}
 	st.status = "loading";
 	st.error.clear();
-	const uint64_t generation = m_libraryGeneration;
-	m_libraryWorker.post([this, rec = *rec, cache = m_library.cacheDir(), generation, id, ticket] {
+	const uint64_t generation = m_library.generation;
+	m_libraryWorker.post([this, rec = *rec, cache = m_library.assets.cacheDir(), generation, id, ticket] {
 		const auto start = std::chrono::steady_clock::now();
 		sa::Diagnostics diag;
-		std::shared_ptr<const sa::Model> model = m_library.loadModel(rec, cache, diag);
+		std::shared_ptr<const sa::Model> model = m_library.assets.loadModel(rec, cache, diag);
 		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 		m_host.post([this, generation, id, ticket, model, diag, ms] { onModelLoaded(generation, id, ticket, model, diag, ms); });
 	});
@@ -133,11 +133,11 @@ void EditorApp::requestModel(const std::string& id)
 void EditorApp::onModelLoaded(uint64_t generation, const std::string& id, uint64_t ticket,
                               std::shared_ptr<const sa::Model> model, const sa::Diagnostics& diag, double ms)
 {
-	if (generation != m_libraryGeneration) {
+	if (generation != m_library.generation) {
 		return;   // 前のプロジェクトの結果
 	}
-	auto it = m_modelStates.find(id);
-	if (it == m_modelStates.end() || it->second.ticket != ticket) {
+	auto it = m_library.models.find(id);
+	if (it == m_library.models.end() || it->second.ticket != ticket) {
 		return;   // 読み直しを頼んだあとに届いた古い結果
 	}
 	ModelState& st = it->second;
@@ -153,7 +153,7 @@ void EditorApp::onModelLoaded(uint64_t generation, const std::string& id, uint64
 		st.info   = modelInfo(*model);
 		st.imported = importedSlotValues(id, *model);
 		st.info["loadMs"] = std::round(ms * 10) / 10;
-		const sa::AssetRecord* rec = m_library.find(id);
+		const sa::AssetRecord* rec = m_library.assets.find(id);
 		log("info", "library", "モデルを読みました: " + (rec ? rec->path : id) + " (" + std::to_string(st.info["triangles"].get<size_t>()) +
 		                       " 三角形、" + std::to_string(static_cast<int>(ms)) + " ms)");
 	}
@@ -166,7 +166,7 @@ void EditorApp::onModelLoaded(uint64_t generation, const std::string& id, uint64
 std::vector<Json> EditorApp::importedSlotValues(const std::string& modelId, const sa::Model& model) const
 {
 	std::vector<Json> out;
-	const sa::AssetRecord* rec = m_library.find(modelId);
+	const sa::AssetRecord* rec = m_library.assets.find(modelId);
 	for (const sa::MaterialSlot& slot : model.slots) {
 		ImportedSlot s;
 		s.baseColor = slot.baseColor;
@@ -182,7 +182,7 @@ std::vector<Json> EditorApp::importedSlotValues(const std::string& modelId, cons
 			if (!rec || !ref.used()) {
 				return {};
 			}
-			const sa::AssetRecord* t = m_library.findReferenced(*rec, ref.path);
+			const sa::AssetRecord* t = m_library.assets.findReferenced(*rec, ref.path);
 			return t && t->meta.importer == "texture" ? t->id.toString() : std::string();
 		};
 		s.baseColorTexture         = tex(slot.baseColorTexture);
@@ -195,9 +195,9 @@ std::vector<Json> EditorApp::importedSlotValues(const std::string& modelId, cons
 
 void EditorApp::requestTexture(const std::string& id)
 {
-	TextureState& st = m_textureStates[id];
+	TextureState& st = m_library.textures[id];
 	const uint64_t ticket = ++st.ticket;
-	const sa::AssetRecord* rec = m_library.find(id);
+	const sa::AssetRecord* rec = m_library.assets.find(id);
 	if (!rec || rec->missing || rec->meta.importer != "texture") {
 		st.status = "error";
 		log("warning", "library", "テクスチャ " + id + ": " + (!rec ? std::string("アセットがありません") : rec->missing ? "元のファイルがありません: " + rec->path
@@ -208,16 +208,16 @@ void EditorApp::requestTexture(const std::string& id)
 		return;
 	}
 	st.status = "loading";
-	const uint64_t generation = m_libraryGeneration;
-	m_libraryWorker.post([this, rec = *rec, cache = m_library.cacheDir(), generation, id, ticket] {
+	const uint64_t generation = m_library.generation;
+	m_libraryWorker.post([this, rec = *rec, cache = m_library.assets.cacheDir(), generation, id, ticket] {
 		sa::Diagnostics diag;
-		std::shared_ptr<const sa::Texture> texture = m_library.loadTexture(rec, cache, diag);
+		std::shared_ptr<const sa::Texture> texture = m_library.assets.loadTexture(rec, cache, diag);
 		m_host.post([this, generation, id, ticket, texture, diag] {
-			if (generation != m_libraryGeneration) {
+			if (generation != m_library.generation) {
 				return;
 			}
-			auto it = m_textureStates.find(id);
-			if (it == m_textureStates.end() || it->second.ticket != ticket) {
+			auto it = m_library.textures.find(id);
+			if (it == m_library.textures.end() || it->second.ticket != ticket) {
 				return;
 			}
 			it->second.status = texture ? "ready" : "error";
@@ -242,7 +242,7 @@ void EditorApp::registerLibraryMethods()
 	});
 
 	b.registerMethod("library.import", [this](const Json& p, Bridge::Reply r) {
-		if (!m_project || !m_library.isOpen()) {
+		if (!m_project || !m_library.assets.isOpen()) {
 			return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
 		}
 		const std::string mode = p.value("mode", std::string("copy"));
@@ -253,7 +253,7 @@ void EditorApp::registerLibraryMethods()
 		if (p.contains("file") && p.at("file").is_string()) {
 			file = pathFromUtf8(p.at("file").get<std::string>());
 		} else {
-			const auto picked = openAssetDialog(m_host.nativeWindow(), m_library.extensions());
+			const auto picked = openAssetDialog(m_host.nativeWindow(), m_library.assets.extensions());
 			if (!picked) {
 				return r.ok({ { "canceled", true } });
 			}
@@ -261,7 +261,7 @@ void EditorApp::registerLibraryMethods()
 		}
 		ProjectAssets::ImportResult result;
 		std::string error;
-		const bool ok = mode == "copy" ? m_library.importCopy(file, result, error) : m_library.importLink(file, result, error);
+		const bool ok = mode == "copy" ? m_library.assets.importCopy(file, result, error) : m_library.assets.importLink(file, result, error);
 		if (!ok) {
 			return r.error(BridgeError::InvalidParams, "取り込めません: " + error);
 		}
@@ -276,16 +276,16 @@ void EditorApp::registerLibraryMethods()
 
 	// ノードとインスペクターに出す小さな画像 (長い辺が 128 まで)
 	b.registerMethod("library.thumbnail", [this](const Json& p, Bridge::Reply r) {
-		if (!m_project || !m_library.isOpen()) {
+		if (!m_project || !m_library.assets.isOpen()) {
 			return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
 		}
-		const sa::AssetRecord* rec = m_library.find(p.value("id", std::string()));
+		const sa::AssetRecord* rec = m_library.assets.find(p.value("id", std::string()));
 		if (!rec || rec->missing || rec->meta.importer != "texture") {
 			return r.error(BridgeError::InvalidParams, "画像のアセットがありません");
 		}
-		m_libraryWorker.post([this, r, rec = *rec, cache = m_library.cacheDir()] {
+		m_libraryWorker.post([this, r, rec = *rec, cache = m_library.assets.cacheDir()] {
 			sa::Diagnostics diag;
-			const std::shared_ptr<const sa::Texture> t = m_library.loadTexture(rec, cache, diag);
+			const std::shared_ptr<const sa::Texture> t = m_library.assets.loadTexture(rec, cache, diag);
 			Json out;
 			if (t && t->width > 0 && t->height > 0 && t->rgba.size() >= size_t(t->width) * t->height * 4) {
 				const uint32_t w = t->width, h = t->height, longest = std::max(w, h);
@@ -321,19 +321,19 @@ void EditorApp::registerLibraryMethods()
 	});
 
 	b.registerMethod("library.refresh", [this](const Json&, Bridge::Reply r) {
-		if (!m_project || !m_library.isOpen()) {
+		if (!m_project || !m_library.assets.isOpen()) {
 			return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
 		}
 		sa::Diagnostics diag;
-		const auto scan = m_library.rescan(diag);
+		const auto scan = m_library.assets.rescan(diag);
 		for (const auto& w : diag.warnings) { log("warning", "library", w); }
 		for (const auto& e : diag.errors)   { log("error", "library", e); }
 		// 読んだことのあるモデルで、元のファイル / 設定が変わったもの (や、消えた / 戻ったもの) を読み直す
 		std::vector<std::string> reload;
-		for (const auto& [id, st] : m_modelStates) {
-			const sa::AssetRecord* rec = m_library.find(id);
+		for (const auto& [id, st] : m_library.models) {
+			const sa::AssetRecord* rec = m_library.assets.find(id);
 			const bool stale = !rec || rec->missing ? st.status != "error"
-			                                        : st.status == "error" || !m_library.database().upToDate(*rec, m_library.cacheDir());
+			                                        : st.status == "error" || !m_library.assets.database().upToDate(*rec, m_library.assets.cacheDir());
 			if (stale && st.status != "loading") {
 				reload.push_back(id);
 			}
@@ -343,9 +343,9 @@ void EditorApp::registerLibraryMethods()
 		}
 		// 読んだことのあるテクスチャで、元のファイル / 設定が変わったもの
 		std::vector<std::string> reloadTextures;
-		for (const auto& [id, st] : m_textureStates) {
-			const sa::AssetRecord* rec = m_library.find(id);
-			if (st.status != "loading" && rec && !rec->missing && !m_library.database().upToDate(*rec, m_library.cacheDir())) {
+		for (const auto& [id, st] : m_library.textures) {
+			const sa::AssetRecord* rec = m_library.assets.find(id);
+			if (st.status != "loading" && rec && !rec->missing && !m_library.assets.database().upToDate(*rec, m_library.assets.cacheDir())) {
 				reloadTextures.push_back(id);
 			}
 		}
@@ -357,34 +357,34 @@ void EditorApp::registerLibraryMethods()
 	});
 
 	b.registerMethod("library.load", [this](const Json& p, Bridge::Reply r) {
-		if (!m_project || !m_library.isOpen()) {
+		if (!m_project || !m_library.assets.isOpen()) {
 			return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
 		}
 		const std::string id = p.value("id", std::string());
-		if (!m_library.find(id)) {
+		if (!m_library.assets.find(id)) {
 			return r.error(BridgeError::InvalidParams, "アセットがありません: " + id);
 		}
-		auto it = m_modelStates.find(id);
-		if (it == m_modelStates.end() || it->second.status == "error") {
+		auto it = m_library.models.find(id);
+		if (it == m_library.models.end() || it->second.status == "error") {
 			requestModel(id);
 		}
-		r.ok({ { "id", id }, { "status", m_modelStates[id].status } });
+		r.ok({ { "id", id }, { "status", m_library.models[id].status } });
 	});
 
 	b.registerMethod("library.reimport", [this](const Json& p, Bridge::Reply r) {
-		if (!m_project || !m_library.isOpen()) {
+		if (!m_project || !m_library.assets.isOpen()) {
 			return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
 		}
 		const std::string id = p.value("id", std::string());
-		const sa::AssetRecord* rec = m_library.find(id);
+		const sa::AssetRecord* rec = m_library.assets.find(id);
 		if (!rec) {
 			return r.error(BridgeError::InvalidParams, "アセットがありません: " + id);
 		}
 		std::error_code ec;
-		std::filesystem::remove(sa::AssetDatabase::artifactPath(m_library.cacheDir(), rec->id), ec);
+		std::filesystem::remove(sa::AssetDatabase::artifactPath(m_library.assets.cacheDir(), rec->id), ec);
 		if (rec->meta.importer == "model") {
 			requestModel(id);
-		} else if (rec->meta.importer == "texture" && m_textureStates.contains(id)) {
+		} else if (rec->meta.importer == "texture" && m_library.textures.contains(id)) {
 			requestTexture(id);
 		}
 		m_host.emit("library.changed", Json::object());

@@ -103,126 +103,75 @@ public:
 	int run();
 
 private:
+	using Done       = std::function<void(bool ok, const std::string& error)>;
+	using ResultDone = std::function<void(bool ok, const Json& result, const std::string& error)>;
+
 	enum class EngineStatus { Starting, Ready, Failed };
-
-	void registerMethods();
-	void registerPipelineMethods(); // EditorPipelines.cpp
-	void registerGraphMethods();    // EditorGraph.cpp
-	void registerProjectMethods();  // EditorProject.cpp
-	void registerEditMethods();     // EditorEdit.cpp
-	void registerViewerMethods();   // EditorViewer.cpp
-	void registerWindowMethods();   // EditorWindows.cpp
-	void registerAssetMethods();    // EditorAssets.cpp
-	void registerSceneMethods();    // EditorScene.cpp
-	void registerSaveMethods();     // EditorSave.cpp
-	// 保存していない変更 (EditorSave.cpp、UI スレッド)
-	Json unsavedJson() const;
-	void refreshUnsaved();          // 調べ直して unsaved.changed を送る
-	void saveAll(std::function<void(bool ok, const Json& result, const std::string& error)> done);
-	void registerLibraryMethods();  // EditorLibrary.cpp
-	// ---- アセットのライブラリ (EditorLibrary.cpp、UI スレッド) ----
-	void openLibrary();                               // プロジェクトを開いた / 閉じたとき
-	Json libraryJson() const;
-	void requestSceneModels();                        // シーンが使うモデルで、まだ読んでいないものを読む
-	void requestModel(const std::string& id);         // 別のスレッドで取り込んで読み、描画スレッドに渡す
-	void onModelLoaded(uint64_t generation, const std::string& id, uint64_t ticket,
-	                   std::shared_ptr<const Sunset::Asset::Model> model, const Sunset::Asset::Diagnostics& diag, double ms);
-	// スロットの取り込んだ値 (基本色、金属度、粗さ、テクスチャ) で作る標準のマテリアル
-	void registerProjectFileMethods();   // EditorProjectFiles.cpp
-	void registerLinkageMethods();       // EditorLinkage.cpp (pass.linkage / pass.declare)
-	// 描画ノードのリソースの既定: モデルのスロットごとの取り込んだ値 (EditorLibrary.cpp)
-	std::vector<Json> importedSlotValues(const std::string& modelId, const Sunset::Asset::Model& model) const;
-	void requestTexture(const std::string& id);      // テクスチャを別のスレッドで読み、描画スレッドに渡す
-	void ensureProjectSupport(const Project& project);   // ライトの種類と common.hlsli がなければ、テンプレートから足す
-	Json materialMigrationJson() const;                  // マテリアルのころのプロジェクトの移行 (なければ null)
-	Json sceneInfoJson() const;
-	void emitSceneChanged();
-	void pushSceneToRenderer();
-	void loadProjectScene();                         // プロジェクトを開いた / 閉じたとき (UI スレッド)
-	void applySceneFromUndo(const SceneDesc& scene);
-	// シェーダーのコンパイルのメッセージ (描画スレッド)。shader.compile の最中なら集めて true (ログに出さない)
-	bool captureShaderMessage(int32_t id, const std::string& text);
-	void onShaderStatus(const std::string& enginePath, bool ok, const std::string& text);   // UI スレッド
-	// 書かれた項目だけを settings に入れる。値が不正なら false (error に理由)
-	static bool applyViewerPatch(const Json& patch, ResourceViewer::Settings& settings, std::string& error);
-	static Json viewerJson(const ResourceViewer::Settings& settings);
-
-	// ---- 別ウィンドウ (EditorWindows.cpp、UI スレッド) ----
-	Json previewsJson() const;
-	void emitPreviews();
-	void closePreview(uint32_t id);
-	void closeAllPreviews();
-	void onPreviewStatus(uint32_t id, const std::string& status);
-	// ビューポートを別ウィンドウにする / メインのウィンドウに戻す。x / y はスクリーン座標 (物理ピクセル、< 0 なら OS に任せる)
-	void floatViewport(bool floating, int x, int y, std::function<void(bool ok, const std::string& error)> done);
-	// 終了の前に、別ウィンドウのスワップチェーンを解放してからウィンドウを壊す
-	void releaseWindows(std::function<void()> done);
-	void recordEdit(UndoStack::Entry entry);   // 描画スレッドから呼んでよい (UI スレッドで履歴に入れる)
-	void emitEditState();                      // UI スレッドから呼ぶ
-	Json projectJson() const;
-	// プロジェクトを開く (UI スレッド)。結果は done に (UI スレッドから) 返す
-	void openProject(const std::filesystem::path& file, std::function<void(bool ok, const Json& result, const std::string& error)> done);
-	Json engineJson();   // m_engineMutex を取ってから呼ぶこと
-	void onEngineInit(const RenderThread::InitResult& result);
-	void onEngineMessage(GfxMessageSeverity severity, int32_t id, const std::string& text);
-	void onStats(const RenderThread::FrameStats& stats);
-
-	// UI の log パネルと stderr に出す (どのスレッドからでもよい)
-	void log(const char* level, const char* source, const std::string& text, int32_t id = 0);
-
-	// ---- 自動テスト (EditorSmokeTest.cpp、UI スレッド) ----
-	void checkSmokeTest();
-	void runInspectorSelfCheck(std::function<void(bool ok, const std::string& error)> done);
-	void runGraphSelfCheck(std::function<void(bool ok, const std::string& error)> done);
-	void runShaderSelfCheck(std::function<void(bool ok, const std::string& error)> done);
-	void runSceneSelfCheck(std::function<void(bool ok, const std::string& error)> done);
-	void compileSmokeShaders(std::vector<std::string> paths, std::function<void(bool ok, const std::string& error)> done);
-
-	EditorOptions  m_options;
-	WebHost        m_host;       // 破棄の順: 描画スレッド → ビューポート → WebView
-	ViewportWindow m_viewport;
-	RenderThread   m_render;
-	std::chrono::steady_clock::time_point m_startTime = std::chrono::steady_clock::now();
-
-	std::mutex               m_engineMutex;
-	EngineStatus             m_engineStatus = EngineStatus::Starting;
-	RenderThread::InitResult m_engineInfo;
-
-	std::atomic<uint32_t> m_d3dProblems { 0 };   // D3D12 のエラー / 警告の数 (スモークテストで確認する)
-	std::atomic<uint32_t> m_viewportErrors { 0 };   // 描画のエラーのログの数 (スモークテストで、最初のフレームまでに 0 か確認する)
-
-	// スモークテストの進み具合 (UI スレッドだけが触る)
-	bool     m_uiReady       = false;
-	bool     m_infoRequested = false;
-	bool     m_engineDone    = false;
-	bool     m_engineOk      = false;
-	uint64_t m_framesDrawn   = 0;
 	enum class SmokeStage { WaitProject, WaitFrames, Inspector, Graph, Viewer, Windows, Shader, WaitAfter, EmptyProject, EmptyFrames, EmptyShaders, Finished };
-	SmokeStage m_smokeStage    = SmokeStage::WaitProject;
-	bool       m_smokeProjectFailed = false;
-	bool       m_smokeSceneReady    = false;   // テンプレートのシーンを既定のシーン (立方体 49 個) に置き換えた
-	uint32_t   m_smokeErrorMark     = 0;   // 空のプロジェクトを開く前の、描画のエラーの数
-	std::filesystem::path m_smokeDir;   // スモークテストのプロジェクト (一時フォルダ。終了時に消す)
 
-	// プロジェクト (UI スレッドだけが触る)
-	std::optional<Project> m_project;
-	RecentProjects         m_recent { RecentProjects::defaultFile() };
-	bool                   m_projectBusy = false;
+	// スモークテストの進み具合
+	struct SmokeTest
+	{
+		SmokeStage stage          = SmokeStage::WaitProject;
+		bool       uiReady        = false;
+		bool       infoRequested  = false;
+		bool       engineDone     = false;
+		bool       engineOk       = false;
+		bool       projectFailed  = false;
+		bool       sceneReady     = false;   // テンプレートのシーンを既定のシーン (立方体 49 個) に置き換えた
+		bool       viewerPinned   = false;
+		int        windowStep     = 0;
+		uint32_t   errorMark      = 0;       // 空のプロジェクトを開く前の、描画のエラーの数
+		uint64_t   framesDrawn    = 0;
+		uint64_t   frameMark      = 0;
+		std::chrono::steady_clock::time_point viewerStart;
+		std::chrono::steady_clock::time_point windowStart;
+		std::filesystem::path                 dir;   // プロジェクトを作る一時フォルダ。終了時に消す
+	};
 
-	// 編集の履歴 (UI スレッドだけが触る)
-	UndoStack              m_undo;
-	bool                   m_editBusy = false;
+	// シーン。描画スレッドにはコピーを渡す
+	struct SceneState
+	{
+		SceneDesc   data;
+		std::string file;
+		std::string error;           // 読めなかった理由 (空でなければ編集 / 保存を断る)
+		std::string selection;
+		uint64_t    revision = 0;
+		bool        dirty    = false;
+	};
 
-	// リソースビューアーの最新のピクセルの値 (描画スレッドが書く)
-	std::mutex             m_viewerMutex;
-	Json                   m_viewerPixel;
-	bool                   m_viewerPinned = false;   // スモークテスト
-	std::chrono::steady_clock::time_point m_viewerCheckStart;
-	uint64_t   m_smokeFrameMark = 0;
-	int        m_smokeWindowStep = 0;
-	std::chrono::steady_clock::time_point m_smokeWindowStart;
+	// 保存していない変更 (シーンの分は SceneState::dirty)
+	struct UnsavedState
+	{
+		bool                     graph = false;
+		std::vector<std::string> pipelines;
+		bool                     busy           = false;
+		bool                     again          = false;
+		bool                     closeConfirmed = false;   // 閉じるときの確認に答えた (保存した / 破棄した)
+	};
 
-	// 別ウィンドウ (UI スレッドだけが触る)
+	struct ModelState
+	{
+		std::string       status;   // "loading" / "ready" / "error"
+		std::string       error;
+		Json              info;     // ノード / メッシュ / 頂点 / 三角形 / スロットの数
+		uint64_t          ticket = 0;
+		std::vector<Json> imported;   // スロットごとの取り込んだ値 (描画ノードのリソースの既定)
+	};
+	struct TextureState
+	{
+		std::string status;   // "loading" / "ready" / "error"
+		uint64_t    ticket = 0;
+	};
+	// アセットのライブラリ。取り込みは m_libraryWorker で行い、結果を UI スレッドで入れる
+	struct LibraryState
+	{
+		ProjectAssets                       assets;
+		uint64_t                            generation = 0;   // プロジェクトを開き直したら上げる (前のプロジェクトの結果を捨てる)
+		std::map<std::string, ModelState>   models;
+		std::map<std::string, TextureState> textures;
+	};
+
 	struct PreviewEntry
 	{
 		uint32_t                        id = 0;
@@ -232,48 +181,139 @@ private:
 		bool                            statusKnown = false;   // 描画スレッドから状態が届いた
 		bool                            closing     = false;
 	};
-	std::vector<PreviewEntry>       m_previews;
-	uint32_t                        m_nextPreviewId = 1;
-	std::unique_ptr<FloatingWindow> m_viewportFrame;   // ビューポートを入れた別ウィンドウ (なければメインのウィンドウの中)
-	bool                            m_viewportBusy = false;
-	std::map<std::string, std::string> m_shaderErrors;
-	// シーン (UI スレッドだけが触る。描画スレッドにはコピーを渡す)
-	SceneDesc   m_sceneData;
-	std::string m_sceneFile;
-	std::string m_sceneError;      // 読めなかった理由 (空でなければ編集 / 保存を断る)
-	void setGizmo(const GizmoSettings& s);   // UI スレッド。描画スレッドと UI に伝える
+	struct PixelRect { int x = 0, y = 0, w = 0, h = 0; bool visible = false; };
+	// 別ウィンドウ
+	struct WindowState
+	{
+		std::vector<PreviewEntry>       previews;
+		uint32_t                        nextPreviewId = 1;
+		std::unique_ptr<FloatingWindow> viewportFrame;     // ビューポートを入れた別ウィンドウ (なければメインのウィンドウの中)
+		bool                            viewportBusy = false;
+		PixelRect                       viewportWebRect;   // Web のパネルの矩形 (戻すときに使う)
+	};
+
+	// 書いていないものは、UI スレッドから呼ぶ
+
+	// ---- メソッドの登録 ----
+	void registerMethods();
+	void registerPipelineMethods();      // EditorPipelines.cpp
+	void registerGraphMethods();         // EditorGraph.cpp
+	void registerProjectMethods();       // EditorProject.cpp
+	void registerEditMethods();          // EditorEdit.cpp
+	void registerViewerMethods();        // EditorViewer.cpp
+	void registerWindowMethods();        // EditorWindows.cpp
+	void registerAssetMethods();         // EditorAssets.cpp
+	void registerSceneMethods();         // EditorScene.cpp
+	void registerSaveMethods();          // EditorSave.cpp
+	void registerLibraryMethods();       // EditorLibrary.cpp
+	void registerProjectFileMethods();   // EditorProjectFiles.cpp
+	void registerLinkageMethods();       // EditorLinkage.cpp
+
+	// ---- エンジンとログ (EditorApp.cpp) ----
+	Json engineJson();   // m_engineMutex を取ってから呼ぶこと
+	void onEngineInit(const RenderThread::InitResult& result);                                   // 描画スレッド
+	void onEngineMessage(GfxMessageSeverity severity, int32_t id, const std::string& text);      // どのスレッドからでもよい
+	void onStats(const RenderThread::FrameStats& stats);                                         // 描画スレッド
+	// UI の log パネルと stderr に出す (どのスレッドからでもよい)
+	void log(const char* level, const char* source, const std::string& text, int32_t id = 0);
+
+	// ---- プロジェクト (EditorProject.cpp / EditorProjectFiles.cpp) ----
+	Json projectJson() const;
+	void openProject(const std::filesystem::path& file, ResultDone done);
+	void ensureProjectSupport(const Project& project);   // ライトの種類と common.hlsli がなければ、テンプレートから足す
+	Json materialMigrationJson() const;                  // 古い形式のマテリアルを使うプロジェクトの移行 (なければ null)
+
+	// ---- 編集の履歴 (EditorEdit.cpp) ----
+	void recordEdit(UndoStack::Entry entry);   // どのスレッドからでもよい (UI スレッドで履歴に入れる)
+	void emitEditState();
+
+	// ---- 保存していない変更 (EditorSave.cpp) ----
+	Json unsavedJson() const;
+	void refreshUnsaved();   // 調べ直して unsaved.changed を送る
+	void saveAll(ResultDone done);
+
+	// ---- シーンとギズモ (EditorScene.cpp) ----
+	Json sceneInfoJson() const;
+	void emitSceneChanged();
+	void pushSceneToRenderer();
+	void loadProjectScene();   // プロジェクトを開いた / 閉じたとき
+	void applySceneFromUndo(const SceneDesc& scene);
+	void setGizmo(const GizmoSettings& s);   // 描画スレッドと UI に伝える
 	void onGizmo(const SceneObject& object, bool done);
 	bool onViewportKey(unsigned key, bool ctrl, bool shift);
-	GizmoSettings m_gizmo;
-	std::string m_sceneSelection;
-	uint64_t    m_sceneRevision = 0;
-	bool        m_sceneDirty    = false;
-	// 保存していない変更 (EditorSave.cpp。UI スレッド)
-	bool                     m_unsavedGraph = false;
-	std::vector<std::string> m_unsavedPipelines;
-	bool                     m_unsavedBusy  = false;
-	bool                     m_unsavedAgain = false;
-	bool                     m_closeConfirmed = false;   // 閉じるときの確認に答えた (保存した / 破棄した)
-	// アセットのライブラリ (UI スレッドだけが触る。取り込みは m_libraryWorker で)
-	ProjectAssets   m_library;
-	uint64_t        m_libraryGeneration = 0;   // プロジェクトを開き直したら上げる (前のプロジェクトの結果を捨てる)
-	struct ModelState
-	{
-		std::string status;   // "loading" / "ready" / "error"
-		std::string error;
-		Json        info;     // ノード / メッシュ / 頂点 / 三角形 / スロットの数
-		uint64_t    ticket = 0;
-		std::vector<Json> imported;   // スロットごとの取り込んだ値 (描画ノードのリソースの既定)
-	};
-	std::map<std::string, ModelState> m_modelStates;
-	struct TextureState
-	{
-		std::string status;   // "loading" / "ready" / "error"
-		uint64_t    ticket = 0;
-	};
-	std::map<std::string, TextureState> m_textureStates;
-	struct { int x = 0, y = 0, w = 0, h = 0; bool visible = false; } m_viewportWebRect;   // Web のパネルの矩形 (戻すときに使う)
-	int      m_exitCode      = 0;
+
+	// ---- アセットのライブラリ (EditorLibrary.cpp) ----
+	void openLibrary();   // プロジェクトを開いた / 閉じたとき
+	Json libraryJson() const;
+	void requestSceneModels();                    // シーンが使うモデルで、まだ読んでいないものを読む
+	void requestModel(const std::string& id);     // 別のスレッドで取り込んで読み、描画スレッドに渡す
+	void requestTexture(const std::string& id);   // 同じく、テクスチャ
+	void onModelLoaded(uint64_t generation, const std::string& id, uint64_t ticket,
+	                   std::shared_ptr<const Sunset::Asset::Model> model, const Sunset::Asset::Diagnostics& diag, double ms);
+	// 描画ノードのリソースの既定: モデルのスロットごとの取り込んだ値
+	std::vector<Json> importedSlotValues(const std::string& modelId, const Sunset::Asset::Model& model) const;
+
+	// ---- シェーダー (EditorAssets.cpp) ----
+	// コンパイルのメッセージ (描画スレッド)。shader.compile の最中なら集めて true (ログに出さない)
+	bool captureShaderMessage(int32_t id, const std::string& text);
+	void onShaderStatus(const std::string& enginePath, bool ok, const std::string& text);
+
+	// ---- リソースビューアー (EditorViewer.cpp) ----
+	// 書かれた項目だけを settings に入れる。値が不正なら false (error に理由)
+	static bool applyViewerPatch(const Json& patch, ResourceViewer::Settings& settings, std::string& error);
+	static Json viewerJson(const ResourceViewer::Settings& settings);
+
+	// ---- 別ウィンドウ (EditorWindows.cpp) ----
+	Json previewsJson() const;
+	void emitPreviews();
+	void closePreview(uint32_t id);
+	void closeAllPreviews();
+	void onPreviewStatus(uint32_t id, const std::string& status);
+	// ビューポートを別ウィンドウにする / メインのウィンドウに戻す。x / y はスクリーン座標 (物理ピクセル、< 0 なら OS に任せる)
+	void floatViewport(bool floating, int x, int y, Done done);
+	// 終了の前に、別ウィンドウのスワップチェーンを解放してからウィンドウを壊す
+	void releaseWindows(std::function<void()> done);
+
+	// ---- 自動テスト (EditorSmokeTest.cpp) ----
+	void startSmokeTest();
+	void checkSmokeTest();
+	void runInspectorSelfCheck(Done done);
+	void runGraphSelfCheck(Done done);
+	void runShaderSelfCheck(Done done);
+	void runSceneSelfCheck(Done done);
+	void compileSmokeShaders(std::vector<std::string> paths, Done done);
+
+	// 宣言の順に意味がある: 後ろのものから壊すので、描画スレッド → ビューポート → WebView の順に終わる
+	EditorOptions  m_options;
+	WebHost        m_host;
+	ViewportWindow m_viewport;
+	RenderThread   m_render;
+	int            m_exitCode = 0;
+	std::chrono::steady_clock::time_point m_startTime = std::chrono::steady_clock::now();
+
+	// ---- 描画スレッドも触る ----
+	std::mutex               m_engineMutex;   // 下の 2 つ
+	EngineStatus             m_engineStatus = EngineStatus::Starting;
+	RenderThread::InitResult m_engineInfo;
+	std::mutex               m_viewerMutex;   // 下の 1 つ
+	Json                     m_viewerPixel;   // リソースビューアーの最新のピクセルの値
+	std::atomic<uint32_t>    m_d3dProblems { 0 };      // D3D12 のエラー / 警告の数 (スモークテストで確認する)
+	std::atomic<uint32_t>    m_viewportErrors { 0 };   // 描画のエラーのログの数 (スモークテストで、最初のフレームまでに 0 か確認する)
+
+	// ---- UI スレッドだけが触る ----
+	std::optional<Project>             m_project;
+	RecentProjects                     m_recent { RecentProjects::defaultFile() };
+	bool                               m_projectBusy = false;
+	UndoStack                          m_undo;
+	bool                               m_editBusy = false;
+	std::map<std::string, std::string> m_shaderErrors;
+	GizmoSettings                      m_gizmo;
+	SceneState                         m_scene;
+	UnsavedState                       m_unsaved;
+	LibraryState                       m_library;
+	WindowState                        m_windows;
+	SmokeTest                          m_smoke;
+
 	BackgroundQueue m_libraryWorker;   // 最後に置く (先に止まる)。run の終わりでも止める
 };
 } // namespace Studio

@@ -11,7 +11,7 @@
 //
 //  グラフとパイプラインは、エディターの中の内容とファイルの内容を同じ形 (JSON の文字列) に直して比べる。
 //  なので、元に戻すで保存した状態に戻ったときや、ファイルを外で書いて読み直したときも「保存済み」になる。
-//  シーンは EditorScene.cpp の m_sceneDirty。
+//  シーンは EditorScene.cpp の m_scene.dirty。
 // ============================================================
 #include "EditorApp.h"
 
@@ -59,23 +59,23 @@ bool graphDiffers(ViewportRenderer& scene)
 
 Json EditorApp::unsavedJson() const
 {
-	const bool any = m_unsavedGraph || !m_unsavedPipelines.empty() || m_sceneDirty;
-	return { { "graph", m_unsavedGraph }, { "pipelines", m_unsavedPipelines }, { "scene", m_sceneDirty }, { "any", any } };
+	const bool any = m_unsaved.graph || !m_unsaved.pipelines.empty() || m_scene.dirty;
+	return { { "graph", m_unsaved.graph }, { "pipelines", m_unsaved.pipelines }, { "scene", m_scene.dirty }, { "any", any } };
 }
 
 void EditorApp::refreshUnsaved()
 {
 	if (!m_project) {
-		m_unsavedGraph = false;
-		m_unsavedPipelines.clear();
+		m_unsaved.graph = false;
+		m_unsaved.pipelines.clear();
 		m_host.emit("unsaved.changed", unsavedJson());
 		return;
 	}
-	if (m_unsavedBusy) {
-		m_unsavedAgain = true;   // 調べている途中: 終わったらもう一度
+	if (m_unsaved.busy) {
+		m_unsaved.again = true;   // 調べている途中: 終わったらもう一度
 		return;
 	}
-	m_unsavedBusy = true;
+	m_unsaved.busy = true;
 	m_render.postScene([this](GraphicsEngine&, ViewportRenderer* scene) {
 		bool graph = false;
 		std::vector<std::string> pipelines;
@@ -88,12 +88,12 @@ void EditorApp::refreshUnsaved()
 			}
 		}
 		m_host.post([this, graph, pipelines] {
-			m_unsavedBusy  = false;
-			m_unsavedGraph = graph;
-			m_unsavedPipelines = pipelines;
+			m_unsaved.busy      = false;
+			m_unsaved.graph     = graph;
+			m_unsaved.pipelines = pipelines;
 			m_host.emit("unsaved.changed", unsavedJson());
-			if (m_unsavedAgain) {
-				m_unsavedAgain = false;
+			if (m_unsaved.again) {
+				m_unsaved.again = false;
 				refreshUnsaved();
 			}
 		});
@@ -137,7 +137,7 @@ void EditorApp::saveAll(std::function<void(bool ok, const Json& result, const st
 				}
 				done(true, { { "saved", saved } }, {});
 			};
-			if (!m_sceneDirty) {
+			if (!m_scene.dirty) {
 				return finish(error);
 			}
 			m_host.bridge().callLocal("scene.save", Json::object(), [this, finish, error, saved](int status, const Json& r) mutable {
@@ -176,7 +176,7 @@ void EditorApp::registerSaveMethods()
 			return r.ok({ { "closing", false } });
 		}
 		if (action == "discard") {
-			m_closeConfirmed = true;
+			m_unsaved.closeConfirmed = true;
 			m_host.cancelClose();
 			m_host.closeWindow();
 			return r.ok({ { "closing", true } });
@@ -186,7 +186,7 @@ void EditorApp::registerSaveMethods()
 				m_host.cancelClose();
 				return r.error(BridgeError::Internal, error);
 			}
-			m_closeConfirmed = true;
+			m_unsaved.closeConfirmed = true;
 			m_host.cancelClose();
 			m_host.closeWindow();
 			r.ok({ { "closing", true } });

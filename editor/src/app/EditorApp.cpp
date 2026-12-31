@@ -168,7 +168,7 @@ int EditorApp::run()
 	};
 	callbacks.picked = [this](const std::string& id) {
 		m_host.post([this, id] {
-			m_sceneSelection = id;
+			m_scene.selection = id;
 			m_render.postScene([id](GraphicsEngine&, ViewportRenderer* scene) { if (scene) { scene->setSelection(id); } });
 			m_host.emit("scene.picked", { { "id", id } });
 		});
@@ -179,7 +179,7 @@ int EditorApp::run()
 	callbacks.texturesNeeded = [this](const std::vector<std::string>& ids) {
 		m_host.post([this, ids] {
 			for (const auto& id : ids) {
-				if (!m_textureStates.contains(id)) {
+				if (!m_library.textures.contains(id)) {
 					requestTexture(id);
 				}
 			}
@@ -200,57 +200,17 @@ int EditorApp::run()
 	// 別ウィンドウ (プレビュー、ビューポートの枠) もメインのウィンドウと一緒に壊れるので、先にスワップチェーンを解放する
 	// 保存していない変更があれば、UI に確認を出してもらう (答えは app.closeAnswer)
 	m_host.setCloseHandler([this](std::function<void()> proceed) {
-		const bool unsaved = m_project && (m_unsavedGraph || !m_unsavedPipelines.empty() || m_sceneDirty);
-		if (unsaved && !m_closeConfirmed && !m_options.smokeTest) {
+		const bool unsaved = m_project && (m_unsaved.graph || !m_unsaved.pipelines.empty() || m_scene.dirty);
+		if (unsaved && !m_unsaved.closeConfirmed && !m_options.smokeTest) {
 			m_host.emit("app.closeRequested", unsavedJson());
 			return;   // proceed を呼ばない (cancelClose か、答えのあとの closeWindow で続く)
 		}
 		releaseWindows([this, proceed] { m_render.detachViewport([this, proceed] { m_host.post(proceed); }); });
 	});
 
-	// ---- プロジェクト: スモークテストは一時フォルダにテンプレートから作る。コマンドラインで渡されたものを開く ----
+	// ---- プロジェクト: コマンドラインで渡されたものを開く。スモークテストは自分で作る ----
 	if (m_options.smokeTest) {
-		std::error_code ec;
-		m_smokeDir = std::filesystem::temp_directory_path() / ("sunset_editor_smoke_" + std::to_string(_getpid()));
-		std::filesystem::remove_all(m_smokeDir, ec);
-		m_host.bridge().callLocal("project.create",
-			{ { "location", pathToUtf8(m_smokeDir) }, { "name", "Smoke" }, { "template", "deferred" }, { "remember", false } },
-			[this](int status, const Json& r) {
-				m_host.post([this, status, r] {
-					if (status != 0) {
-						log("error", "smoke", "テンプレートからプロジェクトを作れません: " + r.dump());
-						m_smokeProjectFailed = true;
-						return checkSmokeTest();
-					}
-					// テンプレートのシーンは地面と平行光源だけ (立方体なし)。
-					// あとの確認は中央の立方体を使うので、既定のシーン (立方体 49 個 + 地面 + 平行光源) に置き換えて保存する
-					if (m_sceneData.objects.size() != 2 || !m_sceneData.find("ground") || !m_sceneData.find("sun")) {
-						log("error", "smoke", "テンプレートのシーンが地面と平行光源だけではありません");
-						m_smokeProjectFailed = true;
-						return checkSmokeTest();
-					}
-					m_host.bridge().callLocal("scene.set", { { "scene", sceneToJson(defaultScene()) }, { "label", "既定のシーン" } },
-						[this](int s1, const Json& r1) {
-							m_host.post([this, s1, r1] {
-								if (s1 != 0) {
-									log("error", "smoke", "scene.set (既定のシーン): " + r1.dump());
-									m_smokeProjectFailed = true;
-									return checkSmokeTest();
-								}
-								m_host.bridge().callLocal("scene.save", Json::object(), [this](int s2, const Json& r2) {
-									m_host.post([this, s2, r2] {
-										if (s2 != 0) {
-											log("error", "smoke", "scene.save (既定のシーン): " + r2.dump());
-											m_smokeProjectFailed = true;
-										}
-										m_smokeSceneReady = true;
-										checkSmokeTest();
-									});
-								});
-							});
-						});
-				});
-			});
+		startSmokeTest();
 	} else if (!m_options.projectFile.empty()) {
 		m_host.bridge().callLocal("project.open", { { "file", pathToUtf8(m_options.projectFile) } }, [this](int status, const Json& r) {
 			if (status != 0) {
@@ -280,8 +240,8 @@ int EditorApp::run()
 			std::unique_lock lock(watchdogMutex);
 			if (!watchdogCv.wait_for(lock, std::chrono::seconds(m_options.smokeTimeoutSec), [&] { return finished; })) {
 				m_host.post([this] {
-					std::cerr << "[SunsetEditor] smoke test: 時間切れ (ui.ready=" << m_uiReady << ", app.info=" << m_infoRequested
-					          << ", engine=" << m_engineDone << ", frames=" << m_framesDrawn << ")\n";
+					std::cerr << "[SunsetEditor] smoke test: 時間切れ (ui.ready=" << m_smoke.uiReady << ", app.info=" << m_smoke.infoRequested
+					          << ", engine=" << m_smoke.engineDone << ", frames=" << m_smoke.framesDrawn << ")\n";
 					m_exitCode = 2;
 					m_host.terminate();
 				});
@@ -302,12 +262,12 @@ int EditorApp::run()
 	// 取り込みのスレッドを止めてから (結果は捨てる)、エンジン (とスワップチェーン) を終了し、ビューポートのウィンドウと WebView を破棄する
 	m_libraryWorker.stop();
 	m_render.stop();
-	m_previews.clear();
+	m_windows.previews.clear();
 	m_viewport.destroy();
-	m_viewportFrame.reset();
-	if (!m_smokeDir.empty()) {
+	m_windows.viewportFrame.reset();
+	if (!m_smoke.dir.empty()) {
 		std::error_code ec;
-		std::filesystem::remove_all(m_smokeDir, ec);
+		std::filesystem::remove_all(m_smoke.dir, ec);
 	}
 	return m_exitCode;
 }
@@ -320,7 +280,7 @@ void EditorApp::registerMethods()
 	b.registerMethod("ui.ready", [this](const Json&, Bridge::Reply r) {
 		r.ok({ { "protocol", k_ProtocolVersion } });
 		m_host.markReady();
-		m_uiReady = true;
+		m_smoke.uiReady = true;
 		checkSmokeTest();
 	});
 
@@ -340,16 +300,16 @@ void EditorApp::registerMethods()
 			{ "window",   { { "customFrame", m_host.customFrame() }, { "maximized", m_host.isMaximized() },
 			                { "devTools", m_options.devTools } } },
 		});
-		m_infoRequested = true;
+		m_smoke.infoRequested = true;
 		checkSmokeTest();
 	});
 
 	// ビューポートの矩形 (WebView のクライアント座標の CSS px) と devicePixelRatio。
 	// 物理ピクセルに直して子ウィンドウを動かす。描画スレッドはその大きさに合わせてスワップチェーンを作り直す
 	b.registerMethod("viewport.setRect", [this](const Json& p, Bridge::Reply r) {
-		if (m_viewportFrame || m_viewportBusy) {   // 別ウィンドウにしているあいだは、Web の矩形を覚えるだけ
+		if (m_windows.viewportFrame || m_windows.viewportBusy) {   // 別ウィンドウにしているあいだは、Web の矩形を覚えるだけ
 			const double d = p.value("dpr", 1.0);
-			m_viewportWebRect = { static_cast<int>(std::lround(p.at("x").get<double>() * d)), static_cast<int>(std::lround(p.at("y").get<double>() * d)),
+			m_windows.viewportWebRect = { static_cast<int>(std::lround(p.at("x").get<double>() * d)), static_cast<int>(std::lround(p.at("y").get<double>() * d)),
 			                      static_cast<int>(std::lround(p.at("width").get<double>() * d)), static_cast<int>(std::lround(p.at("height").get<double>() * d)),
 			                      p.value("visible", true) };
 			return r.ok({ { "width", m_viewport.width() }, { "height", m_viewport.height() }, { "visible", m_viewport.visible() }, { "floating", true } });
@@ -360,7 +320,7 @@ void EditorApp::registerMethods()
 		const int y  = static_cast<int>(std::lround(p.at("y").get<double>() * dpr));
 		const int x2 = static_cast<int>(std::lround((p.at("x").get<double>() + p.at("width").get<double>()) * dpr));
 		const int y2 = static_cast<int>(std::lround((p.at("y").get<double>() + p.at("height").get<double>()) * dpr));
-		m_viewportWebRect = { x, y, std::max(0, x2 - x), std::max(0, y2 - y), visible };
+		m_windows.viewportWebRect = { x, y, std::max(0, x2 - x), std::max(0, y2 - y), visible };
 		m_viewport.setRect(x, y, std::max(0, x2 - x), std::max(0, y2 - y), visible);
 		// Web のメニューなどが重なる部分 (WebView のクライアント座標の CSS px) をビューポートから切り抜く
 		std::vector<ViewportWindow::Hole> holes;
@@ -422,8 +382,8 @@ void EditorApp::onEngineInit(const RenderThread::InitResult& result)
 
 	const bool ok = result.ok;
 	m_host.post([this, ok] {
-		m_engineDone = true;
-		m_engineOk   = ok;
+		m_smoke.engineDone = true;
+		m_smoke.engineOk   = ok;
 		checkSmokeTest();
 	});
 }
@@ -459,7 +419,7 @@ void EditorApp::onStats(const RenderThread::FrameStats& s)
 	});
 	const uint64_t frames = s.frames;
 	m_host.post([this, frames] {
-		m_framesDrawn = frames;
+		m_smoke.framesDrawn = frames;
 		checkSmokeTest();
 	});
 }
