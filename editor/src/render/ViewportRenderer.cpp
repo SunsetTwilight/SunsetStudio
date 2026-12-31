@@ -9,7 +9,7 @@
 #include <chrono>
 #include <cmath>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -67,9 +67,9 @@ bool ViewportRenderer::init(GraphicsEngine& engine, ShaderLibrary& shaders, cons
 	m_root      = assetRoot;
 	m_graphFile = graphFile;
 	m_reportedPipelineErrors = m_reportedExecutorErrors = 0;
-	m_pipelines = std::make_unique<gfx::rg::PipelineLibrary>(engine, shaders);
+	m_pipelines = std::make_unique<Gfx::Rg::PipelineLibrary>(engine, shaders);
 	m_pipelines->setRoot(assetRoot);
-	m_executor  = std::make_unique<gfx::rg::Executor>(engine, *m_pipelines);
+	m_executor  = std::make_unique<Gfx::Rg::Executor>(engine, *m_pipelines);
 	m_options.bindingLayout = [this](const std::string& p) { return m_pipelines->bindingLayout(p); };
 
 	// ライトの種類 (M5-5): Lighting シェーダーが include する shaders/generated/lights.hlsli を先に書く
@@ -80,7 +80,7 @@ bool ViewportRenderer::init(GraphicsEngine& engine, ShaderLibrary& shaders, cons
 		}
 	}
 
-	m_graph = std::make_unique<gfx::rg::GraphAsset>(assetRoot / gfx::rg::pathFromUtf8(graphFile));
+	m_graph = std::make_unique<Gfx::Rg::GraphAsset>(assetRoot / Gfx::Rg::pathFromUtf8(graphFile));
 	if (!m_graph->load(m_options)) {
 		error = "ビューポートのグラフ (" + graphFile + ") を読めませんでした";
 		for (const auto& m : m_graph->messages()) {
@@ -189,7 +189,7 @@ void ViewportRenderer::shutdown(GraphicsEngine& engine)
 ViewportRenderer::PollResult ViewportRenderer::pollAssets()
 {
 	PollResult r;
-	const gfx::rg::PipelineLibrary::PollResult pr = m_pipelines->poll();
+	const Gfx::Rg::PipelineLibrary::PollResult pr = m_pipelines->poll();
 	r.reloadedPipelines = pr.reloaded;
 	r.failedPipelines   = pr.failed;
 	r.graphReloaded     = m_graph->poll(m_options);
@@ -268,7 +268,7 @@ bool ViewportRenderer::usePoints()
 		m_pointsDesc     = m_graph->desc();
 		m_pointsOk       = addResultPoints(m_pointsDesc, m_points, GfxFormat::B8G8R8A8_Unorm);   // ビューポートとオフスクリーンの形式
 		if (m_pointsOk) {
-			m_pointsCompiled = gfx::rg::compile(m_pointsDesc, m_options);
+			m_pointsCompiled = Gfx::Rg::compile(m_pointsDesc, m_options);
 			m_pointsOk       = m_pointsCompiled.ok;
 		}
 	}
@@ -328,11 +328,11 @@ void ViewportRenderer::render(GraphicsEngine& engine, IRenderTarget* rt, uint32_
 		}
 	}
 
-	gfx::rg::FrameInputs in;
+	Gfx::Rg::FrameInputs in;
 	in.width    = width;
 	in.height   = height;
 	in.provider = this;
-	in.imports["$backbuffer"] = gfx::rg::ImportedResource::fromRenderTarget(rt);
+	in.imports["$backbuffer"] = Gfx::Rg::ImportedResource::fromRenderTarget(rt);
 	importImages(engine, in);
 
 	ICommandBuffer* cb = engine.allocCommandBuffer();
@@ -349,7 +349,7 @@ void ViewportRenderer::render(GraphicsEngine& engine, IRenderTarget* rt, uint32_
 	if (m_unassignedOk && !(m_viewerOk && m_viewer.settings().enabled)) {
 		std::vector<std::string> graphLayers;
 		for (const auto& p : m_graph->desc().passes) {
-			if (p.enabled && p.content.kind == gfx::rg::ContentKind::DrawList && p.content.drawList.layer != k_ShadowPass &&
+			if (p.enabled && p.content.kind == Gfx::Rg::ContentKind::DrawList && p.content.drawList.layer != k_ShadowPass &&
 			    p.content.drawList.layer != k_GridLayer) {
 				graphLayers.push_back(p.content.drawList.layer);
 			}
@@ -402,7 +402,7 @@ void ViewportRenderer::setScene(GraphicsEngine& engine, const SceneDesc& scene)
 	updateObjects(engine);
 }
 
-void ViewportRenderer::setModel(GraphicsEngine& engine, const std::string& id, const sunset::asset::Model* model,
+void ViewportRenderer::setModel(GraphicsEngine& engine, const std::string& id, const Sunset::Asset::Model* model,
                                 std::vector<Json> imported)
 {
 	if (model) {
@@ -800,7 +800,7 @@ void ViewportRenderer::drawPreview(GraphicsEngine& engine, IRenderTarget* rt, ui
 	cb->release();
 }
 
-void ViewportRenderer::draw(const gfx::rg::DrawListQuery& query, const gfx::rg::DrawContext& ctx)
+void ViewportRenderer::draw(const Gfx::Rg::DrawListQuery& query, const Gfx::Rg::DrawContext& ctx)
 {
 	if (query.layer == k_GridLayer) {
 		ctx.cb->drawInstanced(6);   // y = 0 の大きな四角形 (assets/shaders/grid.vs.hlsl)
@@ -894,9 +894,9 @@ Json ViewportRenderer::describeNodeResources(const std::string& objectId)
 		layers.push_back(k_ShadowPass);
 	}
 	for (const std::string& layer : layers) {
-		const gfx::rg::PassDesc* pass = nullptr;
+		const Gfx::Rg::PassDesc* pass = nullptr;
 		for (const auto& p : m_graph->desc().passes) {
-			if (p.enabled && p.content.kind == gfx::rg::ContentKind::DrawList && p.content.drawList.layer == layer) {
+			if (p.enabled && p.content.kind == Gfx::Rg::ContentKind::DrawList && p.content.drawList.layer == layer) {
 				pass = &p;
 				break;
 			}
@@ -914,7 +914,7 @@ Json ViewportRenderer::describeNodeResources(const std::string& objectId)
 	return out;
 }
 
-void ViewportRenderer::importImages(GraphicsEngine& engine, gfx::rg::FrameInputs& in)
+void ViewportRenderer::importImages(GraphicsEngine& engine, Gfx::Rg::FrameInputs& in)
 {
 	if (m_imageRevision != m_graph->revision()) {
 		m_imageRevision = m_graph->revision();
@@ -922,7 +922,7 @@ void ViewportRenderer::importImages(GraphicsEngine& engine, gfx::rg::FrameInputs
 		const Json editor = Json::parse(m_graph->desc().editor, nullptr, false);
 		const Json images = editor.is_object() ? editor.value("images", Json::object()) : Json::object();
 		for (const auto& r : m_graph->desc().resources) {
-			if (r.kind != gfx::rg::ResourceKind::Imported || r.name.empty() || r.name[0] == '$') {
+			if (r.kind != Gfx::Rg::ResourceKind::Imported || r.name.empty() || r.name[0] == '$') {
 				continue;
 			}
 			// 画像の情報がなくても白を渡す (渡さないと、グラフ全体を描けない)
@@ -937,11 +937,11 @@ void ViewportRenderer::importImages(GraphicsEngine& engine, gfx::rg::FrameInputs
 		}
 	}
 	for (const GraphImage& g : m_images) {
-		in.imports[g.resource] = gfx::rg::ImportedResource::fromTexture(m_nodeRes.image(engine, g.asset, g.srgb));
+		in.imports[g.resource] = Gfx::Rg::ImportedResource::fromTexture(m_nodeRes.image(engine, g.asset, g.srgb));
 	}
 }
 
-BufferHandle ViewportRenderer::constants(const std::string& source, const gfx::rg::DrawContext& ctx)
+BufferHandle ViewportRenderer::constants(const std::string& source, const Gfx::Rg::DrawContext& ctx)
 {
 	if (source == "frame") {
 		if (ctx.view() == "shadow") {
@@ -968,7 +968,7 @@ BufferHandle ViewportRenderer::constants(const std::string& source, const gfx::r
 	return m_zeroCB;   // "zero" (つないでいない) と、知らない名前
 }
 
-BufferHandle ViewportRenderer::customConstants(const std::string& source, const gfx::rg::DrawContext& ctx)
+BufferHandle ViewportRenderer::customConstants(const std::string& source, const Gfx::Rg::DrawContext& ctx)
 {
 	const uint64_t rev = m_graph->revision();
 	if (m_constRevision != rev) {
@@ -1004,4 +1004,4 @@ BufferHandle ViewportRenderer::customConstants(const std::string& source, const 
 	c.generation = m_nodeRes.generation();
 	return c.buffer;
 }
-} // namespace studio
+} // namespace Studio

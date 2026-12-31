@@ -40,9 +40,9 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
-class ViewportRenderer final : public gfx::rg::IDrawListProvider
+class ViewportRenderer final : public Gfx::Rg::IDrawListProvider
 {
 public:
 	// 失敗したら false (error に理由)。graphFile は assetRoot からの相対パス
@@ -76,7 +76,7 @@ public:
 	void setScene(GraphicsEngine& engine, const SceneDesc& scene);
 	// 取り込んだモデルを入れる / 入れ替える (M5-3)。model が nullptr なら外す。
 	// imported はスロットごとの取り込んだ値 (services/NodeParams の importedValues。描画ノードのリソースの既定)
-	void setModel(GraphicsEngine& engine, const std::string& id, const sunset::asset::Model* model,
+	void setModel(GraphicsEngine& engine, const std::string& id, const Sunset::Asset::Model* model,
 	              std::vector<Json> imported = {});
 	LightSystem&   lights()        { return m_lights; }
 	NodeResources& nodeResources() { return m_nodeRes; }
@@ -109,10 +109,10 @@ public:
 	void            setPreviewPoints(std::vector<ResultPoint> points) { m_previewPoints = std::move(points); }
 	bool            viewerOk() const { return m_viewerOk; }
 
-	gfx::rg::GraphAsset&            graph()     { return *m_graph; }
-	gfx::rg::PipelineLibrary&       pipelines() { return *m_pipelines; }
-	gfx::rg::Executor&              executor()  { return *m_executor; }
-	const gfx::rg::CompileOptions&  compileOptions() const { return m_options; }
+	Gfx::Rg::GraphAsset&            graph()     { return *m_graph; }
+	Gfx::Rg::PipelineLibrary&       pipelines() { return *m_pipelines; }
+	Gfx::Rg::Executor&              executor()  { return *m_executor; }
+	const Gfx::Rg::CompileOptions&  compileOptions() const { return m_options; }
 	const std::filesystem::path&    assetRoot() const { return m_root; }
 	const std::string&              graphFile() const { return m_graphFile; }
 
@@ -123,15 +123,15 @@ public:
 	std::vector<std::string> takeNewErrors();
 
 	// ---- IDrawListProvider ----
-	void         draw(const gfx::rg::DrawListQuery& query, const gfx::rg::DrawContext& ctx) override;
-	BufferHandle constants(const std::string& source, const gfx::rg::DrawContext& ctx) override;
+	void         draw(const Gfx::Rg::DrawListQuery& query, const Gfx::Rg::DrawContext& ctx) override;
+	BufferHandle constants(const std::string& source, const Gfx::Rg::DrawContext& ctx) override;
 
 	// パイプラインのレイアウトを変えた (物体ごとのリソースを調べ直す)
 	void invalidateResources() { m_nodeRes.invalidate(); }
 
 private:
 	// 自作の定数のノード: "const:<名前>@b<番号>"。値はグラフの editor.constants.<名前>.values (変数名で合わせる)
-	BufferHandle customConstants(const std::string& source, const gfx::rg::DrawContext& ctx);
+	BufferHandle customConstants(const std::string& source, const Gfx::Rg::DrawContext& ctx);
 
 	// 1 回の描画 (立方体、またはモデルの (ノード, サブメッシュ))
 	struct DrawItem
@@ -163,10 +163,10 @@ private:
 
 	std::filesystem::path                     m_root;
 	std::string                               m_graphFile;
-	std::unique_ptr<gfx::rg::PipelineLibrary> m_pipelines;
-	std::unique_ptr<gfx::rg::Executor>        m_executor;
-	std::unique_ptr<gfx::rg::GraphAsset>      m_graph;
-	gfx::rg::CompileOptions                   m_options;
+	std::unique_ptr<Gfx::Rg::PipelineLibrary> m_pipelines;
+	std::unique_ptr<Gfx::Rg::Executor>        m_executor;
+	std::unique_ptr<Gfx::Rg::GraphAsset>      m_graph;
+	Gfx::Rg::CompileOptions                   m_options;
 
 	ResourceViewer      m_viewer;
 	// 途中の時点の写しを取るグラフ (見ているときだけ。グラフか時点が変わったら作り直す)
@@ -174,8 +174,8 @@ private:
 	std::vector<ResultPoint>  m_previewPoints, m_points;
 	uint64_t                  m_pointsRevision = 0;
 	bool                      m_pointsOk = false;
-	gfx::rg::GraphDesc        m_pointsDesc;
-	gfx::rg::CompiledGraph    m_pointsCompiled;
+	Gfx::Rg::GraphDesc        m_pointsDesc;
+	Gfx::Rg::CompiledGraph    m_pointsCompiled;
 	bool                m_viewerOk = false;
 	SelectionOutline    m_outline;
 	bool                m_outlineOk = false;
@@ -211,7 +211,7 @@ private:
 	struct CustomCB { BufferHandle buffer; uint32_t size = 0; uint64_t revision = 0, generation = 0; };
 	std::map<std::string, CustomCB> m_customCBs;   // パイプライン + source
 	// グラフのリソースに指定した画像 (editor.images) を渡す
-	void importImages(GraphicsEngine& engine, gfx::rg::FrameInputs& in);
+	void importImages(GraphicsEngine& engine, Gfx::Rg::FrameInputs& in);
 	struct GraphImage { std::string resource, asset; bool srgb = true; };
 	std::vector<GraphImage> m_images;
 	uint64_t                m_imageRevision = ~0ull;
@@ -222,4 +222,4 @@ private:
 	size_t              m_reportedPipelineErrors = 0;
 	size_t              m_reportedExecutorErrors = 0;
 };
-} // namespace studio
+} // namespace Studio

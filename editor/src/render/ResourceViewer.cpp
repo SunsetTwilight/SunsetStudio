@@ -9,7 +9,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -201,7 +201,7 @@ std::string ResourceViewer::label(const Settings& s)
 	return s.after.empty() ? name : name + " (" + (s.group.empty() ? s.after : s.group) + " の時点)";
 }
 
-bool ResourceViewer::draw(GraphicsEngine& engine, ICommandBuffer* cb, const gfx::rg::Executor& executor, const Settings& settings,
+bool ResourceViewer::draw(GraphicsEngine& engine, ICommandBuffer* cb, const Gfx::Rg::Executor& executor, const Settings& settings,
                           ViewCache& cache, IRenderTarget* rt, uint32_t w, uint32_t h, float zNear, float zFar,
                           std::string& status, DrawInfo* info)
 {
@@ -209,14 +209,14 @@ bool ResourceViewer::draw(GraphicsEngine& engine, ICommandBuffer* cb, const gfx:
 	if (!cb || !rt || w == 0 || h == 0) {
 		return false;
 	}
-	gfx::rg::RecordedTexture tex;
+	Gfx::Rg::RecordedTexture tex;
 	if (settings.resource.empty()) {
 		return status = "表示するリソースを選んでください", false;
 	}
 	if (!executor.recordedTexture(settings.after.empty() ? settings.resource : resultPointName(point(settings)), tex)) {
 		return status = "'" + label(settings) + "' はこのフレームで使われていないか、グラフのテクスチャではありません", false;
 	}
-	if (tex.dimension != gfx::rg::TextureDimension::Tex2D || tex.layers != 1) {
+	if (tex.dimension != Gfx::Rg::TextureDimension::Tex2D || tex.layers != 1) {
 		return status = "配列 / キューブ / 3D のテクスチャはまだ表示できません", false;
 	}
 	if (tex.samples > 1) {
@@ -285,7 +285,7 @@ bool ResourceViewer::draw(GraphicsEngine& engine, ICommandBuffer* cb, const gfx:
 	return true;
 }
 
-void ResourceViewer::record(GraphicsEngine& engine, ICommandBuffer* cb, const gfx::rg::Executor& executor,
+void ResourceViewer::record(GraphicsEngine& engine, ICommandBuffer* cb, const Gfx::Rg::Executor& executor,
                             IRenderTarget* rt, uint32_t w, uint32_t h, int cursorX, int cursorY, float zNear, float zFar)
 {
 	++m_frame;
@@ -364,4 +364,4 @@ ResourceViewer::Probe ResourceViewer::takeProbe(GraphicsEngine& engine)
 	}
 	return best;
 }
-} // namespace studio
+} // namespace Studio

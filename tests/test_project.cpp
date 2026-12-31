@@ -9,7 +9,7 @@
 #include <filesystem>
 #include <fstream>
 
-using namespace studio;
+using namespace Studio;
 namespace fs = std::filesystem;
 
 namespace

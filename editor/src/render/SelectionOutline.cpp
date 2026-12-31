@@ -5,7 +5,7 @@
 
 #include <algorithm>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -114,4 +114,4 @@ void SelectionOutline::record(ICommandBuffer* cb, IRenderTarget* rt, uint32_t w,
 	cb->drawInstanced(24);
 	cb->endEvent();
 }
-} // namespace studio
+} // namespace Studio

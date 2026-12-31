@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <fstream>
 
-using namespace studio;
+using namespace Studio;
 namespace fs = std::filesystem;
 
 namespace
@@ -52,7 +52,7 @@ TEST_CASE("ライブラリ: OBJ をコピーで取り込み、.mtl とテクス�
 	writeText(src / "tex" / "red.tga", tga());
 
 	ProjectAssets lib;
-	sunset::asset::Diagnostics diag;
+	Sunset::Asset::Diagnostics diag;
 	lib.open(project, diag);
 	REQUIRE(lib.isOpen());
 	CHECK(fs::is_directory(project / "assets"));
@@ -83,7 +83,7 @@ TEST_CASE("ライブラリ: OBJ をコピーで取り込み、.mtl とテクス�
 	CHECK(r2.id != r.id);
 
 	// モデルを読む (キャッシュに入れる)
-	const sunset::asset::AssetRecord* rec = lib.find(r.id);
+	const Sunset::Asset::AssetRecord* rec = lib.find(r.id);
 	REQUIRE(rec);
 	const auto model = lib.loadModel(*rec, lib.cacheDir(), diag);
 	const std::string firstError = diag.errors.empty() ? std::string() : diag.errors[0];
@@ -97,9 +97,9 @@ TEST_CASE("ライブラリ: OBJ をコピーで取り込み、.mtl とテクス�
 	}
 
 	// テクスチャはモデルとして読めない
-	const sunset::asset::AssetRecord* texRec = lib.database().findByPath("box/tex/red.tga");
+	const Sunset::Asset::AssetRecord* texRec = lib.database().findByPath("box/tex/red.tga");
 	REQUIRE(texRec);
-	sunset::asset::Diagnostics texDiag;
+	Sunset::Asset::Diagnostics texDiag;
 	CHECK_FALSE(lib.loadModel(*texRec, lib.cacheDir(), texDiag));
 	CHECK_FALSE(texDiag.ok());
 
@@ -120,7 +120,7 @@ TEST_CASE("ライブラリ: 外部のファイルを参照する (コピーし�
 	const fs::path src = freshDir("studio_lib_ext_src"), project = freshDir("studio_lib_ext_project");
 	writeText(src / "tri.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
 	ProjectAssets lib;
-	sunset::asset::Diagnostics diag;
+	Sunset::Asset::Diagnostics diag;
 	lib.open(project, diag);
 	ProjectAssets::ImportResult r;
 	std::string error;

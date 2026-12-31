@@ -2,11 +2,11 @@
 
 #include <algorithm>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
-using namespace gfx::rg;
+using namespace Gfx::Rg;
 
 bool isTarget(const PassResourceRef& r) { return r.as == Access::RTV || r.as == Access::DSV; }
 bool sameRange(const PassResourceRef& a, const PassResourceRef& b) { return a.res == b.res && a.mip == b.mip && a.slice == b.slice; }
@@ -179,4 +179,4 @@ TargetSharing shareTargets(const GraphDesc& before, GraphDesc& graph)
 	keepEarlierResults(graph, out);
 	return out;
 }
-} // namespace studio
+} // namespace Studio

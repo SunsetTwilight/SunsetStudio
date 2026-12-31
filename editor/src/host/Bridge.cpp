@@ -6,7 +6,7 @@
 #include <atomic>
 #include <exception>
 
-namespace studio
+namespace Studio
 {
 // 1 回の呼び出しの返答の状態。最初の ok / error だけを送る
 struct Bridge::Reply::State
@@ -130,4 +130,4 @@ void Bridge::dispatch(const std::string& id, const std::string& argsJson, const 
 		reply.error(BridgeError::Internal, e.what());
 	}
 }
-} // namespace studio
+} // namespace Studio

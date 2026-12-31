@@ -26,7 +26,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 using Json = nlohmann::json;
 
@@ -73,4 +73,4 @@ std::vector<float> packLightParams(const LightTypeDef& t, const Json& values, st
 // gShadowViewProj)、ライトの配列)。types は名前の順に並べたもの (番号 = 並びの位置)。
 // 関数のファイルは include する (パスは生成したファイルからの相対: "../../lights/<種類>.light.hlsl")
 std::string generateLightsHlsli(const std::vector<LightTypeDef>& types);
-} // namespace studio
+} // namespace Studio

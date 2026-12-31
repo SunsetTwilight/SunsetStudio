@@ -15,7 +15,7 @@
 
 #include <string>
 
-namespace studio
+namespace Studio
 {
 class SelectionOutline
 {
@@ -32,4 +32,4 @@ private:
 	BindingLayoutHandle m_layout;
 	PipelineHandle      m_pipe;
 };
-} // namespace studio
+} // namespace Studio

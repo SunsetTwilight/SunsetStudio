@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 class LightSystem
 {
@@ -77,4 +77,4 @@ private:
 	std::set<std::string>                                    m_reported;
 	std::chrono::steady_clock::time_point                    m_lastPoll {};
 };
-} // namespace studio
+} // namespace Studio

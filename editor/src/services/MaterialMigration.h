@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 struct MaterialMigrationPlan
 {
@@ -38,4 +38,4 @@ MaterialMigrationPlan planMaterialRemoval(const std::filesystem::path& root, con
 // 書く。書いたファイルを written に入れる。失敗したら false (error に理由。途中まで書いたものはそのまま)
 bool applyMaterialRemoval(const std::filesystem::path& root, const MaterialMigrationPlan& plan,
                           std::vector<std::string>& written, std::string& error);
-} // namespace studio
+} // namespace Studio

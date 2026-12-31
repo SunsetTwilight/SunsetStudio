@@ -17,27 +17,27 @@
 
 #include "gfx/rendergraph/GraphJson.h"
 
-namespace studio
+namespace Studio
 {
 namespace
 {
 // エディターの中のパイプラインのアセットが、ファイルと違うか (読めないファイルは違うとみなさない)
 bool pipelineDiffers(ViewportRenderer& scene, const std::string& id)
 {
-	const gfx::rg::PipelineAsset* current = scene.pipelines().asset(id);
+	const Gfx::Rg::PipelineAsset* current = scene.pipelines().asset(id);
 	if (!current) {
 		return false;
 	}
 	std::string text;
-	if (!gfx::rg::readTextFile(scene.assetRoot() / gfx::rg::pathFromUtf8(id), text)) {
+	if (!Gfx::Rg::readTextFile(scene.assetRoot() / Gfx::Rg::pathFromUtf8(id), text)) {
 		return true;   // ファイルが消えた
 	}
 	GfxJson json;
-	gfx::rg::PipelineAsset onDisk;
-	if (!gfxJsonParse(text, json) || !gfx::rg::pipelineAssetFromJson(json, onDisk)) {
+	Gfx::Rg::PipelineAsset onDisk;
+	if (!gfxJsonParse(text, json) || !Gfx::Rg::pipelineAssetFromJson(json, onDisk)) {
 		return false;
 	}
-	return gfxJsonStringify(gfx::rg::pipelineAssetToJson(*current)) != gfxJsonStringify(gfx::rg::pipelineAssetToJson(onDisk));
+	return gfxJsonStringify(Gfx::Rg::pipelineAssetToJson(*current)) != gfxJsonStringify(Gfx::Rg::pipelineAssetToJson(onDisk));
 }
 
 bool graphDiffers(ViewportRenderer& scene)
@@ -46,14 +46,14 @@ bool graphDiffers(ViewportRenderer& scene)
 		return false;
 	}
 	std::string text;
-	if (!gfx::rg::readTextFile(scene.graph().file(), text)) {
+	if (!Gfx::Rg::readTextFile(scene.graph().file(), text)) {
 		return true;
 	}
-	gfx::rg::GraphDesc onDisk;
-	if (!gfx::rg::graphFromString(text, onDisk)) {
+	Gfx::Rg::GraphDesc onDisk;
+	if (!Gfx::Rg::graphFromString(text, onDisk)) {
 		return false;
 	}
-	return gfx::rg::graphToString(scene.graph().desc()) != gfx::rg::graphToString(onDisk);
+	return Gfx::Rg::graphToString(scene.graph().desc()) != Gfx::Rg::graphToString(onDisk);
 }
 } // namespace
 
@@ -193,4 +193,4 @@ void EditorApp::registerSaveMethods()
 		});
 	});
 }
-} // namespace studio
+} // namespace Studio

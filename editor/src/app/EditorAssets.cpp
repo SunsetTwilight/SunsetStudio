@@ -22,7 +22,7 @@
 #include <memory>
 #include <thread>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -100,7 +100,7 @@ void EditorApp::onShaderStatus(const std::string& enginePath, bool ok, const std
 	if (!m_project) {
 		return;
 	}
-	const std::string rel = assetRelativePath(m_project->assetRoot(), gfx::rg::pathFromUtf8(enginePath));
+	const std::string rel = assetRelativePath(m_project->assetRoot(), Gfx::Rg::pathFromUtf8(enginePath));
 	if (rel.empty()) {
 		return;
 	}
@@ -155,7 +155,7 @@ void EditorApp::registerAssetMethods()
 			return;
 		}
 		std::string text;
-		if (!gfx::rg::readTextFile(file, text)) {
+		if (!Gfx::Rg::readTextFile(file, text)) {
 			return r.error(BridgeError::InvalidParams, "ファイルを読めません: " + rel);
 		}
 		r.ok({ { "path", rel }, { "text", text } });
@@ -177,7 +177,7 @@ void EditorApp::registerAssetMethods()
 		}
 		std::filesystem::create_directories(file.parent_path(), ec);
 		std::string error;
-		if (!gfx::rg::writeTextFileAtomic(file, p.at("text").get<std::string>(), &error)) {
+		if (!Gfx::Rg::writeTextFileAtomic(file, p.at("text").get<std::string>(), &error)) {
 			return r.error(BridgeError::Internal, "保存できません: " + rel + (error.empty() ? "" : " (" + error + ")"));
 		}
 		log("info", "asset", "保存しました: " + rel);
@@ -217,16 +217,16 @@ void EditorApp::registerAssetMethods()
 		const AssetTemplate* tmpl = findAssetTemplate(p.value("template", std::string()));
 		if (tmpl && (tmpl->stage == "ps" || tmpl->stage == "cs")) {
 			io = ioPathFor(rel);
-			const auto ioFile = m_project->assetRoot() / gfx::rg::pathFromUtf8(io);
+			const auto ioFile = m_project->assetRoot() / Gfx::Rg::pathFromUtf8(io);
 			const bool mesh   = tmpl->id == "shader.draw.ps" || tmpl->id == "shader.raster.ps";
 			const IoSplit s   = splitShaderIo(text, "", io.substr(io.rfind('/') + 1), "main", tmpl->stage == "ps", mesh, { "b0", "b1", "b2" });
-			if (s.ok && !std::filesystem::exists(ioFile, ec) && gfx::rg::writeTextFileAtomic(ioFile, s.io, &error)) {
+			if (s.ok && !std::filesystem::exists(ioFile, ec) && Gfx::Rg::writeTextFileAtomic(ioFile, s.io, &error)) {
 				text = s.shader;
 			} else {
 				io.clear();
 			}
 		}
-		if (!gfx::rg::writeTextFileAtomic(file, text, &error)) {
+		if (!Gfx::Rg::writeTextFileAtomic(file, text, &error)) {
 			return r.error(BridgeError::Internal, "作れません: " + rel + (error.empty() ? "" : " (" + error + ")"));
 		}
 		log("info", "asset", "作りました: " + rel);
@@ -263,7 +263,7 @@ void EditorApp::registerAssetMethods()
 		std::string text;
 		if (p.contains("text") && p.at("text").is_string()) {
 			text = p.at("text").get<std::string>();
-		} else if (!gfx::rg::readTextFile(file, text)) {
+		} else if (!Gfx::Rg::readTextFile(file, text)) {
 			return r.error(BridgeError::InvalidParams, "ファイルを読めません: " + rel);
 		}
 		std::string stage = p.value("stage", guessShaderStage(rel));
@@ -313,8 +313,8 @@ void EditorApp::registerAssetMethods()
 			}
 			Json list = Json::array();
 			for (const std::string& id : scene->pipelineFiles()) {
-				if (const gfx::rg::PipelineAsset* a = scene->pipelines().asset(id)) {
-					const std::pair<const char*, const gfx::rg::ShaderStageAsset*> stages[] = { { "vs", &a->vs }, { "ps", &a->ps }, { "cs", &a->cs } };
+				if (const Gfx::Rg::PipelineAsset* a = scene->pipelines().asset(id)) {
+					const std::pair<const char*, const Gfx::Rg::ShaderStageAsset*> stages[] = { { "vs", &a->vs }, { "ps", &a->ps }, { "cs", &a->cs } };
 					for (const auto& st : stages) {
 						if (st.second->file == path) {
 							list.push_back({ { "pipeline", id }, { "stage", st.first }, { "entry", st.second->entry }, { "profile", st.second->profile } });
@@ -334,4 +334,4 @@ void EditorApp::registerAssetMethods()
 		r.ok({ { "errors", list } });
 	});
 }
-} // namespace studio
+} // namespace Studio

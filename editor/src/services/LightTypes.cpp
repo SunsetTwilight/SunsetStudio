@@ -7,7 +7,7 @@
 #include <cctype>
 #include <sstream>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -253,4 +253,4 @@ std::string generateLightsHlsli(const std::vector<LightTypeDef>& types)
 	o << "\tdefault: return kNoLight;\n\t}\n}\n\n#endif\n";
 	return o.str();
 }
-} // namespace studio
+} // namespace Studio

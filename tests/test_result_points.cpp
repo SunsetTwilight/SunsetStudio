@@ -7,8 +7,8 @@
 #include "gfx/rendergraph/Compiler.h"
 #include "gfx/rendergraph/GraphJson.h"
 
-using namespace studio;
-using namespace gfx::rg;
+using namespace Studio;
+using namespace Gfx::Rg;
 
 namespace
 {

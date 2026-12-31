@@ -21,7 +21,7 @@
 #include <functional>
 #include <mutex>
 
-namespace studio
+namespace Studio
 {
 // 前回の takeInput から積もったカメラの入力 (ピクセル / ホイールの段数)
 struct CameraInput
@@ -120,4 +120,4 @@ private:
 	std::mutex  m_inputMutex;
 	CameraInput m_input;
 };
-} // namespace studio
+} // namespace Studio

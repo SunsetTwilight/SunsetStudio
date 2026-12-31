@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 struct ResultPoint
 {
@@ -26,5 +26,5 @@ std::string resultPointName(const ResultPoint& p);
 bool        isResultPointName(const std::string& name);
 
 // graph に、写しを取るパスを足す。パスかリソースがないものは飛ばす。1 つでも足したら true
-bool addResultPoints(gfx::rg::GraphDesc& graph, const std::vector<ResultPoint>& points, GfxFormat backbuffer);
-} // namespace studio
+bool addResultPoints(Gfx::Rg::GraphDesc& graph, const std::vector<ResultPoint>& points, GfxFormat backbuffer);
+} // namespace Studio

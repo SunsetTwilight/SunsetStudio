@@ -26,7 +26,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 using Json = nlohmann::json;
 
@@ -84,4 +84,4 @@ private:
 	mutable std::mutex             m_mutex;
 	std::map<std::string, Handler> m_handlers;
 };
-} // namespace studio
+} // namespace Studio

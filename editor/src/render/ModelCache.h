@@ -19,7 +19,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 // 頂点の形 (pipelines/materials/*.json の inputLayout と合わせる): POSITION, NORMAL, TANGENT (w = 従法線の向き), TEXCOORD0
 struct MeshVertex
@@ -55,7 +55,7 @@ public:
 	};
 
 	// id のモデルを (作り直して) 入れる。バッファを作れなければ false (error に理由)
-	bool set(GraphicsEngine& engine, const std::string& id, const sunset::asset::Model& model, std::string& error);
+	bool set(GraphicsEngine& engine, const std::string& id, const Sunset::Asset::Model& model, std::string& error);
 	void remove(GraphicsEngine& engine, const std::string& id);
 	void clear(GraphicsEngine& engine);
 	const Gpu* find(const std::string& id) const;
@@ -64,4 +64,4 @@ private:
 	static void destroy(GraphicsEngine& engine, Gpu& gpu);
 	std::unordered_map<std::string, Gpu> m_models;
 };
-} // namespace studio
+} // namespace Studio

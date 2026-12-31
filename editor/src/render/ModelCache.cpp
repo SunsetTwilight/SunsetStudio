@@ -5,14 +5,14 @@
 
 #include <algorithm>
 
-namespace studio
+namespace Studio
 {
 
-bool ModelCache::set(GraphicsEngine& engine, const std::string& id, const sunset::asset::Model& model, std::string& error)
+bool ModelCache::set(GraphicsEngine& engine, const std::string& id, const Sunset::Asset::Model& model, std::string& error)
 {
 	remove(engine, id);
 	Gpu gpu;
-	for (const sunset::asset::ModelMesh& m : model.meshes) {
+	for (const Sunset::Asset::ModelMesh& m : model.meshes) {
 		Mesh mesh;
 		if (m.vertexCount > 0 && !m.indices.empty()) {
 			std::vector<MeshVertex> vertices(m.vertexCount);
@@ -52,14 +52,14 @@ bool ModelCache::set(GraphicsEngine& engine, const std::string& id, const sunset
 	}
 
 	// メッシュを持つノードごとに、サブメッシュを描く
-	const std::vector<std::array<float, 16>> world = sunset::asset::nodeWorldMatrices(model);
+	const std::vector<std::array<float, 16>> world = Sunset::Asset::nodeWorldMatrices(model);
 	for (size_t n = 0; n < model.nodes.size(); ++n) {
 		const int32_t mi = model.nodes[n].mesh;
 		if (mi < 0 || static_cast<size_t>(mi) >= model.meshes.size() || !gpu.meshes[static_cast<size_t>(mi)].vb.valid()) {
 			continue;
 		}
-		const sunset::asset::ModelMesh& m = model.meshes[static_cast<size_t>(mi)];
-		for (const sunset::asset::SubMesh& sm : m.submeshes) {
+		const Sunset::Asset::ModelMesh& m = model.meshes[static_cast<size_t>(mi)];
+		for (const Sunset::Asset::SubMesh& sm : m.submeshes) {
 			if (sm.indexCount == 0) {
 				continue;
 			}
@@ -121,4 +121,4 @@ void ModelCache::destroy(GraphicsEngine& engine, Gpu& gpu)
 	gpu.meshes.clear();
 	gpu.draws.clear();
 }
-} // namespace studio
+} // namespace Studio

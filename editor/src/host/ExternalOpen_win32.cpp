@@ -12,7 +12,7 @@
 #include <windows.h>
 #include <shellapi.h>
 
-namespace studio
+namespace Studio
 {
 bool openWithDefaultApp(const std::filesystem::path& file, std::string& error)
 {
@@ -53,4 +53,4 @@ bool openInVSCode(const std::filesystem::path& file, int line, std::string& erro
 	}
 	return true;
 }
-} // namespace studio
+} // namespace Studio

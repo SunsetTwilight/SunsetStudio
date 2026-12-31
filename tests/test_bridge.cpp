@@ -10,9 +10,9 @@
 #include <thread>
 #include <vector>
 
-using studio::Bridge;
-using studio::BridgeError;
-using studio::Json;
+using Studio::Bridge;
+using Studio::BridgeError;
+using Studio::Json;
 
 namespace
 {

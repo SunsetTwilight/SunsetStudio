@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <regex>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -375,4 +375,4 @@ bool ensureLayout(GfxBindingLayoutDesc& l, const std::vector<ShaderDecl>& decls,
 	}
 	return changed;
 }
-} // namespace studio
+} // namespace Studio

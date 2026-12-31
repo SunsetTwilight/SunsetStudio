@@ -7,7 +7,7 @@
 
 #include <windows.h>
 
-namespace studio
+namespace Studio
 {
 void RenderThread::start(Config config, Callbacks callbacks)
 {
@@ -599,4 +599,4 @@ void RenderThread::threadMain(Config config, Callbacks callbacks)
 	m_previews.clear();
 	engine.shutdown();
 }
-} // namespace studio
+} // namespace Studio

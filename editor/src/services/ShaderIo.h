@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 bool isIoFile(const std::string& path);
 // "shaders/lighting.ps.hlsl" → "shaders/lighting.io.hlsli"
@@ -54,4 +54,4 @@ bool ensureLayout(GfxBindingLayoutDesc& layout, const std::vector<ShaderDecl>& d
 
 // 未接続のサンプラー: Linear / Wrap (SamplerComparisonState なら比較、範囲の外は 1)
 GfxStaticSamplerDesc defaultSampler(const ShaderDecl& decl);
-} // namespace studio
+} // namespace Studio

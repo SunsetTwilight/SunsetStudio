@@ -3,7 +3,7 @@
 
 #include "services/ShaderIo.h"
 
-using namespace studio;
+using namespace Studio;
 
 namespace
 {

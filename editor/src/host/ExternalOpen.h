@@ -9,11 +9,11 @@
 #include <filesystem>
 #include <string>
 
-namespace studio
+namespace Studio
 {
 // OS の既定のアプリで開く。関連付けがなければ false (error に理由)
 bool openWithDefaultApp(const std::filesystem::path& file, std::string& error);
 
 // VS Code (PATH の code コマンド) で開く。line > 0 ならその行へ移る。code がなければ false
 bool openInVSCode(const std::filesystem::path& file, int line, std::string& error);
-} // namespace studio
+} // namespace Studio

@@ -17,7 +17,7 @@
 #include <iterator>
 #include <sstream>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -406,4 +406,4 @@ intptr_t __stdcall WebHost::topLevelSubclass(void* hwnd, unsigned msg, uintptr_t
 	}
 	return DefSubclassProc(h, msg, wp, lp);
 }
-} // namespace studio
+} // namespace Studio

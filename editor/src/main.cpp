@@ -40,7 +40,7 @@ std::filesystem::path executableDir()
 
 int main(int argc, char** argv)
 {
-	studio::EditorOptions options = studio::EditorOptions::fromEnvironment(argc, argv);
+	Studio::EditorOptions options = Studio::EditorOptions::fromEnvironment(argc, argv);
 	const std::filesystem::path exeDir = executableDir();
 	options.uiIndex = exeDir / "ui" / "index.html";
 	options.templateRoot = exeDir / "templates";
@@ -68,6 +68,6 @@ int main(int argc, char** argv)
 		LocalFree(wargv);
 	}
 
-	studio::EditorApp app(std::move(options));
+	Studio::EditorApp app(std::move(options));
 	return app.run();
 }

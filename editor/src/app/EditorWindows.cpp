@@ -16,7 +16,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -337,4 +337,4 @@ void EditorApp::registerWindowMethods()
 		});
 	});
 }
-} // namespace studio
+} // namespace Studio

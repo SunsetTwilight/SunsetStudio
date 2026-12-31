@@ -10,7 +10,7 @@
 #include <limits>
 #include <unordered_map>
 
-namespace studio
+namespace Studio
 {
 const SceneObject* SceneDesc::find(const std::string& id) const
 {
@@ -723,4 +723,4 @@ const Json& slotNodeParams(const SceneObject& o, const std::string& slot, const 
 	const auto it = s->second.find(layer);
 	return it != s->second.end() ? it->second : none;
 }
-} // namespace studio
+} // namespace Studio

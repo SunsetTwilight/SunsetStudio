@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 class GizmoOverlay
 {
@@ -33,4 +33,4 @@ private:
 	PipelineHandle      m_pipe;
 	BufferHandle        m_cb;
 };
-} // namespace studio
+} // namespace Studio

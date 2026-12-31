@@ -6,7 +6,7 @@
 
 #include <cmath>
 
-using namespace studio;
+using namespace Studio;
 
 namespace
 {

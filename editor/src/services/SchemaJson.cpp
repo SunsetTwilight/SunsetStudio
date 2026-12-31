@@ -7,7 +7,7 @@
 #include <set>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -103,4 +103,4 @@ ApplyResult applyJson(const GfxStructInfo* si, const Json& json, void* obj)
 	}
 	return result;
 }
-} // namespace studio
+} // namespace Studio

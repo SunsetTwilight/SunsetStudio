@@ -8,10 +8,10 @@
 
 #include <algorithm>
 
-namespace studio
+namespace Studio
 {
 namespace fs = std::filesystem;
-namespace sa = sunset::asset;
+namespace sa = Sunset::Asset;
 
 namespace
 {
@@ -280,4 +280,4 @@ const sa::AssetRecord* ProjectAssets::findReferenced(const sa::AssetRecord& mode
 	}
 	return nullptr;
 }
-} // namespace studio
+} // namespace Studio

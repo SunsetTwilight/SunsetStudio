@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 using Json = nlohmann::json;
 
@@ -78,4 +78,4 @@ Json importedValues(const ImportedSlot& slot);
 
 // 決まった値: imported (取り込んだ値。null 可) → object → slot の順に、変数ごとに上書きする
 Json mergeNodeParams(const Json& imported, const Json& object, const Json& slot);
-} // namespace studio
+} // namespace Studio

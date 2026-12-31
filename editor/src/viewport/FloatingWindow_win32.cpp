@@ -10,7 +10,7 @@
 
 #include <algorithm>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -206,4 +206,4 @@ intptr_t FloatingWindow::handleMessage(unsigned msg, uintptr_t, intptr_t lp, boo
 	handled = false;
 	return 0;
 }
-} // namespace studio
+} // namespace Studio

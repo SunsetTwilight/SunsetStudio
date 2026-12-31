@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 // シェーダーのリソースの宣言 (t / u / b / s レジスタ)
 struct ShaderDecl
@@ -87,4 +87,4 @@ std::string insertResourceDecl(const std::string& text, const std::string& declL
 // SV_Target のメンバーを、SV_Target のメンバーを持つ構造体に足す。構造体がなければ nullopt (手で直す)
 std::optional<std::string> insertTargetMember(const std::string& text, const std::string& type, const std::string& name, uint32_t index,
                                               int* insertedLine = nullptr);
-} // namespace studio
+} // namespace Studio

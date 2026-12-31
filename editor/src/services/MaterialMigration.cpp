@@ -8,7 +8,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace studio
+namespace Studio
 {
 namespace fs = std::filesystem;
 using Json   = nlohmann::json;
@@ -93,4 +93,4 @@ bool applyMaterialRemoval(const fs::path& root, const MaterialMigrationPlan& pla
 	}
 	return true;
 }
-} // namespace studio
+} // namespace Studio

@@ -27,7 +27,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 class ProjectAssets
 {
@@ -35,7 +35,7 @@ public:
 	ProjectAssets();
 
 	// projectDir/assets と projectDir/Cache/assets を使う (assets/ がなければ作る)。scan もする
-	void open(const std::filesystem::path& projectDir, sunset::asset::Diagnostics& diag);
+	void open(const std::filesystem::path& projectDir, Sunset::Asset::Diagnostics& diag);
 	void close();
 	bool isOpen() const { return !m_root.empty(); }
 
@@ -43,10 +43,10 @@ public:
 	const std::filesystem::path& cacheDir() const { return m_cache; }
 
 	// assets/ を走査し直す (.meta のないファイルには作る)
-	sunset::asset::AssetDatabase::ScanResult rescan(sunset::asset::Diagnostics& diag);
+	Sunset::Asset::AssetDatabase::ScanResult rescan(Sunset::Asset::Diagnostics& diag);
 
-	const sunset::asset::AssetDatabase& database() const { return *m_db; }
-	const sunset::asset::AssetRecord*   find(const std::string& id) const;
+	const Sunset::Asset::AssetDatabase& database() const { return *m_db; }
+	const Sunset::Asset::AssetRecord*   find(const std::string& id) const;
 
 	// 一覧 (UI 用): [{ id, path, importer, external, source?, missing, cached }]。パスの順
 	nlohmann::json listJson() const;
@@ -66,25 +66,25 @@ public:
 
 	// モデルを読む (キャッシュが古ければ取り込み直す)。record と cacheDir はコピーしたものを渡す。
 	// 失敗したら nullptr (diag に理由)。どのスレッドから呼んでもよい (同じ ID を同時に読まないこと。取り込みの登録だけを使う)
-	std::shared_ptr<const sunset::asset::Model> loadModel(const sunset::asset::AssetRecord& record,
+	std::shared_ptr<const Sunset::Asset::Model> loadModel(const Sunset::Asset::AssetRecord& record,
 	                                                       const std::filesystem::path& cacheDir,
-	                                                       sunset::asset::Diagnostics& diag) const;
+	                                                       Sunset::Asset::Diagnostics& diag) const;
 
 	// テクスチャを読む (loadModel と同じく、どのスレッドから呼んでもよい)
-	std::shared_ptr<const sunset::asset::Texture> loadTexture(const sunset::asset::AssetRecord& record,
+	std::shared_ptr<const Sunset::Asset::Texture> loadTexture(const Sunset::Asset::AssetRecord& record,
 	                                                           const std::filesystem::path& cacheDir,
-	                                                           sunset::asset::Diagnostics& diag) const;
+	                                                           Sunset::Asset::Diagnostics& diag) const;
 
 	// モデルが参照しているファイル (元のファイルからの相対パス) のアセット。なければ nullptr
-	const sunset::asset::AssetRecord* findReferenced(const sunset::asset::AssetRecord& model, const std::string& relative) const;
+	const Sunset::Asset::AssetRecord* findReferenced(const Sunset::Asset::AssetRecord& model, const std::string& relative) const;
 
 private:
-	sunset::asset::ImporterRegistry               m_registry;
-	std::unique_ptr<sunset::asset::AssetDatabase> m_db;
+	Sunset::Asset::ImporterRegistry               m_registry;
+	std::unique_ptr<Sunset::Asset::AssetDatabase> m_db;
 	std::filesystem::path                         m_root;
 	std::filesystem::path                         m_cache;
 };
 
 // "asset:<ID>" の ID (小文字の 16 進 32 文字)。形が違えば nullopt
 std::optional<std::string> assetIdOfModel(const std::string& model);
-} // namespace studio
+} // namespace Studio

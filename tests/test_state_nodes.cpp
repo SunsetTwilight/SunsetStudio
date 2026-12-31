@@ -6,8 +6,8 @@
 
 #include "gfx/rendergraph/GraphJson.h"
 
-using namespace studio;
-using namespace gfx::rg;
+using namespace Studio;
+using namespace Gfx::Rg;
 using Json = nlohmann::json;
 
 namespace

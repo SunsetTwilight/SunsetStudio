@@ -58,7 +58,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 // 起動時の設定 (コマンドラインと環境変数から作る)
 struct EditorOptions
@@ -78,9 +78,9 @@ struct EditorOptions
 };
 
 // 定義名のない入力 / 出力に既定の名前を入れる (シェーダーの変数名など。EditorLinkage.cpp)
-void fillPortNames(ViewportRenderer& scene, gfx::rg::GraphDesc& graph);
+void fillPortNames(ViewportRenderer& scene, Gfx::Rg::GraphDesc& graph);
 // パスの入力 / 出力 (ノードの〇) を、シェーダーの宣言に合わせて足す。消えた宣言のものは残す (⚠)。変えたら true (EditorLinkage.cpp)
-bool syncPortsWithShaders(ViewportRenderer& scene, gfx::rg::GraphDesc& graph);
+bool syncPortsWithShaders(ViewportRenderer& scene, Gfx::Rg::GraphDesc& graph);
 
 // グラフの編集と一緒に変えたパイプライン (id → 前 / 後のアセットの JSON)。元に戻すときはグラフと一緒に戻す
 struct PipelineEdits
@@ -89,7 +89,7 @@ struct PipelineEdits
 	std::vector<std::string>                     warnings;
 };
 // グラフを切り替える前の準備: シェーダーの宣言に合わせてパイプラインの場所を足し、〇を足し、定数とサンプラーのつながりを反映する (EditorLinkage.cpp)
-void prepareGraph(ViewportRenderer& scene, gfx::rg::GraphDesc& graph, PipelineEdits& edits);
+void prepareGraph(ViewportRenderer& scene, Gfx::Rg::GraphDesc& graph, PipelineEdits& edits);
 bool setPipelineJson(ViewportRenderer& scene, const std::string& id, const Json& json);
 void revertPipelines(ViewportRenderer& scene, const PipelineEdits& edits);
 UndoStack::Entry graphEntry(const std::string& label, Json before, Json after, const PipelineEdits& edits);
@@ -124,12 +124,12 @@ private:
 	void requestSceneModels();                        // シーンが使うモデルで、まだ読んでいないものを読む
 	void requestModel(const std::string& id);         // 別のスレッドで取り込んで読み、描画スレッドに渡す
 	void onModelLoaded(uint64_t generation, const std::string& id, uint64_t ticket,
-	                   std::shared_ptr<const sunset::asset::Model> model, const sunset::asset::Diagnostics& diag, double ms);
+	                   std::shared_ptr<const Sunset::Asset::Model> model, const Sunset::Asset::Diagnostics& diag, double ms);
 	// スロットの取り込んだ値 (基本色、金属度、粗さ、テクスチャ) で作る標準のマテリアル
 	void registerProjectFileMethods();   // EditorProjectFiles.cpp
 	void registerLinkageMethods();       // EditorLinkage.cpp (pass.linkage / pass.declare)
 	// 描画ノードのリソースの既定: モデルのスロットごとの取り込んだ値 (EditorLibrary.cpp)
-	std::vector<Json> importedSlotValues(const std::string& modelId, const sunset::asset::Model& model) const;
+	std::vector<Json> importedSlotValues(const std::string& modelId, const Sunset::Asset::Model& model) const;
 	void requestTexture(const std::string& id);      // テクスチャを別のスレッドで読み、描画スレッドに渡す
 	void ensureProjectSupport(const Project& project);   // ライトの種類と common.hlsli がなければ、テンプレートから足す
 	Json materialMigrationJson() const;                  // マテリアルのころのプロジェクトの移行 (なければ null)
@@ -273,4 +273,4 @@ private:
 	int      m_exitCode      = 0;
 	BackgroundQueue m_libraryWorker;   // 最後に置く (先に止まる)。run の終わりでも止める
 };
-} // namespace studio
+} // namespace Studio

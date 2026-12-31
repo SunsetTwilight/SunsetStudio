@@ -11,7 +11,7 @@
 #include <cstdlib>
 #include <utility>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -278,4 +278,4 @@ intptr_t ViewportWindow::handleMessage(unsigned msg, uintptr_t wp, intptr_t lp, 
 	handled = false;
 	return 0;
 }
-} // namespace studio
+} // namespace Studio

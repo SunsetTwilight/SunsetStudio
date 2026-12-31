@@ -3,7 +3,7 @@
 // ============================================================
 #include "UnassignedOverlay.h"
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -149,4 +149,4 @@ void UnassignedOverlay::record(GraphicsEngine& engine, ICommandBuffer* cb, IRend
 	}
 	cb->endEvent();
 }
-} // namespace studio
+} // namespace Studio

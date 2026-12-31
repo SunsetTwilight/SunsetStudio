@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -182,4 +182,4 @@ Json mergeNodeParams(const Json& imported, const Json& object, const Json& slot)
 	}
 	return out;
 }
-} // namespace studio
+} // namespace Studio

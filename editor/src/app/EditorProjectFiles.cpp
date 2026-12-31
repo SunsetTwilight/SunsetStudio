@@ -18,7 +18,7 @@
 
 #include "gfx/rendergraph/GraphAsset.h"
 
-namespace studio
+namespace Studio
 {
 void EditorApp::ensureProjectSupport(const Project& project)
 {
@@ -89,7 +89,7 @@ void EditorApp::registerProjectFileMethods()
 			LightTypeDiagnostics diag;
 			std::string text;
 			Json json;
-			bool ok = gfx::rg::readTextFile(m_project->assetRoot() / pathFromUtf8(rel), text);
+			bool ok = Gfx::Rg::readTextFile(m_project->assetRoot() / pathFromUtf8(rel), text);
 			if (ok) {
 				try { json = Json::parse(text); } catch (const std::exception& e) { diag.errors.push_back(e.what()); ok = false; }
 			}
@@ -130,4 +130,4 @@ void EditorApp::registerProjectFileMethods()
 		r.ok({ { "written", written }, { "manual", plan.manual } });
 	});
 }
-} // namespace studio
+} // namespace Studio

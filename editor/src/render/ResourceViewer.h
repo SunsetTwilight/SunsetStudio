@@ -21,7 +21,7 @@
 #include <array>
 #include <string>
 
-namespace studio
+namespace Studio
 {
 class ResourceViewer
 {
@@ -81,11 +81,11 @@ public:
 
 	// グラフの記録のあとに呼ぶ。rt (w x h) に表示し、カーソル (なければ cursorX < 0) のピクセルを読む。
 	// 表示できなければ status に理由を入れて何もしない
-	void record(GraphicsEngine& engine, ICommandBuffer* cb, const gfx::rg::Executor& executor,
+	void record(GraphicsEngine& engine, ICommandBuffer* cb, const Gfx::Rg::Executor& executor,
 	            IRenderTarget* rt, uint32_t w, uint32_t h, int cursorX, int cursorY, float zNear, float zFar);
 
 	// rt (w x h) に settings のリソースを表示するだけ (settings.enabled は見ない)。表示できなければ false と status に理由
-	bool draw(GraphicsEngine& engine, ICommandBuffer* cb, const gfx::rg::Executor& executor, const Settings& settings,
+	bool draw(GraphicsEngine& engine, ICommandBuffer* cb, const Gfx::Rg::Executor& executor, const Settings& settings,
 	          ViewCache& cache, IRenderTarget* rt, uint32_t w, uint32_t h, float zNear, float zFar,
 	          std::string& status, DrawInfo* info = nullptr);
 	static void releaseCache(GraphicsEngine& engine, ViewCache& cache);
@@ -115,4 +115,4 @@ private:
 	uint64_t            m_frame = 0, m_lastProbeFrame = 0;
 	float               m_zNear = 0.1f, m_zFar = 1000.0f;
 };
-} // namespace studio
+} // namespace Studio

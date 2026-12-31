@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 using Json = nlohmann::json;
 
@@ -44,4 +44,4 @@ ApplyResult applyJson(const Json& json, T& value)
 {
 	return applyJson(gfxStructInfo<T>(), json, &value);
 }
-} // namespace studio
+} // namespace Studio

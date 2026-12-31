@@ -7,7 +7,7 @@
 #include <cmath>
 #include <limits>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -647,4 +647,4 @@ bool GizmoDrag::update(const GizmoView& v, float x, float y, bool snap, SceneObj
 	}
 	return true;
 }
-} // namespace studio
+} // namespace Studio

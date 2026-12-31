@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 class WebHost
 {
@@ -106,4 +106,4 @@ private:
 	bool                     m_lastMaximized = false;
 	std::function<void(bool)> m_onMaximized;
 };
-} // namespace studio
+} // namespace Studio

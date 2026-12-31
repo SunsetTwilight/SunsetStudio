@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace studio
+namespace Studio
 {
 namespace fs = std::filesystem;
 
@@ -126,7 +126,7 @@ void LightSystem::reloadTypes()
 		Json json;
 		LightTypeDiagnostics diag;
 		LightTypeDef def;
-		bool ok = gfx::rg::readTextFile(file, text);
+		bool ok = Gfx::Rg::readTextFile(file, text);
 		if (ok) {
 			try { json = Json::parse(text); } catch (const std::exception& e) { diag.errors.push_back(std::string("JSON: ") + e.what()); ok = false; }
 		}
@@ -151,10 +151,10 @@ void LightSystem::reloadTypes()
 	const std::string text = generateLightsHlsli(m_types);
 	const fs::path out = generatedPath(m_root);
 	std::string old;
-	if (!gfx::rg::readTextFile(out, old) || old != text) {
+	if (!Gfx::Rg::readTextFile(out, old) || old != text) {
 		fs::create_directories(out.parent_path(), ec);
 		std::string err;
-		if (!gfx::rg::writeTextFileAtomic(out, text, &err)) {
+		if (!Gfx::Rg::writeTextFileAtomic(out, text, &err)) {
 			error("shaders/generated/lights.hlsli を書けません: " + err);
 		}
 	}
@@ -251,4 +251,4 @@ BufferHandle LightSystem::constants(GraphicsEngine& engine, const std::string& p
 	engine.updateBuffer(b.cb, c.get(), sizeof(LightsConstants));
 	return b.cb;
 }
-} // namespace studio
+} // namespace Studio

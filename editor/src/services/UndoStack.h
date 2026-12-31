@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 using Json = nlohmann::json;
 
@@ -62,4 +62,4 @@ private:
 	std::vector<Entry> m_undo;   // 末尾が最新
 	std::vector<Entry> m_redo;   // 末尾が次にやり直すもの
 };
-} // namespace studio
+} // namespace Studio

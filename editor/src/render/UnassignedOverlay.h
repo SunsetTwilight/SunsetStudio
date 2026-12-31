@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 class UnassignedOverlay
 {
@@ -43,4 +43,4 @@ private:
 	IDepthStencil*      m_depth = nullptr;
 	uint32_t            m_depthW = 0, m_depthH = 0;
 };
-} // namespace studio
+} // namespace Studio

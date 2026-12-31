@@ -7,7 +7,7 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -109,4 +109,4 @@ std::filesystem::path documentsFolder()
 	CoTaskMemFree(path);
 	return result;
 }
-} // namespace studio
+} // namespace Studio

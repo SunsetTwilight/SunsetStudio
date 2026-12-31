@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cctype>
 
-namespace studio
+namespace Studio
 {
 namespace fs = std::filesystem;
 
@@ -437,4 +437,4 @@ std::string drawPipelineText(const std::string& vs, const std::string& ps, bool 
 {
 	return drawPipeline(vs, ps, depth);
 }
-} // namespace studio
+} // namespace Studio

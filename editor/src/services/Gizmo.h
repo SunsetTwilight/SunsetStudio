@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 enum class GizmoMode { Move, Rotate, Scale };
 enum class GizmoSpace { World, Local };
@@ -132,4 +132,4 @@ private:
 using Rot3 = std::array<float, 9>;
 Rot3 rotationFromEuler(const std::array<float, 3>& degrees);
 std::array<float, 3> eulerFromRotation(const Rot3& r, const std::array<float, 3>& near);
-} // namespace studio
+} // namespace Studio

@@ -22,9 +22,9 @@
 #include <algorithm>
 #include <cmath>
 
-namespace studio
+namespace Studio
 {
-namespace sa = sunset::asset;
+namespace sa = Sunset::Asset;
 
 namespace
 {
@@ -391,4 +391,4 @@ void EditorApp::registerLibraryMethods()
 		r.ok({ { "id", id } });
 	});
 }
-} // namespace studio
+} // namespace Studio

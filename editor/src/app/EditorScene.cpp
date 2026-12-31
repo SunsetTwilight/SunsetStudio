@@ -16,7 +16,7 @@
 
 #include "gfx/rendergraph/GraphAsset.h"
 
-namespace studio
+namespace Studio
 {
 Json EditorApp::sceneInfoJson() const
 {
@@ -63,13 +63,13 @@ void EditorApp::loadProjectScene()
 		return;
 	}
 	m_sceneFile = m_project->desc.viewportScene;
-	const std::filesystem::path file = m_project->assetRoot() / gfx::rg::pathFromUtf8(m_sceneFile);
+	const std::filesystem::path file = m_project->assetRoot() / Gfx::Rg::pathFromUtf8(m_sceneFile);
 	std::error_code ec;
 	if (!std::filesystem::exists(file, ec)) {
 		// シーンのないプロジェクト (M5-2 より前に作ったもの): 今までの固定の立方体と同じ並びのシーンを書く
 		m_sceneData = defaultScene();
 		std::string error;
-		if (gfx::rg::writeTextFileAtomic(file, sceneToJson(m_sceneData).dump(2) + "\n", &error)) {
+		if (Gfx::Rg::writeTextFileAtomic(file, sceneToJson(m_sceneData).dump(2) + "\n", &error)) {
 			log("info", "scene", "シーンがないので、既定のシーンを作りました: " + m_sceneFile);
 		} else {
 			log("error", "scene", "既定のシーンを書けません: " + m_sceneFile + " " + error);
@@ -78,7 +78,7 @@ void EditorApp::loadProjectScene()
 		std::string text;
 		SceneDiagnostics diag;
 		Json json;
-		bool ok = gfx::rg::readTextFile(file, text);
+		bool ok = Gfx::Rg::readTextFile(file, text);
 		if (ok) {
 			try {
 				json = Json::parse(text);
@@ -258,9 +258,9 @@ void EditorApp::registerSceneMethods()
 		if (!m_sceneError.empty()) {
 			return r.error(BridgeError::Unavailable, "シーンのファイルを読めなかったので、上書きしません");
 		}
-		const std::filesystem::path file = m_project->assetRoot() / gfx::rg::pathFromUtf8(m_sceneFile);
+		const std::filesystem::path file = m_project->assetRoot() / Gfx::Rg::pathFromUtf8(m_sceneFile);
 		std::string error;
-		if (!gfx::rg::writeTextFileAtomic(file, sceneToJson(m_sceneData).dump(2) + "\n", &error)) {
+		if (!Gfx::Rg::writeTextFileAtomic(file, sceneToJson(m_sceneData).dump(2) + "\n", &error)) {
 			return r.error(BridgeError::Internal, "保存できません: " + m_sceneFile + " " + error);
 		}
 		m_sceneDirty = false;
@@ -304,4 +304,4 @@ void EditorApp::registerSceneMethods()
 		});
 	});
 }
-} // namespace studio
+} // namespace Studio

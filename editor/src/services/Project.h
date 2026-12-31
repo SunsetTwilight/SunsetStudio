@@ -24,7 +24,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 using Json = nlohmann::json;
 
@@ -111,4 +111,4 @@ private:
 	size_t                m_max;
 	std::vector<Entry>    m_entries;
 };
-} // namespace studio
+} // namespace Studio

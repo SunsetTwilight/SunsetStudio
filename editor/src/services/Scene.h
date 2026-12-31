@@ -42,7 +42,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 using Json = nlohmann::json;
 
@@ -155,4 +155,4 @@ std::string uniqueObjectId(const SceneDesc& scene, const std::string& prefix);
 // 見えている物体だけ。当たらなければ -1
 int pickObject(const SceneDesc& scene, const std::vector<Matrix>& world, const std::array<float, 3>& origin,
                const std::array<float, 3>& dir);
-} // namespace studio
+} // namespace Studio

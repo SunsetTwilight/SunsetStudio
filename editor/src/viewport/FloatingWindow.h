@@ -19,7 +19,7 @@
 #include <functional>
 #include <string>
 
-namespace studio
+namespace Studio
 {
 class FloatingWindow
 {
@@ -64,4 +64,4 @@ private:
 	Callbacks             m_callbacks;
 	bool                  m_child = false;
 };
-} // namespace studio
+} // namespace Studio

@@ -3,7 +3,7 @@
 // ============================================================
 #include "UndoStack.h"
 
-namespace studio
+namespace Studio
 {
 bool UndoStack::push(Entry entry)
 {
@@ -53,4 +53,4 @@ Json UndoStack::state() const
 		{ "redoCount", m_redo.size() },
 	};
 }
-} // namespace studio
+} // namespace Studio

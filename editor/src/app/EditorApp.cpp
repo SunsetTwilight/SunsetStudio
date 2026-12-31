@@ -31,7 +31,7 @@
 #define STUDIO_GFX_VERSION ""
 #endif
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -69,13 +69,13 @@ const char* sourceName(int32_t id)
 	return "d3d12";
 }
 
-const char* skipReasonName(gfx::rg::SkippedPass::Reason r)
+const char* skipReasonName(Gfx::Rg::SkippedPass::Reason r)
 {
 	switch (r) {
-	case gfx::rg::SkippedPass::Reason::Disabled:  return "disabled";
-	case gfx::rg::SkippedPass::Reason::Condition: return "condition";
-	case gfx::rg::SkippedPass::Reason::Culled:    return "culled";
-	case gfx::rg::SkippedPass::Reason::Unconnected: return "unconnected";
+	case Gfx::Rg::SkippedPass::Reason::Disabled:  return "disabled";
+	case Gfx::Rg::SkippedPass::Reason::Condition: return "condition";
+	case Gfx::Rg::SkippedPass::Reason::Culled:    return "culled";
+	case Gfx::Rg::SkippedPass::Reason::Unconnected: return "unconnected";
 	}
 	return "";
 }
@@ -83,8 +83,8 @@ const char* skipReasonName(gfx::rg::SkippedPass::Reason r)
 // UI に送るグラフの情報 (描画スレッドで作る)
 Json graphJson(ViewportRenderer& scene)
 {
-	gfx::rg::GraphAsset& g = scene.graph();
-	const gfx::rg::CompiledGraph& c = g.compiled();
+	Gfx::Rg::GraphAsset& g = scene.graph();
+	const Gfx::Rg::CompiledGraph& c = g.compiled();
 	Json order = Json::array();
 	for (const auto& p : c.passes) {
 		order.push_back(p.name);
@@ -95,16 +95,16 @@ Json graphJson(ViewportRenderer& scene)
 	}
 	Json diagnostics = Json::array();
 	for (const auto& d : c.diagnostics) {
-		diagnostics.push_back({ { "level", d.severity == gfx::rg::Diagnostic::Severity::Error ? "error" : "warning" },
+		diagnostics.push_back({ { "level", d.severity == Gfx::Rg::Diagnostic::Severity::Error ? "error" : "warning" },
 		                        { "path", d.path }, { "text", d.message } });
 	}
 	Json resources = Json::array();
 	for (const auto& r : c.resources) {
-		Json x = { { "name", r.name }, { "kind", gfx::rg::nameOf(r.kind) }, { "used", r.used() },
+		Json x = { { "name", r.name }, { "kind", Gfx::Rg::nameOf(r.kind) }, { "used", r.used() },
 		           { "firstPass", r.firstPass }, { "lastPass", r.lastPass } };
 		// 未接続の出力のためにコンパイラーが作ったテクスチャ (プレビューで見られる)
 		if (r.descIndex >= static_cast<int32_t>(g.desc().resources.size())) {
-			if (const gfx::rg::ResourceDesc* d = c.resourceDesc(g.desc(), r)) {
+			if (const Gfx::Rg::ResourceDesc* d = c.resourceDesc(g.desc(), r)) {
 				const char* f = gfxEnumName(gfxEnumInfo<GfxFormat>(), static_cast<uint64_t>(d->format));
 				x["generated"] = true;
 				x["format"]    = f ? f : "";
@@ -116,7 +116,7 @@ Json graphJson(ViewportRenderer& scene)
 	return {
 		{ "file",        std::string(file.begin(), file.end()) },
 		{ "revision",    g.revision() },
-		{ "graph",       Json::parse(gfx::rg::graphToString(g.desc())) },
+		{ "graph",       Json::parse(Gfx::Rg::graphToString(g.desc())) },
 		{ "order",       order },
 		{ "skipped",     skipped },
 		{ "diagnostics", diagnostics },
@@ -142,9 +142,9 @@ struct EditOutcome
 EditOutcome applyGraphEdit(ViewportRenderer& scene, const std::string& text, bool fillNames = false)
 {
 	EditOutcome o;
-	gfx::rg::GraphDesc desc;
+	Gfx::Rg::GraphDesc desc;
 	GfxJsonDiagnostics diag;
-	if (!gfx::rg::graphFromString(text, desc, &diag)) {
+	if (!Gfx::Rg::graphFromString(text, desc, &diag)) {
 		o.message = "グラフの JSON が不正です";
 		for (const auto& e : diag.errors) { o.message += "\n" + e; }
 		return o;
@@ -153,8 +153,8 @@ EditOutcome applyGraphEdit(ViewportRenderer& scene, const std::string& text, boo
 		prepareGraph(scene, desc, o.pipelines);
 		o.warnings = o.pipelines.warnings;
 	}
-	gfx::rg::GraphAsset& g = scene.graph();
-	o.before = Json::parse(gfx::rg::graphToString(g.desc()));
+	Gfx::Rg::GraphAsset& g = scene.graph();
+	o.before = Json::parse(Gfx::Rg::graphToString(g.desc()));
 	const bool ok = g.set(std::move(desc), scene.compileOptions());
 	o.message = "グラフをコンパイルできません。ビューポートは前のグラフのままです";
 	for (const auto& m : g.messages()) {
@@ -166,7 +166,7 @@ EditOutcome applyGraphEdit(ViewportRenderer& scene, const std::string& text, boo
 		return o;
 	}
 	o.ok     = true;
-	o.after  = Json::parse(gfx::rg::graphToString(g.desc()));
+	o.after  = Json::parse(Gfx::Rg::graphToString(g.desc()));
 	o.result = graphJson(scene);
 	return o;
 }
@@ -175,12 +175,12 @@ EditOutcome applyGraphEdit(ViewportRenderer& scene, const std::string& text, boo
 EditOutcome applyPipelineEdit(ViewportRenderer& scene, const std::string& id, const Json& json)
 {
 	EditOutcome o;
-	const gfx::rg::PipelineAsset* current = scene.pipelines().asset(id);
+	const Gfx::Rg::PipelineAsset* current = scene.pipelines().asset(id);
 	if (!current || current->compute) {
 		o.message = "パイプラインのアセット '" + id + "' を読めません";
 		return o;
 	}
-	gfx::rg::PipelineAsset next = *current;
+	Gfx::Rg::PipelineAsset next = *current;
 	o.before = structToJson(gfxStructInfo<GfxGraphicsPipelineDesc>(), &current->state);
 	const ApplyResult applied = applyJson(json, next.state);
 	o.warnings = applied.warnings;
@@ -201,9 +201,9 @@ EditOutcome applyPipelineEdit(ViewportRenderer& scene, const std::string& id, co
 }
 
 // パイプラインのアセット全体 (shaders / layout / state) の JSON
-Json pipelineAssetJson(const gfx::rg::PipelineAsset& asset)
+Json pipelineAssetJson(const Gfx::Rg::PipelineAsset& asset)
 {
-	return Json::parse(gfxJsonStringify(gfx::rg::pipelineAssetToJson(asset)));
+	return Json::parse(gfxJsonStringify(Gfx::Rg::pipelineAssetToJson(asset)));
 }
 
 // パイプラインのアセット全体を json に差し替える (元に戻す / やり直すの "pipelineAsset")
@@ -212,8 +212,8 @@ EditOutcome applyPipelineAssetEdit(ViewportRenderer& scene, const std::string& i
 	EditOutcome o;
 	GfxJson gj;
 	std::string error;
-	gfx::rg::PipelineAsset next;
-	if (!gfxJsonParse(json.dump(), gj, &error) || !gfx::rg::pipelineAssetFromJson(gj, next)) {
+	Gfx::Rg::PipelineAsset next;
+	if (!gfxJsonParse(json.dump(), gj, &error) || !Gfx::Rg::pipelineAssetFromJson(gj, next)) {
 		o.message = "パイプラインのアセットの JSON が不正です: " + id;
 		return o;
 	}
@@ -236,11 +236,11 @@ EditOutcome allocInputSlot(ViewportRenderer& scene, const std::string& id, const
 {
 	EditOutcome o;
 	changed = false;
-	const gfx::rg::PipelineAsset* current = scene.pipelines().asset(id);
+	const Gfx::Rg::PipelineAsset* current = scene.pipelines().asset(id);
 	if (!current) {
 		return o.message = "パイプラインのアセット '" + id + "' を読めません", o;
 	}
-	gfx::rg::PipelineAsset next = *current;
+	Gfx::Rg::PipelineAsset next = *current;
 	GfxBindingLayoutDesc&  l    = next.layout;
 
 	// パスがつないでいるルートパラメーターと、param ごとの入力の最後の offset
@@ -746,7 +746,7 @@ void EditorApp::registerMethods()
 			}
 			Json list = Json::array();
 			for (const auto& path : scene->pipelineFiles()) {
-				const gfx::rg::PipelineAsset* a = scene->pipelines().asset(path);
+				const Gfx::Rg::PipelineAsset* a = scene->pipelines().asset(path);
 				if (a && !a->compute) {
 					list.push_back({ { "id", path }, { "label", path }, { "type", "GfxGraphicsPipelineDesc" } });
 				}
@@ -761,7 +761,7 @@ void EditorApp::registerMethods()
 			if (!scene) {
 				return noScene(r);
 			}
-			const gfx::rg::PipelineAsset* a = scene->pipelines().asset(id);
+			const Gfx::Rg::PipelineAsset* a = scene->pipelines().asset(id);
 			if (!a || a->compute) {
 				return r.error(BridgeError::InvalidParams, "パイプラインのアセット '" + id + "' を読めません (理由はログ)");
 			}
@@ -878,7 +878,7 @@ void EditorApp::registerMethods()
 			if (!scene) {
 				return noScene(r);
 			}
-			gfx::rg::GraphAsset& g = scene->graph();
+			Gfx::Rg::GraphAsset& g = scene->graph();
 			const bool ok = g.save();
 			std::string message = "保存できませんでした";
 			for (const auto& m : g.messages()) { message += "\n" + m; }
@@ -1896,4 +1896,4 @@ void EditorApp::registerViewerMethods()
 		});
 	});
 }
-} // namespace studio
+} // namespace Studio

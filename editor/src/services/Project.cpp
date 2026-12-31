@@ -8,7 +8,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace studio
+namespace Studio
 {
 namespace fs = std::filesystem;
 
@@ -445,4 +445,4 @@ void RecentProjects::remove(const fs::path& file)
 	                               [&](const Entry& e) { return fs::absolute(e.file).lexically_normal() == norm; }),
 	                m_entries.end());
 }
-} // namespace studio
+} // namespace Studio

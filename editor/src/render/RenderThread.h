@@ -35,7 +35,7 @@
 #include <thread>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 class RenderThread
 {
@@ -63,7 +63,7 @@ public:
 		uint32_t width   = 0;
 		uint32_t height  = 0;
 		uint64_t frames  = 0;   // 起動してから描いたフレーム数
-		std::vector<gfx::rg::PassTiming> passes;   // パスごとの GPU 時間 (数フレーム前のもの)
+		std::vector<Gfx::Rg::PassTiming> passes;   // パスごとの GPU 時間 (数フレーム前のもの)
 		double   gpuMs   = 0;   // グラフ全体の GPU 時間
 	};
 
@@ -199,4 +199,4 @@ private:
 	double          m_statCpuMs  = 0;
 	std::chrono::steady_clock::time_point m_statStart = std::chrono::steady_clock::now();
 };
-} // namespace studio
+} // namespace Studio

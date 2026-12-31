@@ -18,9 +18,9 @@
 
 #include <nlohmann/json.hpp>
 
-namespace studio
+namespace Studio
 {
 // now / before: 編集のあとと前の、グラフの editor。変えたら true
-bool applyStateNodes(const gfx::rg::GraphDesc& graph, const gfx::rg::PassDesc& pass, const nlohmann::json& now, const nlohmann::json& before,
+bool applyStateNodes(const Gfx::Rg::GraphDesc& graph, const Gfx::Rg::PassDesc& pass, const nlohmann::json& now, const nlohmann::json& before,
                      GfxBlendDesc& blend, GfxDepthStencilStateDesc& depth);
-} // namespace studio
+} // namespace Studio

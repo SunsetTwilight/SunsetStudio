@@ -7,7 +7,7 @@
 
 #include <cstring>
 
-using namespace studio;
+using namespace Studio;
 
 namespace
 {

@@ -2,9 +2,9 @@
 
 #include <algorithm>
 
-namespace studio
+namespace Studio
 {
-using namespace gfx::rg;
+using namespace Gfx::Rg;
 
 namespace
 {
@@ -55,4 +55,4 @@ bool addResultPoints(GraphDesc& graph, const std::vector<ResultPoint>& points, G
 	}
 	return added;
 }
-} // namespace studio
+} // namespace Studio

@@ -10,7 +10,7 @@
 #include <regex>
 #include <sstream>
 
-namespace studio
+namespace Studio
 {
 std::vector<std::string> splitLines(const std::string& text)
 {
@@ -324,4 +324,4 @@ std::optional<std::string> insertTargetMember(const std::string& text, const std
 	}
 	return joinLines(lines, nl);
 }
-} // namespace studio
+} // namespace Studio

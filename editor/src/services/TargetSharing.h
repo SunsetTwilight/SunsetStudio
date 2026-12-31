@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 struct TargetSharing
 {
@@ -24,5 +24,5 @@ struct TargetSharing
 };
 
 // before: 編集の前のグラフ (つなぎ直したかどうかを見る)
-TargetSharing shareTargets(const gfx::rg::GraphDesc& before, gfx::rg::GraphDesc& graph);
-} // namespace studio
+TargetSharing shareTargets(const Gfx::Rg::GraphDesc& before, Gfx::Rg::GraphDesc& graph);
+} // namespace Studio

@@ -4,7 +4,7 @@
 #include <doctest/doctest.h>
 #include "services/PassLinkage.h"
 
-using namespace studio;
+using namespace Studio;
 
 namespace
 {

@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace studio
+namespace Studio
 {
 // rel をアセットのフォルダ root の中の絶対パスにする。外を指していれば false (error に理由)
 bool resolveAssetPath(const std::filesystem::path& root, const std::string& rel, std::filesystem::path& out, std::string& error);
@@ -49,4 +49,4 @@ bool assetTemplateText(const std::string& id, const std::string& shader, std::st
 // 描画ノードの既定のファイル (テスト用)
 const std::string& drawPixelShader();
 std::string        drawPipelineText(const std::string& vs, const std::string& ps, bool depth);
-} // namespace studio
+} // namespace Studio

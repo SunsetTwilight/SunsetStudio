@@ -10,8 +10,8 @@
 #include <fstream>
 #include <sstream>
 
-using namespace studio;
-using namespace gfx::rg;
+using namespace Studio;
+using namespace Gfx::Rg;
 
 namespace
 {

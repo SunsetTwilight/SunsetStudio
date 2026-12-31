@@ -13,7 +13,7 @@
 #include <mutex>
 #include <thread>
 
-namespace studio
+namespace Studio
 {
 class BackgroundQueue
 {
@@ -77,4 +77,4 @@ private:
 	std::thread             m_thread;
 	bool                    m_stopping = false;
 };
-} // namespace studio
+} // namespace Studio

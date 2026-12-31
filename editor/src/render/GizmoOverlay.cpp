@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -158,4 +158,4 @@ void GizmoOverlay::record(GraphicsEngine& engine, ICommandBuffer* cb, IRenderTar
 	cb->drawInstanced(static_cast<uint32_t>(prims.size()) * 6);
 	cb->endEvent();
 }
-} // namespace studio
+} // namespace Studio

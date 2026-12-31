@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -55,7 +55,7 @@ bool same(const T& a, const T& b)
 	return structToJson(gfxStructInfo<T>(), &a) == structToJson(gfxStructInfo<T>(), &b);
 }
 
-bool blendable(const gfx::rg::GraphDesc& graph, const gfx::rg::PassResourceRef& ref)
+bool blendable(const Gfx::Rg::GraphDesc& graph, const Gfx::Rg::PassResourceRef& ref)
 {
 	GfxFormat f = ref.viewFormat;
 	if (f == GfxFormat::Unknown) {
@@ -70,10 +70,10 @@ bool blendable(const gfx::rg::GraphDesc& graph, const gfx::rg::PassResourceRef& 
 }
 } // namespace
 
-bool applyStateNodes(const gfx::rg::GraphDesc& graph, const gfx::rg::PassDesc& pass, const Json& now, const Json& before,
+bool applyStateNodes(const Gfx::Rg::GraphDesc& graph, const Gfx::Rg::PassDesc& pass, const Json& now, const Json& before,
                      GfxBlendDesc& blend, GfxDepthStencilStateDesc& depth)
 {
-	using gfx::rg::Access;
+	using Gfx::Rg::Access;
 	const GfxBlendDesc             blend0 = blend;
 	const GfxDepthStencilStateDesc depth0 = depth;
 
@@ -127,10 +127,10 @@ bool applyStateNodes(const gfx::rg::GraphDesc& graph, const gfx::rg::PassDesc& p
 		} else if (!linkedNode(before, pass.name, "depth", "depths").is_null()) {
 			depth.depthFunc      = GfxCompareFunc::Less;
 			depth.depthWriteMask = writes && !enabled ? GfxDepthWriteMask::All : GfxDepthWriteMask::Zero;
-		} else if (linked && enabled != enabled0 && depth.depthEnable && pass.content.kind == gfx::rg::ContentKind::DrawList) {
+		} else if (linked && enabled != enabled0 && depth.depthEnable && pass.content.kind == Gfx::Rg::ContentKind::DrawList) {
 			depth.depthWriteMask = writes && !enabled ? GfxDepthWriteMask::All : GfxDepthWriteMask::Zero;
 		}
 	}
 	return !same(blend, blend0) || !same(depth, depth0);
 }
-} // namespace studio
+} // namespace Studio

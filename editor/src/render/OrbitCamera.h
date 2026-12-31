@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace studio
+namespace Studio
 {
 struct Float3
 {
@@ -174,4 +174,4 @@ private:
 	float  m_yaw = 0, m_pitch = 0, m_distance = 10;
 	float  m_fovY = 0.8f;
 };
-} // namespace studio
+} // namespace Studio

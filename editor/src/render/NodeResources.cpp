@@ -7,7 +7,7 @@
 
 #include <algorithm>
 
-namespace studio
+namespace Studio
 {
 namespace
 {
@@ -55,16 +55,16 @@ void fillLayout(const std::vector<std::unique_ptr<GfxShaderReflection>>& refls, 
 }
 } // namespace
 
-void NodeResources::init(GraphicsEngine& engine, ShaderLibrary& shaders, gfx::rg::PipelineLibrary& pipelines)
+void NodeResources::init(GraphicsEngine& engine, ShaderLibrary& shaders, Gfx::Rg::PipelineLibrary& pipelines)
 {
 	m_engine    = &engine;
 	m_shaders   = &shaders;
 	m_pipelines = &pipelines;
-	sunset::asset::Texture white;
+	Sunset::Asset::Texture white;
 	white.width = white.height = 1;
 	white.rgba  = { 255, 255, 255, 255 };
 	m_white = makeTexture(engine, white, false, "NodeResources.White");
-	sunset::asset::Texture flat = white;
+	Sunset::Asset::Texture flat = white;
 	flat.rgba = { 128, 128, 255, 255 };
 	m_flatNormal = makeTexture(engine, flat, false, "NodeResources.FlatNormal");
 }
@@ -102,7 +102,7 @@ std::vector<std::string> NodeResources::takeErrors()
 	return out;
 }
 
-const NodeResources::Interface& NodeResources::interfaceOf(const gfx::rg::PassDesc& pass)
+const NodeResources::Interface& NodeResources::interfaceOf(const Gfx::Rg::PassDesc& pass)
 {
 	// パイプラインと、パスがつないでいるルートパラメーターの番号で覚える
 	std::string key = pass.pipeline + "#";
@@ -120,10 +120,10 @@ const NodeResources::Interface& NodeResources::interfaceOf(const gfx::rg::PassDe
 	return it->second;
 }
 
-NodeResources::Interface NodeResources::build(const gfx::rg::PassDesc& pass)
+NodeResources::Interface NodeResources::build(const Gfx::Rg::PassDesc& pass)
 {
 	Interface itf;
-	const gfx::rg::PipelineAsset* asset = m_pipelines->asset(pass.pipeline);
+	const Gfx::Rg::PipelineAsset* asset = m_pipelines->asset(pass.pipeline);
 	if (!asset) {
 		return itf.error = "パイプライン '" + pass.pipeline + "' を読めません", itf;
 	}
@@ -131,7 +131,7 @@ NodeResources::Interface NodeResources::build(const gfx::rg::PassDesc& pass)
 
 	// シェーダーのリフレクション (VS と PS の cbuffer とテクスチャ)
 	std::vector<std::unique_ptr<GfxShaderReflection>> refls;
-	auto reflect = [&](const gfx::rg::ShaderStageAsset& st, ShaderStage stage) -> bool {
+	auto reflect = [&](const Gfx::Rg::ShaderStageAsset& st, ShaderStage stage) -> bool {
 		if (!st.used()) {
 			return true;
 		}
@@ -215,7 +215,7 @@ NodeResources::Interface NodeResources::build(const gfx::rg::PassDesc& pass)
 	return itf;
 }
 
-CBufferLayout NodeResources::cbufferLayout(const gfx::rg::PassDesc& pass, uint32_t reg, uint32_t space)
+CBufferLayout NodeResources::cbufferLayout(const Gfx::Rg::PassDesc& pass, uint32_t reg, uint32_t space)
 {
 	const std::string key = pass.pipeline + "#" + std::to_string(reg) + "/" + std::to_string(space);
 	if (const auto it = m_layouts.find(key); it != m_layouts.end()) {
@@ -224,10 +224,10 @@ CBufferLayout NodeResources::cbufferLayout(const gfx::rg::PassDesc& pass, uint32
 	CBufferLayout l;
 	l.reg  = reg;
 	l.size = 16;
-	if (const gfx::rg::PipelineAsset* a = m_pipelines->asset(pass.pipeline)) {
+	if (const Gfx::Rg::PipelineAsset* a = m_pipelines->asset(pass.pipeline)) {
 		std::vector<std::unique_ptr<GfxShaderReflection>> refls;
 		std::string err;
-		const std::pair<const gfx::rg::ShaderStageAsset*, ShaderStage> stages[] = {
+		const std::pair<const Gfx::Rg::ShaderStageAsset*, ShaderStage> stages[] = {
 			{ &a->vs, ShaderStage::Vertex }, { &a->ps, ShaderStage::Fragment }, { &a->cs, ShaderStage::Compute } };
 		for (const auto& [st, stage] : stages) {
 			if (st->used()) {
@@ -241,13 +241,13 @@ CBufferLayout NodeResources::cbufferLayout(const gfx::rg::PassDesc& pass, uint32
 	return m_layouts[key] = l;
 }
 
-std::unique_ptr<GfxShaderReflection> NodeResources::reflectStage(const gfx::rg::ShaderStageAsset& st, ShaderStage stage, std::string& error)
+std::unique_ptr<GfxShaderReflection> NodeResources::reflectStage(const Gfx::Rg::ShaderStageAsset& st, ShaderStage stage, std::string& error)
 {
 	ShaderLibrary::Options opts;
 	opts.entryPoint = st.entry;
 	opts.profile    = st.profile;
 	opts.defines    = st.defines;
-	const ShaderHandle h = m_shaders->load(gfx::rg::pathFromUtf8(st.file), stage, opts);
+	const ShaderHandle h = m_shaders->load(Gfx::Rg::pathFromUtf8(st.file), stage, opts);
 	if (!h.valid()) {
 		return error = "シェーダー '" + st.file + "': " + m_shaders->lastError(), nullptr;
 	}
@@ -356,7 +356,7 @@ Json NodeResources::describe(const Interface& itf)
 }
 
 // ---- テクスチャ ----
-TextureHandle NodeResources::makeTexture(GraphicsEngine& engine, const sunset::asset::Texture& t, bool srgb, const std::string& name)
+TextureHandle NodeResources::makeTexture(GraphicsEngine& engine, const Sunset::Asset::Texture& t, bool srgb, const std::string& name)
 {
 	if (t.width == 0 || t.height == 0 || t.rgba.size() < size_t(t.width) * t.height * 4) {
 		return {};
@@ -393,7 +393,7 @@ TextureHandle NodeResources::texture(GraphicsEngine& engine, const std::string& 
 	return h;
 }
 
-void NodeResources::setTexture(GraphicsEngine& engine, const std::string& id, std::shared_ptr<const sunset::asset::Texture> texture)
+void NodeResources::setTexture(GraphicsEngine& engine, const std::string& id, std::shared_ptr<const Sunset::Asset::Texture> texture)
 {
 	auto it = m_textures.find(id);
 	if (it != m_textures.end()) {
@@ -415,4 +415,4 @@ std::vector<std::string> NodeResources::takeMissingTextures()
 	m_missing.clear();
 	return out;
 }
-} // namespace studio
+} // namespace Studio
