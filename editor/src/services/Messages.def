@@ -320,3 +320,4 @@ STUDIO_MESSAGE(ViewerViewFailed,         "テクスチャのビューを作れ�
 STUDIO_MESSAGE(WithReason, "{} ({})", "{} ({})")
 STUDIO_MESSAGE(Located,    "{}: {}", "{}: {}")
 STUDIO_MESSAGE(TwoLines,   "{}\n{}", "{}\n{}")
+STUDIO_MESSAGE(Joined,     "{}{}", "{}{}")

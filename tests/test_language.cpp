@@ -14,10 +14,10 @@ using namespace Studio;
 namespace fs = std::filesystem;
 
 // 値の数は、コンパイル時に数える
-static_assert(messageArgCount("なし") == 0);
-static_assert(messageArgCount("{} と {}") == 2);
-static_assert(messageArgCount("line {1} of {0}") == 2);
-static_assert(messageArgCount("{{}}") == 0);
+static_assert(gfxTextArgCount("なし") == 0);
+static_assert(gfxTextArgCount("{} と {}") == 2);
+static_assert(gfxTextArgCount("line {1} of {0}") == 2);
+static_assert(gfxTextArgCount("{{}}") == 0);
 
 TEST_CASE("文: ID と値で持ち、読むときの言語の文になる")
 {
@@ -105,4 +105,20 @@ TEST_CASE("言語: 設定に保存し、ほかの項目は残す")
 	std::ofstream(file) << "{ broken";
 	CHECK(loadLanguage(file) == Language::Japanese);
 	fs::remove_all(dir, ec);
+}
+
+TEST_CASE("エンジンの文: ID と値の文字列を Text に戻す")
+{
+	gfxSetTextMode(GfxTextMode::Encoded);
+	const std::string raw = "error: passes[Draw]: " + gfxText(GfxMsg::ParameterMissing, "a");
+	gfxSetTextMode(GfxTextMode::Japanese);
+
+	const Text t = tr(Msg::GraphMessage, raw);
+	CHECK(t.str(Language::Japanese).find("error: passes[Draw]: パラメーター 'a' はありません") != std::string::npos);
+	CHECK(t.str(Language::English).find("error: passes[Draw]: There is no parameter 'a'") != std::string::npos);
+	CHECK(Text::fromJson(t.json()) == t);
+
+	const Text broken = std::string("\x02" "abc");   // 形が崩れていれば、そのままの文字列
+	CHECK(broken.str() == "\x02" "abc");
+	CHECK(messageTableJson()["en"].contains("gfx.ParameterMissing"));
 }

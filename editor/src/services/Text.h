@@ -7,10 +7,12 @@
 //  そのまま UI に送るので、出したあとの文も言語の切り替えで変わる。文は services/Messages.def に書く。
 //
 //  ・値には文字列、整数、ほかの Text を渡せる (エラーの理由などを入れ子にできる)
-//  ・テーブルにない文 (エンジンや OS のメッセージ) は、文字列のまま Text にできる
+//  ・エンジンのメッセージは、エンジンのテーブル (gfx/schema/GfxMessages.def) の ID に "gfx." を付けて同じように扱う
+//  ・どちらにもない文 (OS や SunsetAsset のメッセージ) は、文字列のまま Text にできる
 //  GPU も webview も使わないので単体テストできる。
 // ============================================================
 #include "Language.h"
+#include "gfx/schema/GfxText.h"
 
 #include <nlohmann/json_fwd.hpp>
 
@@ -21,30 +23,6 @@
 
 namespace Studio
 {
-	// 文に入る値の数 (一番大きい番号 + 1)。書き方の間違いは throw で、コンパイル時ならエラーになる
-	constexpr int messageArgCount(std::string_view text)
-	{
-		int count = 0, next = 0;
-		for (size_t i = 0; i < text.size(); ++i) {
-			if (text[i] != '{' && text[i] != '}') {
-				continue;
-			}
-			if (i + 1 < text.size() && text[i + 1] == text[i]) {   // {{ と }}
-				++i;
-				continue;
-			}
-			if (text[i] == '}') { throw "対になる { がない"; }
-			int index = 0, digits = 0;
-			for (++i; i < text.size() && text[i] >= '0' && text[i] <= '9'; ++i, ++digits) {
-				index = index * 10 + (text[i] - '0');
-			}
-			if (i >= text.size() || text[i] != '}') { throw "{} の中は番号だけ"; }
-			if (digits == 0) { index = next++; }
-			count = index + 1 > count ? index + 1 : count;
-		}
-		return count;
-	}
-
 	template<int ArgCount>
 	struct MessageKey
 	{
@@ -65,8 +43,8 @@ namespace Studio
 	namespace Msg
 	{
 #define STUDIO_MESSAGE(id, ja, en)                                                                 \
-	static_assert(messageArgCount(ja) == messageArgCount(en), #id ": 値の数が言語どうしで違います"); \
-	inline constexpr MessageKey<messageArgCount(ja)> id { static_cast<int>(Detail::MessageIndex::id) };
+	static_assert(gfxTextArgCount(ja) == gfxTextArgCount(en), #id ": 値の数が言語どうしで違います"); \
+	inline constexpr MessageKey<gfxTextArgCount(ja)> id { static_cast<int>(Detail::MessageIndex::id) };
 #include "Messages.def"
 #undef STUDIO_MESSAGE
 	} // namespace Msg
@@ -75,8 +53,8 @@ namespace Studio
 	{
 	public:
 		Text() = default;
-		Text(std::string raw) : m_raw(std::move(raw)) {}
-		Text(const char* raw) : m_raw(raw) {}
+		Text(std::string raw);   // エンジンの Encoded の文字列 (GfxText.h) なら、ID と値に戻す
+		Text(const char* raw) : Text(std::string(raw)) {}
 		template<std::integral T>
 		Text(T value) : m_raw(std::to_string(value)) {}
 		Text(int index, std::vector<Text> args) : m_index(index), m_args(std::move(args)) {}
@@ -90,6 +68,8 @@ namespace Studio
 		bool           operator==(const Text&) const = default;
 
 	private:
+		static Text fromEngine(const std::vector<GfxTextPart>& parts);
+
 		int               m_index = -1;   // テーブルの行。-1 = テーブルにない文 (m_raw)
 		std::string       m_raw;
 		std::vector<Text> m_args;

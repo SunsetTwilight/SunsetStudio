@@ -98,6 +98,9 @@ namespace Studio
 
 	int EditorApp::run()
 	{
+		// エンジンの文は ID と値で受け取る (Text に戻して、今の言語で出す)。エンジンを使う前に決める
+		GraphicsEngine::setTextMode(GfxTextMode::Encoded);
+
 		// ---- ウィンドウと WebView ----
 		WebHost::Config hostConfig;
 		hostConfig.devTools = m_options.devTools;
@@ -219,7 +222,7 @@ namespace Studio
 		} else if (!m_options.projectFile.empty()) {
 			m_host.bridge().callLocal("project.open", { { "file", pathToUtf8(m_options.projectFile) } }, [this](int status, const Json& r) {
 				if (status != 0) {
-					m_host.post([this, r] { log("error", "project", tr(Msg::ProjectOpenFailed, r.value("message", r.dump()))); });
+					m_host.post([this, r] { log("error", "project", r.contains("message") ? Text::fromJson(r["message"]) : Text(r.dump())); });
 				}
 			});
 		}

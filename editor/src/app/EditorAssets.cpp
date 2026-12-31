@@ -60,17 +60,14 @@ namespace Studio
 			return s == "vs" ? ShaderStage::Vertex : s == "cs" ? ShaderStage::Compute : ShaderStage::Fragment;
 		}
 
-		// エンジンのメッセージの 1 行目 "<what>: シェーダーのコンパイルに失敗しました (<path>)" からパスを取り出す
+		// シェーダーのコンパイルのメッセージなら、パスを取り出す
 		bool failedShaderPath(const std::string& text, std::string& path)
 		{
-			const std::string mark = "シェーダーのコンパイルに失敗しました (";
-			const size_t eol = text.find('\n');
-			const std::string first = text.substr(0, eol);
-			const size_t p = first.find(mark);
-			if (p == std::string::npos || first.empty() || first.back() != ')') {
-				return false;
+			for (const GfxTextPart& p : gfxTextParse(text)) {
+				if (p.id == "ShaderCompileFailed" && p.args.size() == 2 && p.args[1].size() == 1) {
+					path = p.args[1][0].raw;
+				}
 			}
-			path = first.substr(p + mark.size(), first.size() - 1 - (p + mark.size()));
 			return !path.empty();
 		}
 	} // namespace
@@ -113,7 +110,7 @@ namespace Studio
 		} else {
 			m_shaderErrors[rel] = text;
 		}
-		m_host.emit("shader.status", { { "path", rel }, { "ok", ok }, { "text", ok ? std::string() : text } });
+		m_host.emit("shader.status", { { "path", rel }, { "ok", ok }, { "text", ok ? Text() : Text(text) } });
 	}
 
 	void EditorApp::registerAssetMethods()
@@ -293,7 +290,7 @@ namespace Studio
 				t_shaderCapture = &messages;
 				const ShaderHandle h = engine.compileShader(d);
 				t_shaderCapture = nullptr;
-				Json out = { { "path", rel }, { "stage", stage }, { "ok", h.valid() }, { "messages", messages } };
+				Json out = { { "path", rel }, { "stage", stage }, { "ok", h.valid() }, { "messages", Text(messages) } };
 				if (h.valid()) {
 					auto refl = std::make_unique<GfxShaderReflection>();
 					if (engine.getShaderReflection(h, *refl)) {
@@ -330,7 +327,7 @@ namespace Studio
 		b.registerMethod("shader.status", [this](const Json&, Bridge::Reply r) {
 			Json list = Json::array();
 			for (const auto& [path, text] : m_shaderErrors) {
-				list.push_back({ { "path", path }, { "ok", false }, { "text", text } });
+				list.push_back({ { "path", path }, { "ok", false }, { "text", Text(text) } });
 			}
 			r.ok({ { "errors", list } });
 		});

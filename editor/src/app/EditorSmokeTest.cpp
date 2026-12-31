@@ -307,7 +307,7 @@ namespace Studio
 		paths.erase(paths.begin());
 		m_host.bridge().callLocal("shader.compile", { { "path", path } }, [this, paths, path, done](int s, const Json& r) {
 			if (s != 0 || !r.value("ok", false)) {
-				return done(false, path + ": " + (s != 0 ? r.dump() : r.value("messages", std::string())));
+				return done(false, path + ": " + (s != 0 ? r.dump() : Text::fromJson(r.at("messages")).str()));
 			}
 			m_host.post([this, paths, done] { compileSmokeShaders(paths, done); });
 		});
@@ -338,7 +338,7 @@ namespace Studio
 				const std::string broken = text + "\nfloat4 broken( { return 0 }\n";
 				m_host.bridge().callLocal("shader.compile", { { "path", "shaders/composite.ps.hlsl" }, { "text", broken } },
 					[this, done](int s3, const Json& r3) {
-						const std::string msg = r3.value("messages", std::string());
+						const std::string msg = Text::fromJson(r3.at("messages")).str();
 						if (s3 != 0 || r3.value("ok", true) || msg.find("composite.ps.hlsl") == std::string::npos) {
 							return done(false, "shader.compile (壊した内容): " + r3.dump().substr(0, 400));
 						}

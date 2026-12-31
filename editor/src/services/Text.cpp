@@ -2,6 +2,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <iterator>
+
 namespace Studio
 {
 	namespace
@@ -12,34 +14,51 @@ namespace Studio
 			const char* text[k_Languages.size()];   // k_Languages の順
 		};
 
+		// Studio の文 (Msg の番号と同じ並び) のあとに、エンジンの文を続ける
 		constexpr Row k_Rows[] = {
 #define STUDIO_MESSAGE(id, ja, en) { #id, { ja, en } },
 #include "Messages.def"
 #undef STUDIO_MESSAGE
+#define GFX_MESSAGE(id, ja, en) { "gfx." #id, { ja, en } },
+#include "gfx/schema/GfxMessages.def"
+#undef GFX_MESSAGE
 		};
+
+		// 見つからなければ -1
+		int rowIndex(std::string_view id)
+		{
+			for (size_t i = 0; i < std::size(k_Rows); ++i) {
+				if (id == k_Rows[i].id) {
+					return static_cast<int>(i);
+				}
+			}
+			return -1;
+		}
 	} // namespace
 
 	std::string formatMessage(std::string_view text, const std::vector<std::string>& args)
 	{
-		std::string out;
-		size_t      next = 0;
-		for (size_t i = 0; i < text.size(); ++i) {
-			const char c = text[i];
-			if (c != '{' && c != '}') {
-				out += c;
-				continue;
-			}
-			if (i + 1 < text.size() && text[i + 1] == c) {   // {{ と }}
-				out += c;
-				++i;
-				continue;
-			}
-			size_t index = 0, digits = 0;
-			for (++i; i < text.size() && text[i] != '}'; ++i, ++digits) {
-				index = index * 10 + static_cast<size_t>(text[i] - '0');
-			}
-			if (digits == 0) { index = next++; }
-			if (index < args.size()) { out += args[index]; }
+		return gfxTextFormat(text, args);
+	}
+
+	Text::Text(std::string raw)
+	{
+		if (raw.find(GfxTextDetail::k_Begin) == std::string::npos) {
+			m_raw = std::move(raw);
+		} else {
+			*this = fromEngine(gfxTextParse(raw));
+		}
+	}
+
+	Text Text::fromEngine(const std::vector<GfxTextPart>& parts)
+	{
+		Text out;
+		for (const GfxTextPart& p : parts) {
+			Text piece;
+			piece.m_index = p.id.empty() ? -1 : rowIndex("gfx." + p.id);
+			piece.m_raw   = piece.m_index < 0 ? p.id + p.raw : std::string();
+			for (const auto& a : p.args) { piece.m_args.push_back(fromEngine(a)); }
+			out = out.empty() ? std::move(piece) : tr(Msg::Joined, std::move(out), std::move(piece));
 		}
 		return out;
 	}
@@ -71,13 +90,11 @@ namespace Studio
 			return j.get<std::string>();
 		}
 		if (j.is_object() && j.contains("id") && j.contains("args") && j["args"].is_array()) {
-			for (size_t i = 0; i < std::size(k_Rows); ++i) {
-				if (j["id"] != k_Rows[i].id) {
-					continue;
-				}
+			const int index = j["id"].is_string() ? rowIndex(j["id"].get<std::string>()) : -1;
+			if (index >= 0) {
 				std::vector<Text> args;
 				for (const auto& a : j["args"]) { args.push_back(fromJson(a)); }
-				return Text(static_cast<int>(i), std::move(args));
+				return Text(index, std::move(args));
 			}
 		}
 		return j.dump();

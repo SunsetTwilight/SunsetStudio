@@ -42,7 +42,7 @@ namespace Studio
 			Json diagnostics = Json::array();
 			for (const auto& d : c.diagnostics) {
 				diagnostics.push_back({ { "level", d.severity == Gfx::Rg::Diagnostic::Severity::Error ? "error" : "warning" },
-				                        { "path", d.path }, { "text", d.message } });
+				                        { "path", d.path }, { "text", Text(d.message) } });
 			}
 			Json resources = Json::array();
 			for (const auto& r : c.resources) {

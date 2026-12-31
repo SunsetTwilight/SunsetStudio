@@ -19,7 +19,7 @@ add_library(studio_bridge STATIC
 )
 target_include_directories(studio_bridge PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(studio_bridge
-    PUBLIC  nlohmann_json::nlohmann_json
+    PUBLIC  nlohmann_json::nlohmann_json SunsetGraphicsEngine::schema   # schema: Text.h が使う
     PRIVATE studio_options
 )
 
