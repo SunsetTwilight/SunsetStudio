@@ -2,7 +2,7 @@
 // ============================================================
 //  editor/src/services/Scene.h
 //
-//  シーンのファイル (scenes/*.scene.json、M5-2): 何を描くか。どう描くかはレンダーグラフ。
+//  シーンのファイル (scenes/*.scene.json): 何を描くか。どう描くかはレンダーグラフ。
 //  GPU も webview も使わないので単体テストできる。
 //
 //    { "version": 1,
@@ -14,11 +14,11 @@
 //
 //  ・id はシーンの中で一意 (英数字と - _ .)。parent は親の id (null = 一番上)。循環はエラー
 //  ・rotation はオイラー角 (度)。X → Y → Z の順に回す (world = 親 × T × Rz × Ry × Rx × S)
-//  ・model は "builtin:cube" (立方体) か "asset:<ID>" (取り込んだモデル。ID は assets/ の .meta の id、M5-3)
-//  ・materials はスロットの名前 → マテリアルのファイル (M5-4)。マテリアルの仕組みは 2026-10-22 に外したので、
-//    今は読み書きで保つだけ (描画には使わない。作り直すときのために残す)。立方体のスロットは "Default"
-//  ・color は物体の色 (シェーダーの gColor。同じモデルを 1 体ずつ色違いにする)。M5-2 の layer は読み飛ばす
-//  ・light があれば、その物体はライト (M5-5。モデルは描かない)。
+//  ・model は "builtin:cube" (立方体) か "asset:<ID>" (取り込んだモデル。ID は assets/ の .meta の id)
+//  ・materials はスロットの名前 → マテリアルのファイル (古い形式)。
+//    読み書きで保つだけで、描画には使わない。立方体のスロットは "Default"
+//  ・color は物体の色 (シェーダーの gColor。同じモデルを 1 体ずつ色違いにする)。古い形式の layer は読み飛ばす
+//  ・light があれば、その物体はライト (モデルは描かない)。
 //      "light": { "type": "point", "params": { "color": [1, 1, 1], "intensity": 5 }, "links": ["hero"] }
 //    type は lights/<種類>.light.json の種類、params はその値 (書いていないものは既定値)、
 //    links は照らす物体の id (子も含む。空 = すべての物体。ライトリンク)。向きはローカルの -Z
@@ -77,9 +77,9 @@ namespace Studio
 		std::array<float, 3> rotation { 0, 0, 0 };        // 度 (X → Y → Z の順に回す)
 		std::array<float, 3> scale    { 1, 1, 1 };
 		bool                 visible  = true;
-		std::array<float, 4> color    { 1, 1, 1, 1 };   // マテリアルの色に掛ける
-		std::map<std::string, std::string> materials;   // スロット → マテリアルのファイル (M5-4 のもの。保つだけで使わない)
-		std::optional<SceneLight> light;                 // あればライト (M5-5)
+		std::array<float, 4> color    { 1, 1, 1, 1 };   // 物体の色 (シェーダーの gColor)
+		std::map<std::string, std::string> materials;   // スロット → マテリアルのファイル (古い形式。保つだけで使わない)
+		std::optional<SceneLight> light;                 // あればライト
 		bool                      castShadow = true;     // 影を落とす
 		std::optional<std::vector<std::string>> layers;  // 描画レイヤー (なければ既定)
 		std::map<std::string, std::vector<std::string>> slotLayers;   // スロット → 描画レイヤー (物体の指定を上書き)
@@ -114,7 +114,7 @@ namespace Studio
 	// 親が見えなければ子も見えない
 	std::vector<bool> effectiveVisibility(const SceneDesc& scene);
 
-	// ---- ライトリンク (M5-5) ----
+	// ---- ライトリンク ----
 	// links のあるライトに 1 ビットずつ割り当て (シーンの順、32 個まで)、物体のマスクに、その物体 (や親) を照らす
 	// ライトのビットを立てる。links のないライトのマスクは 0xFFFFFFFF (すべての物体を照らす)。
 	// G-Buffer に物体のマスクを書き、Lighting で (ライトのマスク == 全部) か (ライトのマスク & 物体のマスク) != 0 なら照らす
@@ -143,8 +143,8 @@ namespace Studio
 	const Json& objectNodeParams(const SceneObject& o, const std::string& layer);
 	const Json& slotNodeParams(const SceneObject& o, const std::string& slot, const std::string& layer);
 
-	// 新しいプロジェクトの既定のシーン (M4 までの固定の立方体と同じ並び: 中央の大きな立方体 + 周りの 48 個、
-	// 影を受ける地面 "Ground" (薄い箱)、今までの光と同じ向きの、影を落とす平行光源 "Sun" (最後))
+	// 新しいプロジェクトの既定のシーン (中央の大きな立方体 + 周りの 48 個、
+	// 影を受ける地面 "Ground" (薄い箱)、影を落とす平行光源 "Sun" (最後))
 	SceneDesc defaultScene();
 
 	// 使われていない id を作る ("cube-12" など)

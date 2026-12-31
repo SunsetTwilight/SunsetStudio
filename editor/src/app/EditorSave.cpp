@@ -1,7 +1,7 @@
 // ============================================================
 //  editor/src/app/EditorSave.cpp
 //
-//  保存していない変更と、まとめての保存 (2026-10-21)。
+//  保存していない変更と、まとめての保存。
 //    project.unsaved   保存していないもの: { graph, pipelines: [...], scene, any }
 //    project.saveAll   保存していないものをすべてファイルに書く (グラフ、パイプライン、シーン)
 //    app.closeAnswer   閉じるときの確認の答え { action: "save" | "discard" | "cancel" }

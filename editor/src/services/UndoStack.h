@@ -2,7 +2,7 @@
 // ============================================================
 //  editor/src/services/UndoStack.h
 //
-//  編集の履歴 (Undo / Redo、M4)。GPU も webview も使わないので単体テストできる。
+//  編集の履歴 (Undo / Redo)。GPU も webview も使わないので単体テストできる。
 //
 //  1 つの編集は「何を (kind / target)」「変更前 (before)」「変更後 (after)」の JSON で表す。
 //  元に戻すときは before を、やり直すときは after を、編集と同じ経路で適用する

@@ -61,7 +61,7 @@ namespace Studio
 			return false;
 		}
 		ProjectDesc d;
-		d.version = 1;   // version のないファイルは M4a の形
+		d.version = 1;   // version のないファイルは version 1 の形
 		bool hasAssets = false;
 		auto str = [&](const Json& v, const std::string& path, std::string& dst) {
 			if (v.is_string()) {

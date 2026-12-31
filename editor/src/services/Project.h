@@ -2,10 +2,10 @@
 // ============================================================
 //  editor/src/services/Project.h
 //
-//  プロジェクトファイル (.sunsetproj) と、最近のプロジェクトの一覧 (M4a)。
+//  プロジェクトファイル (.sunsetproj) と、最近のプロジェクトの一覧。
 //  設計: docs/design/editor-shell.md の「プロジェクトファイル」。GPU も webview も使わないので単体テストできる。
 //
-//  構成 (version 2、M5 から。アセットの起点はプロジェクトのフォルダ):
+//  構成 (version 2。アセットの起点はプロジェクトのフォルダ):
 //    MyWork/
 //    ├── MyWork.sunsetproj      { "version": 2, "name": ..., "engine": ...,
 //    │                            "viewport": { "graph": "graphs/viewport.json", "scene": "scenes/main.scene.json" } }
@@ -14,7 +14,7 @@
 //    ├── Saved/                 エディターが作るもの (パネルの配置など。git で管理しない)
 //    └── Cache/                 作り直せるもの (変換したモデルなど。git で管理しない)
 //
-//  version 1 (M4a) はアセットを Assets/ (キー "assets") の下に置いた。そのまま開けて、
+//  version 1 はアセットを Assets/ (キー "assets") の下に置いた。そのまま開けて、
 //  migrateProjectLayout で Assets/ の中身を直下へ移すと version 2 になる。
 // ============================================================
 
@@ -38,7 +38,7 @@ namespace Studio
 		std::string engine;                                  // 作ったときのエンジンのバージョン ("0.3")
 		std::string assets        = ".";                     // アセットの起点 (プロジェクトファイルからの相対パス)。version 1 では "Assets"
 		std::string viewportGraph = "graphs/viewport.json";  // アセットの起点からの相対パス
-		std::string viewportScene = "scenes/main.scene.json"; // 同上 (M5-2。なければ既定のシーンを作る)
+		std::string viewportScene = "scenes/main.scene.json"; // 同上 (なければ既定のシーンを作る)
 
 		bool legacyLayout() const { return version < 2; }   // Assets/ の下に置く古い構成
 	};

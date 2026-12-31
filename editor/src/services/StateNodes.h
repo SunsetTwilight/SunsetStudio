@@ -2,7 +2,7 @@
 // ============================================================
 //  editor/src/services/StateNodes.h
 //
-//  深度の設定と重ね方 (ブレンド) のノードを、パイプラインのステートに反映する (2026-12-27)。
+//  深度の設定と重ね方 (ブレンド) のノードを、パイプラインのステートに反映する。
 //    editor.depths.<名前>     { depthFunc, depthWriteMask }
 //    editor.blends.<名前>     { blendEnable, srcBlend, destBlend, blendOp, srcBlendAlpha, destBlendAlpha, blendOpAlpha }
 //    editor.stateLinks.<パス> { "depth": 名前, "blend": 名前, "blend<n>": 名前 (SV_Target<n> だけ) }

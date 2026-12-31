@@ -1,7 +1,7 @@
 // ============================================================
 //  editor/src/app/EditorWindows.cpp
 //
-//  メインのウィンドウから切り離す、ネイティブの別ウィンドウ (M4)。
+//  メインのウィンドウから切り離す、ネイティブの別ウィンドウ。
 //    プレビュー     preview.open / preview.set / preview.setRect / preview.close / preview.list、イベント preview.changed
 //                   グラフのリソース 1 つを、それ専用のウィンドウに表示する (ノードエディターの右クリックなど)。
 //                   mode = "window" はトップレベルの別ウィンドウ、"panel" はメインのウィンドウの子 (タブのパネルの

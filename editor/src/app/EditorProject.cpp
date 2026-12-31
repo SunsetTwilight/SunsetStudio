@@ -33,7 +33,7 @@ namespace Studio
 			{ "engine",    m_project->desc.engine },
 			{ "graph",     m_project->desc.viewportGraph },
 			{ "legacyLayout", m_project->desc.legacyLayout() },
-			{ "materialMigration", materialMigrationJson() },   // マテリアルのころのプロジェクトなら、移すもの
+			{ "materialMigration", materialMigrationJson() },   // 古い形式のマテリアルを使うプロジェクトなら、移すもの
 			{ "scene",     m_project->desc.viewportScene },
 		};
 	}
@@ -54,7 +54,7 @@ namespace Studio
 			log("warning", "project", w);
 		}
 
-		ensureProjectSupport(project);   // M5-5 より前のプロジェクトに、ライトの種類のファイルを足す
+		ensureProjectSupport(project);   // ライトの種類のファイルがないプロジェクトに足す
 		m_projectBusy = true;
 		closeAllPreviews();   // 前のプロジェクトのリソースを表示している
 		m_shaderErrors.clear();

@@ -332,7 +332,7 @@ namespace Studio
 									}
 								}
 							}
-						} else if (k == "layer") {   // M5-2 の仮の項目 (M5-4 でマテリアルパスに置き換えた)。読み飛ばす
+						} else if (k == "layer") {   // 古い形式の項目。読み飛ばす
 						} else {
 							diag.warnings.push_back(at + "." + k + ": 知らないキーなので無視します");
 						}
@@ -498,7 +498,7 @@ namespace Studio
 		ground.scale    = { 42, 0.1f, 42 };
 		ground.color    = { 0.42f, 0.43f, 0.45f, 1 };
 		s.objects.push_back(std::move(ground));
-		// 今までの固定の光 (向き (-0.45, -1, -0.3)、色 (1, 0.96, 0.9)) と同じ平行光源。影を落とす
+		// 平行光源 (向き (-0.45, -1, -0.3)、色 (1, 0.96, 0.9))。影を落とす
 		SceneObject sun;
 		sun.id       = "sun";
 		sun.name     = "Sun";

@@ -57,7 +57,7 @@ TEST_CASE("プロジェクト: JSON の読み書きと診断")
 	CHECK(back.viewportGraph == "graphs/viewport.json");
 	CHECK(diag.warnings.empty());
 
-	// version 1 (M4a): assets があればそれ、なければ Assets
+	// version 1: assets があればそれ、なければ Assets
 	ProjectDiagnostics d1;
 	REQUIRE(projectFromJson({ { "version", 1 }, { "name", "Old" }, { "assets", "Assets" } }, back, d1));
 	CHECK(back.legacyLayout());
@@ -103,7 +103,7 @@ TEST_CASE("プロジェクト: テンプレートから作って開く")
 	for (const char* d : { "scenes", "lights", "pipelines", "assets" }) {
 		CHECK_MESSAGE(fs::is_directory(p.dir() / d), d);
 	}
-	CHECK_FALSE(fs::exists(p.dir() / "materials"));   // マテリアルは 2026-10-22 に外した
+	CHECK_FALSE(fs::exists(p.dir() / "materials"));   // 古い形式のマテリアルは作らない
 	CHECK_FALSE(fs::exists(p.dir() / "Assets" / "graphs"));
 	CHECK(fs::is_directory(p.savedDir()));
 	{
@@ -252,7 +252,7 @@ TEST_CASE("プロジェクト: 最近のプロジェクトの一覧")
 
 namespace
 {
-	// M4a (version 1) の形のプロジェクトを作る
+	// version 1 の形のプロジェクトを作る
 	fs::path makeLegacyProject(const fs::path& dir)
 	{
 		writeText(dir / "Old.sunsetproj", R"({ "version": 1, "name": "Old", "engine": "0.4", "assets": "Assets", "viewport": { "graph": "graphs/viewport.json" } })");

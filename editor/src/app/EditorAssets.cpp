@@ -1,7 +1,7 @@
 // ============================================================
 //  editor/src/app/EditorAssets.cpp
 //
-//  シェーダーとパイプラインのファイルを編集する (M4 のシェーダー編集。UI はシェーダー / パイプラインのタブ)。
+//  シェーダーとパイプラインのファイルを編集する (UI はシェーダー / パイプラインのタブ)。
 //    asset.list / asset.read / asset.write / asset.templates / asset.create / asset.openExternal
 //    shader.compile   保存していない内容でもコンパイルだけして、メッセージとリフレクションを返す (描画は変えない)
 //    shader.usages    そのシェーダーを使うパイプラインとステージ

@@ -97,7 +97,7 @@ namespace Studio
 			if (m_smoke.framesDrawn < m_options.smokeFrames) {
 				return;
 			}
-			// テンプレートのグラフが、エラーなく描けている (シェーダーのコンパイル、パイプライン、マテリアル、ライト)
+			// テンプレートのグラフが、エラーなく描けている (シェーダーのコンパイル、パイプライン、ライト)
 			if (m_viewportErrors.load() > 0) {
 				return finish(13, "テンプレートのプロジェクトの描画でエラーが出た (ログの viewport を見る)");
 			}

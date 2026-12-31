@@ -1,7 +1,7 @@
 // ============================================================
 //  editor/src/app/EditorScene.cpp
 //
-//  シーンのファイル (M5-2): 何を描くか。データは UI スレッドが持ち (m_scene.data)、描画スレッドにはコピーを渡す。
+//  シーンのファイル: 何を描くか。データは UI スレッドが持ち (m_scene.data)、描画スレッドにはコピーを渡す。
 //    scene.get      シーンの JSON、ファイル、版、保存していない変更があるか
 //    scene.set      シーン全体の JSON を受け取り、検証して描画に反映する (元に戻す / やり直すの対象。保存はしない)
 //    scene.save     ファイルに書く
@@ -10,7 +10,7 @@
 //    gizmo.get / gizmo.set   ギズモの種類 (move / rotate / scale) と軸 (world / local)
 //  イベント: gizmo.changed (種類と軸) / scene.gizmo (ギズモで動かしている物体の値) / viewport.key (元に戻すなど)
 //            scene.changed (版と保存の状態が変わった) / scene.picked (ビューポートのクリックで選んだ物体)
-//  ファイルがなければ、既定のシーン (M4 までの固定の立方体と同じ並び) を書く。
+//  ファイルがなければ、既定のシーンを書く。
 // ============================================================
 #include "EditorApp.h"
 
@@ -66,7 +66,7 @@ namespace Studio
 		const std::filesystem::path file = m_project->assetRoot() / Gfx::Rg::pathFromUtf8(m_scene.file);
 		std::error_code ec;
 		if (!std::filesystem::exists(file, ec)) {
-			// シーンのないプロジェクト (M5-2 より前に作ったもの): 今までの固定の立方体と同じ並びのシーンを書く
+			// シーンのファイルがないプロジェクトには、既定のシーンを書く
 			m_scene.data = defaultScene();
 			std::string error;
 			if (Gfx::Rg::writeTextFileAtomic(file, sceneToJson(m_scene.data).dump(2) + "\n", &error)) {

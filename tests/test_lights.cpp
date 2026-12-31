@@ -1,5 +1,5 @@
 // ============================================================
-//  ライト (M5-5) の単体テスト: 種類の定義、値の詰め方、hlsli の生成、シーンのライトとライトリンク
+//  ライトの単体テスト: 種類の定義、値の詰め方、hlsli の生成、シーンのライトとライトリンク
 //  (GPU / webview 不要)
 // ============================================================
 #include <doctest/doctest.h>
@@ -121,7 +121,7 @@ TEST_CASE("シーン: ライトの物体の読み書き")
 	CHECK_FALSE(sceneFromJson({ { "objects", { { { "id", "a" }, { "light", { { "type", 3 } } } } } } }, s, bad));
 	CHECK_FALSE(sceneFromJson({ { "objects", { { { "id", "a" }, { "light", { { "links", "hero" } } } } } } }, s, bad));
 
-	// 既定のシーンには、今までと同じ向きの平行光源がある
+	// 既定のシーンには、影を落とす平行光源がある
 	const SceneDesc def = defaultScene();
 	const SceneObject& sun = def.objects.back();
 	REQUIRE(sun.light);

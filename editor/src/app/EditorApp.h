@@ -10,22 +10,22 @@
 //             pipeline.list / pipeline.get / pipeline.update / pipeline.allocInput / pipeline.save   (パイプラインのアセット)
 //             graph.get / graph.set / graph.save                               (ビューポートのレンダーグラフ)
 //             project.info / project.recent / project.templates / project.open / project.create / project.close /
-//             project.layout.get / project.layout.set / dialog.openProject / dialog.pickFolder   (プロジェクト、M4a)
-//             project.migrate (Assets/ の古い構成を、直下に並べる構成に移す、M5)
-//             scene.get / scene.set / scene.save / scene.select / scene.pickAt (シーンのファイル、M5-2)
-//             edit.undo / edit.redo / edit.state                               (編集の履歴、M4)
-//             viewer.get / viewer.set                                          (リソースビューアー、M4)
+//             project.layout.get / project.layout.set / dialog.openProject / dialog.pickFolder   (プロジェクト)
+//             project.migrate (Assets/ の古い構成を、直下に並べる構成に移す)
+//             scene.get / scene.set / scene.save / scene.select / scene.pickAt (シーンのファイル)
+//             edit.undo / edit.redo / edit.state                               (編集の履歴)
+//             viewer.get / viewer.set                                          (リソースビューアー)
 //             preview.open / preview.set / preview.setRect / preview.close / preview.list
-//                                                                              (プレビュー: 別ウィンドウ / タブ、M4)
-//             viewport.float / viewport.state                                  (ビューポートを別ウィンドウにする、M4)
+//                                                                              (プレビュー: 別ウィンドウ / タブ)
+//             viewport.float / viewport.state                                  (ビューポートを別ウィンドウにする)
 //             window.minimize / window.toggleMaximize / window.close / window.startDrag / window.startResize /
 //             window.devTools                                                  (UI が描くタイトルバー)
 //             asset.list / asset.read / asset.write / asset.templates / asset.create / asset.openExternal /
-//             shader.compile / shader.usages / shader.status                   (シェーダー / パイプラインの編集、M4)
+//             shader.compile / shader.usages / shader.status                   (シェーダー / パイプラインの編集)
 //             pass.linkage / pass.declare   (パスの入力 / 出力とシェーダーの宣言のつながり)
-//             light.types / project.migrateMaterials                             (M5-5 / マテリアルを外した移行)
+//             light.types / project.migrateMaterials                             (ライトの種類 / 古いプロジェクトの移行)
 //             library.list / library.import / library.refresh / library.reimport / library.load
-//                                                                              (アセットのライブラリ、M5-3)
+//                                                                              (アセットのライブラリ)
 //  イベント:  log (エンジンとアプリのメッセージ) / engine.status (エンジンの初期化の結果) /
 //             stats (フレーム時間とパスごとの GPU 時間) / graph.changed (グラフが切り替わった) /
 //             project.changed (プロジェクトを開いた / 閉じた) / edit.changed (履歴の状態) /

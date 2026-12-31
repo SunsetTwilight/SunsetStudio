@@ -2,13 +2,11 @@
 //  editor/src/app/EditorProjectFiles.cpp
 //
 //  プロジェクトに要るファイルと、ライトの種類。
-//    light.types              ライトの種類 (lights/*.light.json。M5-5)
-//    project.migrateMaterials マテリアル (M5-4) のころのプロジェクトを、マテリアルなしの描画に移す (2026-10-22)。
+//    light.types              ライトの種類 (lights/*.light.json)
+//    project.migrateMaterials 古い形式のマテリアル (materials/*.material.json) を使うプロジェクトを、今の描画に移す。
 //                             移すものは project.info の materialMigration ({ changes, manual }) に出る
 //  標準のライトの種類 (lights/) と、それが include する shaders/common.hlsli がないプロジェクトには、
 //  開くときにテンプレートから足す (ensureProjectSupport。あるファイルは上書きしない)。
-//  マテリアルの仕組み (materials/*.material.json、スロットへの割り当て、マテリアルのタブ) は 2026-10-22 に外した
-//  (ノード側を充実させてから作り直す)。
 // ============================================================
 #include "EditorApp.h"
 
@@ -71,7 +69,7 @@ namespace Studio
 	{
 		Bridge& b = m_host.bridge();
 
-		// ライトの種類 (M5-5): lights/*.light.json。関数のファイル (.light.hlsl) がなければ error
+		// ライトの種類: lights/*.light.json。関数のファイル (.light.hlsl) がなければ error
 		b.registerMethod("light.types", [this](const Json&, Bridge::Reply r) {
 			if (!m_project) {
 				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
@@ -106,7 +104,7 @@ namespace Studio
 			r.ok({ { "types", std::move(types) } });
 		});
 
-		// マテリアルのころのプロジェクトを移す (書いたファイルはホットリロードで描画に反映される)
+		// 古い形式のマテリアルを使うプロジェクトを移す (書いたファイルはホットリロードで描画に反映される)
 		b.registerMethod("project.migrateMaterials", [this](const Json&, Bridge::Reply r) {
 			if (!m_project) {
 				return r.error(BridgeError::Unavailable, "プロジェクトを開いていません");
