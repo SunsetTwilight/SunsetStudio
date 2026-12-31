@@ -250,7 +250,7 @@ M2b に持ち越し: dockview によるドッキング (今は CSS Grid の固�
 | 閉じる処理 | ×ボタン (`WM_CLOSE`) をトップレベルのサブクラスで受け、描画スレッドにスワップチェーンを解放させてから閉じる。`RenderThread::stop` はメッセージを処理しながら待つ (スワップチェーンの破棄がウィンドウのスレッドにメッセージを送ってもデッドロックしない) |
 | 統計 | `stats` イベント (約 0.5 秒ごと): fps、フレーム時間、CPU 時間 (記録と submit)、大きさ。ステータスバーに表示する (GPU のパスごとの時間は M2d) |
 | ドッキング | dockview-react 8.6 (MIT)。アウトライナー / ビューポート / インスペクター / ログ。状態は小さなストア (`state/store.ts`) を `useSyncExternalStore` で読む |
-| 言語 | 文は 1 つのテーブル (`services/Messages.def`: ID、日本語、英語) に置き、コードは `tr(Msg::Saved, path)` と書く。文は「ID と値」(`services/Text.h`) のまま UI に送り、UI が選んでいる言語で出すので、出たあとのログも切り替わる。値の数の違いや訳の抜けはコンパイルエラー。選んだ言語は `%LOCALAPPDATA%/SunsetStudio/settings.json` に保存する。エラーの理由も `Text` で受け渡し、UI はログ以外の文を受け取ったところ (`bridge/client.ts`) で文字列にする。エンジンの文はエンジンのテーブル (`gfx/schema/GfxMessages.def`) にあり、ID と値を埋め込んだ文字列で届くので、`Text` が `gfx.` 付きの ID に戻す。SunsetAsset が作るエラーの説明と、画面の文は、まだ日本語だけ |
+| 言語 | 文は 1 つのテーブル (`services/Messages.def`: ID、日本語、英語) に置き、コードは `tr(Msg::Saved, path)` と書く。文は「ID と値」(`services/Text.h`) のまま UI に送り、UI が選んでいる言語で出すので、出たあとのログも切り替わる。値の数の違いや訳の抜けはコンパイルエラー。選んだ言語は `%LOCALAPPDATA%/SunsetStudio/settings.json` に保存する。エラーの理由も `Text` で受け渡し、UI はログ以外の文を受け取ったところ (`bridge/client.ts`) で文字列にする。エンジンの文はエンジンのテーブル (`gfx/schema/GfxMessages.def`) にあり、ID と値を埋め込んだ文字列で届くので、`Text` が `gfx.` 付きの ID に戻す。SunsetAsset の文も同じで、ID は `asset.` 付き (`sunset/asset/Messages.def`)。画面の文は、まだ日本語だけ |
 | エンジンの修正 | 終了時のスワップチェーンの破棄で、D3D12 のデバッグレイヤーが CORRUPTION を報告した。原因はエンジンのスワップチェーンのフェンス値が単調に増えていなかったこと (バッファ 3 枚で表に出た)。エンジン v0.2.1 で修正 |
 | テスト | スモークテストは、ビューポートが 30 フレーム描けて、D3D12 のエラー / 警告が 0 件であることまで確認する (終了コード 5 = D3D12 のメッセージあり)。手元では、開いてすぐ×で閉じる操作をタイミングを変えて 8 回、ドラッグ / ホイール / リサイズ / 最小化と復帰を確認した |
 

@@ -4,6 +4,8 @@
 #include <doctest/doctest.h>
 #include "services/Text.h"
 
+#include "sunset/asset/Text.h"
+
 #include <nlohmann/json.hpp>
 
 #include <filesystem>
@@ -121,4 +123,17 @@ TEST_CASE("エンジンの文: ID と値の文字列を Text に戻す")
 	const Text broken = std::string("\x02" "abc");   // 形が崩れていれば、そのままの文字列
 	CHECK(broken.str() == "\x02" "abc");
 	CHECK(messageTableJson()["en"].contains("gfx.ParameterMissing"));
+}
+
+TEST_CASE("SunsetAsset の文: 値の中の文も Text に戻す")
+{
+	namespace sa = Sunset::Asset;
+	sa::setTextMode(sa::TextMode::Encoded);
+	const std::string raw = "a.glb: " + sa::assetText(sa::Msg::GltfBuffer, sa::assetText(sa::Msg::GltfOutOfMemory));
+	sa::setTextMode(sa::TextMode::Japanese);
+
+	const Text t = raw;
+	CHECK(t.str(Language::Japanese) == "a.glb: glTF のバッファ: メモリが足りません");
+	CHECK(t.str(Language::English) == "a.glb: glTF buffer: Out of memory");
+	CHECK(Text::fromJson(t.json()) == t);
 }

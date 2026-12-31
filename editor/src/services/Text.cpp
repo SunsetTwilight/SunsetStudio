@@ -14,7 +14,7 @@ namespace Studio
 			const char* text[k_Languages.size()];   // k_Languages の順
 		};
 
-		// Studio の文 (Msg の番号と同じ並び) のあとに、エンジンの文を続ける
+		// Studio の文 (Msg の番号と同じ並び) のあとに、エンジンと SunsetAsset の文を続ける
 		constexpr Row k_Rows[] = {
 #define STUDIO_MESSAGE(id, ja, en) { #id, { ja, en } },
 #include "Messages.def"
@@ -22,6 +22,9 @@ namespace Studio
 #define GFX_MESSAGE(id, ja, en) { "gfx." #id, { ja, en } },
 #include "gfx/schema/GfxMessages.def"
 #undef GFX_MESSAGE
+#define SASSET_MESSAGE(id, ja, en) { "asset." #id, { ja, en } },
+#include "sunset/asset/Messages.def"
+#undef SASSET_MESSAGE
 		};
 
 		// 見つからなければ -1
@@ -55,7 +58,9 @@ namespace Studio
 		Text out;
 		for (const GfxTextPart& p : parts) {
 			Text piece;
-			piece.m_index = p.id.empty() ? -1 : rowIndex("gfx." + p.id);
+			// SunsetAsset の ID には、初めから "asset." が付いている
+			const std::string id = p.id.starts_with("asset.") ? p.id : "gfx." + p.id;
+			piece.m_index = p.id.empty() ? -1 : rowIndex(id);
 			piece.m_raw   = piece.m_index < 0 ? p.id + p.raw : std::string();
 			for (const auto& a : p.args) { piece.m_args.push_back(fromEngine(a)); }
 			out = out.empty() ? std::move(piece) : tr(Msg::Joined, std::move(out), std::move(piece));

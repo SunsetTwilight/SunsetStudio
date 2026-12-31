@@ -8,7 +8,8 @@
 //
 //  ・値には文字列、整数、ほかの Text を渡せる (エラーの理由などを入れ子にできる)
 //  ・エンジンのメッセージは、エンジンのテーブル (gfx/schema/GfxMessages.def) の ID に "gfx." を付けて同じように扱う
-//  ・どちらにもない文 (OS や SunsetAsset のメッセージ) は、文字列のまま Text にできる
+//  ・SunsetAsset のメッセージ (sunset/asset/Messages.def、"asset." 付きの ID) も同じ
+//  ・どちらにもない文 (OS や外部のライブラリのメッセージ) は、文字列のまま Text にできる
 //  GPU も webview も使わないので単体テストできる。
 // ============================================================
 #include "Language.h"
@@ -53,7 +54,7 @@ namespace Studio
 	{
 	public:
 		Text() = default;
-		Text(std::string raw);   // エンジンの Encoded の文字列 (GfxText.h) なら、ID と値に戻す
+		Text(std::string raw);   // エンジンと SunsetAsset の Encoded の文字列 (GfxText.h) なら、ID と値に戻す
 		Text(const char* raw) : Text(std::string(raw)) {}
 		template<std::integral T>
 		Text(T value) : m_raw(std::to_string(value)) {}

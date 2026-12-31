@@ -9,6 +9,7 @@
 #include "services/Text.h"
 
 #include "gfx/schema/GfxSchema.h"
+#include "sunset/asset/Text.h"
 
 #include <algorithm>
 #include <cmath>
@@ -98,8 +99,9 @@ namespace Studio
 
 	int EditorApp::run()
 	{
-		// エンジンの文は ID と値で受け取る (Text に戻して、今の言語で出す)。エンジンを使う前に決める
+		// エンジンと SunsetAsset の文は ID と値で受け取る (Text に戻して、今の言語で出す)。使う前に決める
 		GraphicsEngine::setTextMode(GfxTextMode::Encoded);
+		Sunset::Asset::setTextMode(Sunset::Asset::TextMode::Encoded);
 
 		// ---- ウィンドウと WebView ----
 		WebHost::Config hostConfig;
