@@ -716,7 +716,7 @@ export const MESSAGES = {
 
   // ---- nodegraph/groups.ts ----
   groupableKinds: ['まとめられるのは、パス、リソース、自作の定数、サンプラー、深度の設定、重ね方です', 'You can group passes, resources, your own constants, samplers, depth states and blend states'],
-  chooseTwoNodes: ['2 つ以上のノードを選んでください (Shift + ドラッグで囲む、Ctrl + クリックで足す)', 'Choose two or more nodes (Shift + drag to enclose them, Ctrl + click to add)'],
+  chooseTwoNodes: ['2 つ以上のノードを選んでください (Shift + ドラッグで囲む、Shift + クリックで足す)', 'Choose two or more nodes (Shift + drag to enclose them, Shift + click to add)'],
   groupExists: ["グループ '{}' はすでにあります", "Group '{}' already exists"],
 
   // ---- nodegraph/lights.ts ----
