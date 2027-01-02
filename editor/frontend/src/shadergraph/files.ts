@@ -17,7 +17,7 @@ import { dirtyFiles, fileName } from '../state/assets';
 import { addTimeDecl, includesOf, parseCbuffers, parseDecls, parseVaryings, stripComments } from './decls';
 import { generate, graphPathFor, isEdited, isGenerated, lightsInclude, toHandwritten, usesLights } from './generate';
 import { loadPortTypes, syncPorts } from '../state/portTypes';
-import { BUILTIN, calledFuncs, FUNC_DIR, funcPath, parseFunc, validFuncName, type FuncMap } from './functions';
+import { BUILTIN, calledFuncs, FUNC_DIR, funcPath, parseFunc, repairPins, validFuncName, type FuncMap } from './functions';
 import { addNode, graphText, parseGraph, type ShaderGraph } from './graph';
 import { initialGraph } from './initial';
 import { LIGHT_KINDS, type LightKind, type ShaderContext } from './nodes';
@@ -168,7 +168,7 @@ export async function rebuildUsers(names: Set<string>, except: string): Promise<
   for (const file of files) {
     let g: ShaderGraph;
     try {
-      g = parseGraph(await readText(file));
+      g = repairPins(parseGraph(await readText(file)));
     } catch {
       continue; // シェーダーのノードではない
     }
@@ -227,7 +227,7 @@ export async function enableLights(shader: string, vs: string, mesh: boolean, pa
   return tr('lightsIncludeAdded', fileName(shader));
 }
 
-export const loadGraphOf = async (shader: string) => parseGraph(await readText(graphPathFor(shader)));
+export const loadGraphOf = async (shader: string) => repairPins(parseGraph(await readText(graphPathFor(shader))));
 
 export async function switchToHandwritten(shader: string): Promise<void> {
   await writeText(shader, toHandwritten(await readText(shader)));

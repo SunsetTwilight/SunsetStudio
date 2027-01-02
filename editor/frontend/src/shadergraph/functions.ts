@@ -42,7 +42,53 @@ export function parseFunc(text: string): ShaderFunc {
   const pins = (list: unknown) => Array.isArray(list) && list.every((p: FuncInput) => /^\w+$/.test(p?.id ?? ''));
   if (f?.version !== 1 || !validFuncName(f.name ?? '') || !pins(f.inputs) || !pins(f.outputs) || !Array.isArray(f.nodes) || !Array.isArray(f.links) || f.inputs.some((i) => !VALUE_TYPES.includes(i.type))) throw new Error(tr('functionInvalid'));
   const has = (id: string) => f.nodes.some((n) => n.id === id);
-  return { ...f, nodes: [...f.nodes, ...(has(IN) ? [] : [{ id: IN, kind: 'in', x: -300, y: 0 }]), ...(has(OUT) ? [] : [{ id: OUT, kind: 'out', x: 600, y: 0 }])] };
+  return { ...splitPins(f).func, nodes: [...f.nodes, ...(has(IN) ? [] : [{ id: IN, kind: 'in', x: -300, y: 0 }]), ...(has(OUT) ? [] : [{ id: OUT, kind: 'out', x: 600, y: 0 }])] };
+}
+
+// 2027-01-02 の版は、3 つ目からの〇にも 2 つ目と同じ id を付けていた。別々の id に分ける
+function splitIds<T extends { id: string }>(list: T[]): { list: T[]; ids: Map<string, string[]> } {
+  const ids = new Map<string, string[]>();
+  const out: T[] = [];
+  for (const p of list) {
+    const id = ids.has(p.id) ? freePin([...list, ...out]) : p.id;
+    ids.set(p.id, [...(ids.get(p.id) ?? []), id]);
+    out.push({ ...p, id });
+  }
+  return { list: out, ids };
+}
+// 同じ id だった〇の線を分ける。線は〇と同じ順に作っていたので、数が合えば順に割り当てる。合わなければ、どれの線か分からないので最初の〇に残す
+function splitLinks(links: ShaderLink[], end: 'from' | 'to', node: string, ids: Map<string, string[]>): ShaderLink[] {
+  const count = new Map<string, number>();
+  const key = (l: ShaderLink) => (l[end][0] === node && (ids.get(l[end][1])?.length ?? 0) > 1 ? l[end][1] : null);
+  return links.map((l) => {
+    const old = key(l);
+    if (old === null) return l;
+    const to = ids.get(old)!;
+    const i = count.get(old) ?? 0;
+    count.set(old, i + 1);
+    return links.filter((x) => key(x) === old).length === to.length ? { ...l, [end]: [node, to[i]] } : l;
+  });
+}
+function splitPins(f: ShaderFunc) {
+  const a = splitIds(f.inputs);
+  const b = splitIds(f.outputs);
+  const links = splitLinks(splitLinks(f.links, 'from', IN, a.ids), 'to', OUT, b.ids);
+  return { func: { ...f, inputs: a.list, outputs: b.list, links }, ins: a.ids, outs: b.ids };
+}
+// シェーダーの中だけの関数と、それを呼ぶノードの線を直す
+export function repairPins(g: ShaderGraph): ShaderGraph {
+  const broken = Object.values(g.funcs ?? {}).filter((f) => [f.inputs, f.outputs].some((l) => new Set(l.map((p) => p.id)).size < l.length));
+  if (broken.length === 0) return g;
+  const fixed = new Map(broken.map((f) => [f.name, splitPins(f)]));
+  const calls = <B extends { nodes: ShaderNode[]; links: ShaderLink[] }>(b: B): B => {
+    let links = b.links;
+    for (const n of b.nodes) {
+      const s = n.kind === 'func' ? fixed.get(n.name ?? '') : undefined;
+      if (s) links = splitLinks(splitLinks(links, 'to', n.id, s.ins), 'from', n.id, s.outs);
+    }
+    return { ...b, links };
+  };
+  return { ...calls(g), funcs: Object.fromEntries(Object.entries(g.funcs!).map(([k, f]) => [k, calls(fixed.get(k)?.func ?? f)])) };
 }
 
 // 2 段に分ける: lerp(Shade, 1, smoothstep(Threshold - Softness, Threshold + Softness, Light))
@@ -101,7 +147,7 @@ export function freeName(base: string, taken: (name: string) => boolean): string
   for (let i = 2; taken(name); ++i) name = `${base}${i}`;
   return name;
 }
-const freePin = (list: { id: string }[]) => freeName('p1', (n) => list.some((p) => p.id === n)).replace(/^p1(\d+)$/, 'p$1');
+const freePin = (list: { id: string }[]) => `p${Math.max(0, ...list.map((p) => Number(/^p(\d+)$/.exec(p.id)?.[1] ?? 0))) + 1}`;
 const freeLabel = (list: { label: string }[], base: string) => freeName(base, (n) => list.some((p) => p.label === n));
 
 // 入口、出口の〇

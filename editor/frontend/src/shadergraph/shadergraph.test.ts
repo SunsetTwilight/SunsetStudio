@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addPin, bodyOf, bringFuncs, BUILTIN, calledFuncs, expandFunction, funcsOf, funcText, makeFunction, parseFunc, prune, putFunc, registerFunc, removePin, renameFunc, withBody, wouldRecurse, type Doc, type ShaderFunc } from './functions';
+import { addPin, bodyOf, bringFuncs, BUILTIN, calledFuncs, expandFunction, funcsOf, funcText, makeFunction, parseFunc, prune, putFunc, registerFunc, removePin, repairPins, renameFunc, withBody, wouldRecurse, type Doc, type ShaderFunc } from './functions';
 import { addTimeDecl, includesOf, parseDecls, parseVaryings } from './decls';
 import { generate, graphPathFor, isEdited, isGenerated, toHandwritten, usesLights } from './generate';
 import { addNode, canConnect, connect, copyNodes, IN, linkId, OUT, parseGraph, pasteNodes, removeItems, setValue, type ShaderGraph, type ShaderNode } from './graph';
@@ -275,6 +275,34 @@ describe('関数', () => {
     const d = putFunc(grouped(), bad);
     const r = generate(d.root, mesh);
     expect(r.info[d.root.nodes.find((n) => n.kind === 'func')!.id].error).toContain('gone');
+  });
+  it('〇をいくつ足しても、まとめても、id が重ならない', () => {
+    let f = grouped().root.funcs!.Wave;
+    for (let i = 0; i < 12; ++i) f = addPin(addPin(f, 'in'), 'out');
+    f = addPin(removePin(f, 'in', 'p3'), 'in');
+    for (const l of [f.inputs, f.outputs]) expect([new Set(l.map((p) => p.id)).size, new Set(l.map((p) => p.label)).size]).toEqual([l.length, l.length]);
+    // 5 つの別々の値を受け取る
+    let g = build([...Array.from({ length: 5 }, () => ({ kind: 'number', type: 'float' })), { kind: 'smoothstep' }, { kind: 'lerp' }]);
+    for (const [a, b] of [[['n1', 'v'], ['n6', 'lo']], [['n2', 'v'], ['n6', 'hi']], [['n3', 'v'], ['n6', 'x']], [['n4', 'v'], ['n7', 'a']], [['n5', 'v'], ['n7', 'b']], [['n6', 'v'], ['n7', 't']], [['n7', 'v'], [OUT, 'color']]] as [[string, string], [string, string]][]) g = connect(g, a, b);
+    const r = makeFunction(g, ['n6', 'n7'], 'Five', { ...names, typeOf: () => 'float' });
+    expect(r.func.inputs.map((p) => p.id)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
+    expect(r.graph.links.filter((l) => l.to[0] === r.id).map(linkId).sort()).toEqual([1, 2, 3, 4, 5].map((i) => `n${i}.v>${r.id}.p${i}`));
+    expect(generate({ ...r.graph, funcs: { Five: r.func } }, mesh).text).toContain(`fn_Five(i, n1, n2, n3, n4, n5)`);
+
+    // 前の版が作った形 (3 つ目からも p2) を直す
+    const old = (id: string) => (/^p[345]$/.test(id) ? 'p2' : id);
+    const bad: ShaderGraph = {
+      ...r.graph,
+      links: r.graph.links.map((l) => (l.to[0] === r.id ? { ...l, to: [r.id, old(l.to[1])] } : l)),
+      funcs: { Five: { ...r.func, inputs: r.func.inputs.map((p) => ({ ...p, id: old(p.id) })), links: r.func.links.map((l) => (l.from[0] === IN ? { ...l, from: [IN, old(l.from[1])] } : l)) } },
+    };
+    const good = { ...r.graph, funcs: { Five: r.func } };
+    expect(repairPins(bad)).toEqual(good);
+    expect(repairPins(good)).toBe(good);
+    // 線を消してあると対応が分からないので、〇だけを分ける
+    const cut = repairPins({ ...bad, links: bad.links.filter((l) => l.from[0] !== 'n4') });
+    expect(cut.funcs!.Five.inputs.map((p) => p.id)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
+    expect(cut.links.filter((l) => l.to[0] === r.id).map((l) => l.to[1]).sort()).toEqual(['p1', 'p2', 'p2', 'p2']);
   });
   it('自分を呼ぶ関数と、ない関数はエラーにして、止まらない', () => {
     const self: ShaderFunc = { ...BUILTIN.Toon, name: 'Self', nodes: [...BUILTIN.Toon.nodes, { id: 'n9', kind: 'func', name: 'Self', x: 0, y: 0 }], links: [{ from: ['n9', 'v'], to: [OUT, 'v'] }] };
