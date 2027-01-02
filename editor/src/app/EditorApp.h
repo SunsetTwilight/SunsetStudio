@@ -236,7 +236,10 @@ namespace Studio
 		void requestModel(const std::string& id);     // 別のスレッドで取り込んで読み、描画スレッドに渡す
 		void requestTexture(const std::string& id);   // 同じく、テクスチャ
 		void onModelLoaded(uint64_t generation, const std::string& id, uint64_t ticket,
-		                   std::shared_ptr<const Sunset::Asset::Model> model, const AssetDiagnostics& diag, double ms);
+		                   std::shared_ptr<const Sunset::Asset::Model> model, const std::vector<Sunset::Asset::EmbeddedFile>& embedded,
+		                   const AssetDiagnostics& diag, double ms);
+		// モデルに埋め込まれた画像を assets/ に書き出し、読んであるテクスチャなら読み直す
+		void storeEmbeddedImages(const std::string& modelId, const std::vector<Sunset::Asset::EmbeddedFile>& files);
 		// 描画ノードのリソースの既定: モデルのスロットごとの取り込んだ値
 		std::vector<Json> importedSlotValues(const std::string& modelId, const Sunset::Asset::Model& model) const;
 

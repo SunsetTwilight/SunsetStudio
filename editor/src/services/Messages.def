@@ -236,6 +236,9 @@ STUDIO_MESSAGE(ImportReferenceMissing, "参照しているファイルがあり�
 STUDIO_MESSAGE(ImportNotListed,        "取り込んだファイルが一覧にありません: {}", "The imported file is not in the list: {}")
 STUDIO_MESSAGE(RecordNotModel,         "{}: モデルではありません ({})", "{}: not a model ({})")
 STUDIO_MESSAGE(RecordNotTexture,       "{}: テクスチャではありません ({})", "{}: not a texture ({})")
+STUDIO_MESSAGE(EmbeddedImagesStored,   "{} に埋め込まれた画像を取り出しました ({} 枚)", "Extracted the images embedded in {} ({})")
+STUDIO_MESSAGE(EmbeddedImageKept,      "{}: 手を入れてあるので、モデルの中の新しい画像で上書きしませんでした (使うには、このファイルを消して更新してください)", "{}: kept your edited file instead of the new image in the model (to use the new one, delete this file and refresh)")
+STUDIO_MESSAGE(EmbeddedImageFailed,    "{}: 埋め込まれた画像を書き出せません: {}", "{}: could not write the embedded image: {}")
 STUDIO_MESSAGE(CacheUnreadable,        "{}: キャッシュを読めません: {}", "{}: could not read the cache: {}")
 
 // ---- グラフとパイプラインの操作 ----

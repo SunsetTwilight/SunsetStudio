@@ -124,15 +124,19 @@ namespace Studio
 		m_libraryWorker.post([this, rec = *rec, cache = m_library.assets.cacheDir(), generation, id, ticket] {
 			const auto start = std::chrono::steady_clock::now();
 			AssetDiagnostics diag;
-			std::shared_ptr<const sa::Model> model = m_library.assets.loadModel(rec, cache, diag);
+			auto embedded = std::make_shared<std::vector<sa::EmbeddedFile>>();
+			std::shared_ptr<const sa::Model> model = m_library.assets.loadModel(rec, cache, diag, embedded.get());
 			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-			m_host.post([this, generation, id, ticket, model, diag, ms] { onModelLoaded(generation, id, ticket, model, diag, ms); });
+			m_host.post([this, generation, id, ticket, model, embedded, diag, ms] {
+				onModelLoaded(generation, id, ticket, model, *embedded, diag, ms);
+			});
 		});
 		m_host.emit("library.changed", Json::object());
 	}
 
 	void EditorApp::onModelLoaded(uint64_t generation, const std::string& id, uint64_t ticket,
-	                              std::shared_ptr<const sa::Model> model, const AssetDiagnostics& diag, double ms)
+	                              std::shared_ptr<const sa::Model> model, const std::vector<sa::EmbeddedFile>& embedded,
+	                              const AssetDiagnostics& diag, double ms)
 	{
 		if (generation != m_library.generation) {
 			return;   // 前のプロジェクトの結果
@@ -152,6 +156,7 @@ namespace Studio
 			st.status = "ready";
 			st.error.clear();
 			st.info   = modelInfo(*model);
+			storeEmbeddedImages(id, embedded);   // 取り込んだ値は、書き出したテクスチャの ID を使う
 			st.imported = importedSlotValues(id, *model);
 			st.info["loadMs"] = std::round(ms * 10) / 10;
 			const sa::AssetRecord* rec = m_library.assets.find(id);
@@ -162,6 +167,27 @@ namespace Studio
 			if (scene) { scene->setModel(engine, id, model.get(), imported); }
 		});
 		m_host.emit("library.changed", Json::object());
+	}
+
+	void EditorApp::storeEmbeddedImages(const std::string& modelId, const std::vector<sa::EmbeddedFile>& files)
+	{
+		if (files.empty()) {
+			return;
+		}
+		AssetDiagnostics diag;
+		const std::vector<std::string> written = m_library.assets.storeEmbedded(modelId, files, diag);
+		for (const auto& w : diag.warnings) { log("warning", "library", w); }
+		for (const auto& e : diag.errors)   { log("error", "library", e); }
+		if (written.empty()) {
+			return;
+		}
+		const sa::AssetRecord* rec = m_library.assets.find(modelId);
+		log("info", "library", tr(Msg::EmbeddedImagesStored, rec ? rec->path : modelId, written.size()));
+		for (const std::string& id : written) {
+			if (m_library.textures.contains(id)) {   // 前の画像を読んである
+				requestTexture(id);
+			}
+		}
 	}
 
 	std::vector<Json> EditorApp::importedSlotValues(const std::string& modelId, const sa::Model& model) const
@@ -183,7 +209,7 @@ namespace Studio
 				if (!rec || !ref.used()) {
 					return {};
 				}
-				const sa::AssetRecord* t = m_library.assets.findReferenced(*rec, ref.path);
+				const sa::AssetRecord* t = m_library.assets.findReferenced(*rec, ref);
 				return t && t->meta.importer == "texture" ? t->id.toString() : std::string();
 			};
 			s.baseColorTexture         = tex(slot.baseColorTexture);

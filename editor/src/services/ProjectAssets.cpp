@@ -9,6 +9,7 @@
 #include "sunset/asset/texture/Texture.h"
 
 #include <algorithm>
+#include <format>
 
 namespace Studio
 {
@@ -44,6 +45,39 @@ namespace Studio
 				}
 			}
 			return { sa::pathToUtf8(file.stem()), sa::pathToUtf8(file.extension()) };
+		}
+
+		// テクスチャの .meta の settings に残す、書き出した内容のハッシュ
+		constexpr const char* k_EmbeddedHash = "embeddedHash";
+		std::string hashText(const std::string& bytes) { return std::format("{:016x}", sa::hash64(bytes)); }
+
+		// 埋め込まれた画像を書き出す先。外部の参照でも、元のファイルの隣ではなく assets/ の中 (.meta の隣)
+		fs::path embeddedDir(const sa::AssetRecord& model)
+		{
+			fs::path dir = sa::assetPathForMeta(model.metaFile);
+			dir += ".textures";
+			return dir;
+		}
+
+		// モデルが参照しているテクスチャのファイル
+		fs::path texturePath(const sa::AssetRecord& model, const sa::TextureRef& texture)
+		{
+			const fs::path dir = texture.isEmbedded ? embeddedDir(model) : model.source.parent_path();
+			return (dir / sa::pathFromUtf8(texture.path)).lexically_normal();
+		}
+
+		bool isMissingEmbedded(const sa::AssetRecord& record, const sa::Model& model)
+		{
+			for (const sa::MaterialSlot& s : model.slots) {
+				for (const sa::TextureRef* t : { &s.baseColorTexture, &s.normalTexture, &s.metallicRoughnessTexture,
+				                                 &s.occlusionTexture, &s.emissiveTexture }) {
+					std::error_code ec;
+					if (t->isEmbedded && !fs::is_regular_file(texturePath(record, *t), ec)) {
+						return true;
+					}
+				}
+			}
+			return false;
 		}
 	} // namespace
 
@@ -234,13 +268,15 @@ namespace Studio
 		return true;
 	}
 
-	std::shared_ptr<const sa::Model> ProjectAssets::loadModel(const sa::AssetRecord& record, const fs::path& cacheDir, AssetDiagnostics& diag) const
+	std::shared_ptr<const sa::Model> ProjectAssets::loadModel(const sa::AssetRecord& record, const fs::path& cacheDir, AssetDiagnostics& diag,
+	                                                          std::vector<sa::EmbeddedFile>* embedded) const
 	{
 		if (record.meta.importer != "model") {
 			return diag.errors.push_back(tr(Msg::RecordNotModel, record.path, record.meta.importer)), nullptr;
 		}
 		// import はデータベースの表を使わないので、別の入れ物で呼ぶ (UI スレッドの scan と同時でもよい)
 		const sa::AssetDatabase db(m_registry);
+		const bool wasUpToDate = db.upToDate(record, cacheDir);
 		fs::path artifact;
 		sa::Diagnostics d;
 		const bool imported = db.import(record, cacheDir, artifact, d);
@@ -253,8 +289,69 @@ namespace Studio
 		if (!sa::loadModel(artifact, *model, RawError(error))) {
 			return diag.errors.push_back(tr(Msg::CacheUnreadable, record.path, error)), nullptr;
 		}
+		if (embedded && (!wasUpToDate || isMissingEmbedded(record, *model))) {
+			sa::Diagnostics embeddedDiag;
+			*embedded = record.importer->embeddedFiles(record.source, embeddedDiag);
+			diag.add(embeddedDiag);
+		}
 		return model;
 	}
+
+	std::vector<std::string> ProjectAssets::storeEmbedded(const std::string& modelId, const std::vector<sa::EmbeddedFile>& files,
+	                                                      AssetDiagnostics& diag)
+	{
+		std::vector<std::string> written;
+		const sa::AssetRecord* model = find(modelId);
+		if (!model || files.empty()) {
+			return written;
+		}
+		const fs::path dir = embeddedDir(*model);
+		for (const sa::EmbeddedFile& f : files) {
+			const fs::path    path     = dir / sa::pathFromUtf8(f.name);
+			const fs::path    metaFile = sa::metaPathFor(path);
+			const std::string shown    = sa::genericUtf8(path.lexically_relative(m_root));
+			const std::string newHash  = hashText(f.bytes);
+
+			// 前に書き出していれば、同じ ID のまま書き直す
+			sa::AssetMeta   meta;
+			sa::Diagnostics metaDiag;
+			std::error_code ec;
+			if (!fs::exists(metaFile, ec)) {
+				meta.id       = sa::Guid::generate();
+				meta.importer = "texture";
+			} else if (!sa::readMeta(metaFile, meta, metaDiag)) {
+				continue;   // 壊れた .meta は上書きしない (理由は scan が出している)
+			}
+
+			std::string current;
+			if (fs::is_regular_file(path, ec) && sa::readFile(path, current)) {
+				if (current == f.bytes) {
+					continue;
+				}
+				const auto        it     = meta.settings.find(k_EmbeddedHash);
+				const std::string stored = it != meta.settings.end() && it->is_string() ? it->get<std::string>() : std::string();
+				if (stored != hashText(current)) {
+					if (stored != newHash) {   // モデルの中の画像も変わった
+						diag.warnings.push_back(tr(Msg::EmbeddedImageKept, shown));
+					}
+					continue;
+				}
+			}
+
+			meta.settings[k_EmbeddedHash] = newHash;
+			Text error;
+			if (!sa::writeFileAtomic(path, f.bytes, RawError(error)) || !sa::writeMeta(metaFile, meta, RawError(error))) {
+				diag.errors.push_back(tr(Msg::EmbeddedImageFailed, shown, error));
+				continue;
+			}
+			written.push_back(meta.id.toString());
+		}
+		if (!written.empty()) {
+			rescan(diag);
+		}
+		return written;
+	}
+
 	std::shared_ptr<const sa::Texture> ProjectAssets::loadTexture(const sa::AssetRecord& record, const fs::path& cacheDir, AssetDiagnostics& diag) const
 	{
 		if (record.meta.importer != "texture") {
@@ -276,13 +373,13 @@ namespace Studio
 		return texture;
 	}
 
-	const sa::AssetRecord* ProjectAssets::findReferenced(const sa::AssetRecord& model, const std::string& relative) const
+	const sa::AssetRecord* ProjectAssets::findReferenced(const sa::AssetRecord& model, const sa::TextureRef& texture) const
 	{
-		if (relative.empty()) {
+		if (!texture.used()) {
 			return nullptr;
 		}
 		// コピーで取り込んだモデルも外部の参照も、元のファイルの隣から探す (取り込んだテクスチャの source と比べる)
-		const fs::path want = (model.source.parent_path() / sa::pathFromUtf8(relative)).lexically_normal();
+		const fs::path want = texturePath(model, texture);
 		for (const sa::AssetRecord& r : m_db->records()) {
 			if (!r.missing && r.source.lexically_normal() == want) {
 				return &r;

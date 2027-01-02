@@ -148,6 +148,99 @@ TEST_CASE("ライブラリ: 外部のファイルを参照する (コピーし�
 	fs::remove_all(project, ec);
 }
 
+TEST_CASE("ライブラリ: モデルに埋め込まれた画像を書き出して、テクスチャのアセットにする")
+{
+	const std::string red  = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+	const std::string blue = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC";
+	auto gltf = [](const std::string& png) {
+		return R"({"asset":{"version":"2.0"},"images":[{"name":"albedo","uri":"data:image/png;base64,)" + png +
+		       R"("}],"textures":[{"source":0}],"materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}]})";
+	};
+	const fs::path src = freshDir("studio_lib_emb_src"), project = freshDir("studio_lib_emb_project");
+	writeText(src / "hero.gltf", gltf(red));
+
+	ProjectAssets lib;
+	AssetDiagnostics diag;
+	lib.open(project, diag);
+
+	// 読んで書き出し、スロットのテクスチャの ID を返す
+	struct Loaded { std::string textureId; size_t embedded = 0, written = 0; };
+	auto load = [&](const std::string& id) {
+		Loaded out;
+		std::vector<Sunset::Asset::EmbeddedFile> files;
+		const auto model = lib.loadModel(*lib.find(id), lib.cacheDir(), diag, &files);
+		REQUIRE(model);
+		out.embedded = files.size();
+		out.written  = lib.storeEmbedded(id, files, diag).size();
+		const auto* t = lib.findReferenced(*lib.find(id), model->slots.at(0).baseColorTexture);
+		out.textureId = t ? t->id.toString() : std::string();
+		return out;
+	};
+	auto firstPixel = [&](const std::string& id) {
+		const auto t = lib.loadTexture(*lib.find(id), lib.cacheDir(), diag);
+		REQUIRE(t);
+		return std::vector<int>{ t->rgba[0], t->rgba[1], t->rgba[2] };
+	};
+
+	ProjectAssets::ImportResult r;
+	Text error;
+	REQUIRE_MESSAGE(lib.importCopy(src / "hero.gltf", r, error), error);
+	const fs::path texture = project / "assets" / "hero" / "hero.gltf.textures" / "albedo.png";
+	const Loaded first = load(r.id);
+	CHECK(first.written == 1);
+	REQUIRE(first.textureId.size() == 32);
+	CHECK(fs::is_regular_file(texture));
+	CHECK(firstPixel(first.textureId) == std::vector<int>{ 255, 0, 0 });
+
+	// キャッシュが新しければ取り出さない。キャッシュを消しても、同じ内容なら書かない
+	CHECK(load(r.id).embedded == 0);
+	fs::remove_all(lib.cacheDir());
+	const Loaded again = load(r.id);
+	CHECK(again.embedded == 1);
+	CHECK(again.written == 0);
+	CHECK(again.textureId == first.textureId);
+
+	// 書き出したファイルを消すと、同じ ID で書き直す
+	fs::remove(texture);
+	lib.rescan(diag);
+	const Loaded restored = load(r.id);
+	CHECK(restored.written == 1);
+	CHECK(restored.textureId == first.textureId);
+
+	// モデルの中の画像が変わると、同じ ID のまま書き直す
+	writeText(project / "assets" / "hero" / "hero.gltf", gltf(blue) + "\n");
+	const Loaded changed = load(r.id);
+	CHECK(changed.written == 1);
+	CHECK(changed.textureId == first.textureId);
+	CHECK(firstPixel(first.textureId) == std::vector<int>{ 0, 0, 255 });
+
+	// 手を入れたファイルは上書きしない (モデルの画像も変わったときは警告)
+	writeText(texture, tga());
+	diag = {};
+	fs::remove_all(lib.cacheDir());
+	CHECK(load(r.id).written == 0);
+	CHECK(diag.warnings.size() == 1);   // メッシュがない、だけ
+	writeText(project / "assets" / "hero" / "hero.gltf", gltf(red) + "\n\n");
+	diag = {};
+	CHECK(load(r.id).written == 0);
+	CHECK(diag.warnings.size() == 2);
+	CHECK(fs::file_size(texture) == tga().size());
+
+	// 外部の参照: 元のファイルの隣ではなく assets/ の中に書き出す
+	ProjectAssets::ImportResult linked;
+	REQUIRE_MESSAGE(lib.importLink(src / "hero.gltf", linked, error), error);
+	const Loaded ext = load(linked.id);
+	CHECK(ext.written == 1);
+	CHECK(ext.textureId.size() == 32);
+	CHECK(ext.textureId != first.textureId);
+	CHECK(fs::is_regular_file(project / "assets" / "hero.gltf.textures" / "albedo.png"));
+	CHECK_FALSE(fs::exists(src / "hero.gltf.textures"));
+
+	std::error_code ec;
+	fs::remove_all(src, ec);
+	fs::remove_all(project, ec);
+}
+
 TEST_CASE("ライブラリ: シーンは asset:<ID> のモデルを受け付ける")
 {
 	CHECK(assetIdOfModel("asset:0123456789abcdef0123456789abcdef") == "0123456789abcdef0123456789abcdef");
