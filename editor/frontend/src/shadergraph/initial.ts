@@ -9,7 +9,7 @@ import type { ShaderContext } from './nodes';
 import { baseOf, dimOf } from './types';
 import { tr } from '../i18n';
 
-export function initialGraph(head: Pick<ShaderGraph, 'shader' | 'io' | 'vs' | 'entry' | 'includes'>, c: ShaderContext, toon = false): ShaderGraph {
+export function initialGraph(head: Pick<ShaderGraph, 'shader' | 'io' | 'vs' | 'mesh' | 'entry' | 'includes'>, c: ShaderContext, toon = false): ShaderGraph {
   let g: ShaderGraph = { version: 1, ...head, nodes: [{ id: OUT, kind: 'out', x: 1120, y: 120 }], links: [] };
   const add = (x: number, y: number, node: Omit<ShaderNode, 'id' | 'x' | 'y'>) => {
     const r = addNode(g, { ...node, x, y });
@@ -66,7 +66,7 @@ export function initialGraph(head: Pick<ShaderGraph, 'shader' | 'io' | 'vs' | 'e
       link([flip, 'v'], [d, 'b']);
       let shade: PinRef;
       if (toon) {
-        const t = add(670, 260, { kind: 'toon' });
+        const t = add(670, 260, { kind: 'func', name: 'Toon' });
         link([d, 'v'], [t, 'x']);
         shade = [t, 'v'];
       } else {

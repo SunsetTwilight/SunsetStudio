@@ -4,9 +4,11 @@
 //  1 行目の印 `// [shader-graph] <ノードのファイル> hash=<本体のハッシュ>` で、ノードから作ったものだと見分ける。
 //  ハッシュが本体と合わなければ、あとから手で書き換えられている (上書きする前に確かめる)。
 // ============================================================
-import type { ShaderContext, OutPin } from './nodes';
+import type { FuncSign, ShaderContext, OutPin } from './nodes';
+import { calledFuncs, type FuncMap } from './functions';
+import { tr } from '../i18n';
 import { evaluate, inputPins, LIGHT_KINDS, titleOf } from './nodes';
-import { linkTo, OUT, type ShaderGraph } from './graph';
+import { IN, OUT, type ShaderGraph } from './graph';
 import { convert } from './types';
 
 export interface NodeInfo {
@@ -150,10 +152,19 @@ function lightFunctions(c: ShaderContext): string[] {
   ];
 }
 
-export function generate(g: ShaderGraph, c: ShaderContext): Generated {
+// ノードを、出口からさかのぼって順番に書く。シェーダーの本体にも、関数の中身にも使う
+interface Walked {
+  lines: string[];
+  tail: { id: string; expr: string; type: string }[]; // 出口の〇に入る値
+  info: Record<string, NodeInfo>;
+  inTypes: Record<string, string>;
+  calls: string[]; // 使っている関数
+}
+function walk(g: Pick<ShaderGraph, 'nodes' | 'links'>, c: ShaderContext): Walked {
   const info: Record<string, NodeInfo> = {};
   const inTypes: Record<string, string> = {};
   const lines: string[] = [];
+  const calls: string[] = [];
   const nodeOf = new Map(g.nodes.map((n) => [n.id, n]));
 
   // 使われているノード (出力からさかのぼる)
@@ -166,14 +177,15 @@ export function generate(g: ShaderGraph, c: ShaderContext): Generated {
   mark(OUT);
 
   const visiting = new Set<string>();
+  const linked = (id: string, pin: string) => g.links.find((l) => l.to[0] === id && l.to[1] === pin);
   const inputOf = (id: string) => (pin: string) => {
-    const l = linkTo(g, id, pin);
+    const l = linked(id, pin);
     if (!l || visiting.has(l.from[0])) return null;
     const from = visit(l.from[0]);
     const out = from?.outs.find((o) => o.id === l.from[1]);
     if (!out) return null;
     inTypes[`${id}.${pin}`] = out.type;
-    return { expr: `${l.from[0]}${out.suffix}`, type: out.type };
+    return { expr: l.from[0] === IN ? `a_${out.id}` : `${l.from[0]}${out.suffix}`, type: out.type };
   };
   function visit(id: string): NodeInfo | null {
     if (info[id]) return info[id];
@@ -183,29 +195,89 @@ export function generate(g: ShaderGraph, c: ShaderContext): Generated {
     const e = evaluate(n, c, inputOf(id));
     visiting.delete(id);
     info[id] = { outs: e.outs, error: e.error, used: used.has(id) };
-    if (used.has(id)) {
+    if (used.has(id) && id !== IN) {
       for (const b of e.before ?? []) lines.push(b);
       lines.push(`const ${e.type} ${id} = ${e.expr};   // ${titleOf(n, c)}`);
+      if (n.kind === 'func' && c.funcs?.[n.name ?? '']) calls.push(n.name!);
     }
     return info[id];
   }
 
   // 出力 (先にたどって、使うものを順番に書く)
-  const out = nodeOf.get(OUT)!;
-  const tail: string[] = [];
-  for (const p of inputPins(out, c)) {
+  const tail: Walked['tail'] = [];
+  for (const p of inputPins(nodeOf.get(OUT)!, c)) {
     const v = inputOf(OUT)(p.id);
-    const type = c.decls.outputs.find((o) => o.name === p.id)!.type;
-    if (v) tail.push(`o.${p.id} = ${convert(v.expr, v.type, type, true)};`);
+    if (v) tail.push({ id: p.id, ...v });
   }
   for (const n of g.nodes) visit(n.id); // 使っていないノードも、型は出す
   info[OUT] = { outs: [], used: true };
+  return { lines, tail, info, inTypes, calls };
+}
+
+// 関数を呼べるようにする (出力の型は中身から決まるので、先に中をたどる)
+export function withFuncs(c: ShaderContext, funcs: FuncMap = c.funcs ?? {}): ShaderContext & { body: (name: string) => Walked } {
+  const done = new Map<string, Walked>();
+  const open = new Set<string>();
+  const body = (name: string): Walked => {
+    const old = done.get(name);
+    if (old) return old;
+    open.add(name);
+    const w = walk(funcs[name], { ...next, within: funcs[name] });
+    open.delete(name);
+    done.set(name, w);
+    return w;
+  };
+  const sign = (name: string): FuncSign => {
+    const f = funcs[name];
+    if (!f || open.has(name)) return { outs: [], error: tr('functionRecursive', name) };
+    const w = body(name);
+    const bad = Object.entries(w.info).find(([, i]) => i.used && i.error);
+    return { outs: f.outputs.map((o) => w.tail.find((t) => t.id === o.id)?.type ?? 'float'), error: bad && tr('functionInnerError', bad[1].error) };
+  };
+  const next = { ...c, funcs, sign, body };
+  return next;
+}
+
+// 使っている関数を、呼ばれるものが先になるように HLSL にする
+function functionLines(calls: string[], c: ReturnType<typeof withFuncs>): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const write = (name: string) => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    const f = c.funcs![name];
+    const w = c.body(name);
+    w.calls.forEach(write);
+    const { outs } = c.sign!(name);
+    const members = f.outputs.length > 0 ? f.outputs.map((o, k) => `${outs[k]} ${o.id};`) : ['float unused;'];
+    out.push(
+      `// 関数 ${name}: ${f.inputs.map((p) => p.label).join(', ')} -> ${f.outputs.map((o) => o.label).join(', ')}`.replace(/[\r\n\\]/g, ' '),
+      `struct Fn_${name} { ${members.join(' ')} };`,
+      `Fn_${name} fn_${name}(${['PSIn i', ...f.inputs.map((p) => `${p.type} a_${p.id}`)].join(', ')})`,
+      '{',
+      `\tFn_${name} r = (Fn_${name})0;`,
+      ...w.lines.map((l) => `\t${l}`),
+      ...w.tail.map((t) => `\tr.${t.id} = ${t.expr};`),
+      '\treturn r;',
+      '}',
+      '',
+    );
+  };
+  calls.forEach(write);
+  return out;
+}
+
+export function generate(g: ShaderGraph, base: ShaderContext): Generated {
+  const c = withFuncs({ ...base, within: undefined }, { ...base.funcs, ...g.funcs });
+  const { lines, tail, info, inTypes, calls } = walk(g, c);
   const lostOutputs = g.links.filter((l) => l.to[0] === OUT && !c.decls.outputs.some((o) => o.name === l.to[1])).map((l) => l.to[1]);
 
+  const functions = functionLines(calls, c);
+  const all = [...functions, ...lines];
   const st = c.decls.outStruct;
-  const lit = lines.some((l) => /\bnode(Lighting|MainLight)\(/.test(l));
+  const lit = all.some((l) => /\bnode(Lighting|MainLight)\(/.test(l));
   // ノードがあれば、まだどこにもつないでいなくても読む (外のノードに Light の〇を出し、先にライトをつなげるように)
-  const reads = lit || g.nodes.some((n) => LIGHT_KINDS.includes(n.kind));
+  const reads = lit || [g.nodes, ...[...calledFuncs(g.nodes, c.funcs!)].map((f) => c.funcs![f]?.nodes ?? [])].some((list) => list.some((n) => LIGHT_KINDS.includes(n.kind)));
   const body = [
     `// ノードから自動で作った HLSL。ここを書き換えても、次にノードを変えたときに消える (手で書くなら「手書きに切り替える」)`,
     ...g.includes.filter((i) => !LIGHTS.test(i)).map((i) => `#include "${i}"`),
@@ -218,16 +290,17 @@ export function generate(g: ShaderGraph, c: ShaderContext): Generated {
     ...c.varyings.map((v) => `\t${v.modifier ? `${v.modifier} ` : ''}${v.type} ${v.name} : ${v.semantic};`),
     '};',
     '',
-    ...(lines.some((l) => l.includes('worldPosition('))
+    ...(all.some((l) => l.includes('worldPosition('))
       ? ['// 画面の位置と深度から、ワールドの位置を戻す', 'float3 worldPosition(float4 pos)', '{', '\tconst float2 ndc = pos.xy * gViewportSize.zw * float2(2, -2) + float2(-1, 1);', '\tconst float4 w = mul(gInvViewProj, float4(ndc, pos.z, 1));', '\treturn w.xyz / w.w;', '}', '']
       : []),
-    ...lightReaders(c, lines),
+    ...lightReaders(c, all),
     ...(lit ? lightFunctions(c) : []),
+    ...functions,
     `${st} ${g.entry}(PSIn i)`,
     '{',
     `\t${st} o = (${st})0;`,
     ...lines.map((l) => `\t${l}`),
-    ...tail.map((l) => `\t${l}`),
+    ...tail.map((t) => `\to.${t.id} = ${convert(t.expr, t.type, c.decls.outputs.find((o) => o.name === t.id)!.type, true)};`),
     '\treturn o;',
     '}',
     '',

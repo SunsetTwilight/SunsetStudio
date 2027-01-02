@@ -1,9 +1,13 @@
 
-import { tr } from '../i18n';// ============================================================
+import type { ShaderFunc } from './functions';
+import { tr } from '../i18n';
+
+// ============================================================
 //  シェーダーのノードのデータ (<名前>.graph.json) と、その編集。どれも新しいグラフを返す (元は変えない)
 //
 //    nodes   id、種類 (nodes.ts)、位置、値 (values: つないでいない〇や、数値 / 色のノードの値)
 //    links   出力の〇 → 入力の〇。入力の〇につながる線は 1 本だけ
+//    funcs   このシェーダーの中だけの関数
 //  出力のノード (id = "out") は必ず 1 つある。
 // ============================================================
 export interface ShaderNode {
@@ -26,16 +30,21 @@ export interface ShaderGraph {
   shader: string;
   io: string;
   vs: string;
+  mesh?: boolean; // メッシュを描くシェーダーか (false = 全画面)。登録した関数を直して、開かずに作り直すときに使う
   entry: string;
   includes: string[];
   nodes: ShaderNode[];
   links: ShaderLink[];
+  funcs?: Record<string, ShaderFunc>; // このシェーダーの中だけの関数 (functions.ts)
 }
 export const OUT = 'out';
+export const IN = 'in'; // 関数の中だけにある入口
 
 export function parseGraph(text: string): ShaderGraph {
   const g = JSON.parse(text) as ShaderGraph;
   if (g?.version !== 1 || !Array.isArray(g.nodes) || !Array.isArray(g.links)) throw new Error(tr('shaderGraphInvalid'));
+  // Toon は前は 1 つの計算だった。〇の名前が同じ関数に置き換える
+  g.nodes = g.nodes.map((n) => (n.kind === 'toon' ? { ...n, kind: 'func', name: 'Toon' } : n));
   return g.nodes.some((n) => n.id === OUT) ? g : { ...g, nodes: [...g.nodes, { id: OUT, kind: 'out', x: 600, y: 0 }] };
 }
 export const graphText = (g: ShaderGraph) => JSON.stringify(g, null, 1) + '\n';
@@ -77,7 +86,7 @@ export function connect(g: ShaderGraph, from: PinRef, to: PinRef): ShaderGraph {
   return { ...g, links: [...g.links.filter((l) => !(l.to[0] === to[0] && l.to[1] === to[1])), { from, to }] };
 }
 export function removeItems(g: ShaderGraph, nodeIds: string[], linkIds: string[]): ShaderGraph {
-  const gone = new Set(nodeIds.filter((id) => id !== OUT));
+  const gone = new Set(nodeIds.filter((id) => id !== OUT && id !== IN));
   const cut = new Set(linkIds);
   return {
     ...g,
@@ -91,7 +100,7 @@ export interface ShaderClip {
   links: ShaderLink[]; // コピーしたノードどうしの線だけ
 }
 export function copyNodes(g: ShaderGraph, ids: string[]): ShaderClip | null {
-  const nodes = g.nodes.filter((n) => ids.includes(n.id) && n.id !== OUT);
+  const nodes = g.nodes.filter((n) => ids.includes(n.id) && n.id !== OUT && n.id !== IN);
   const has = (id: string) => nodes.some((n) => n.id === id);
   return nodes.length > 0 ? { nodes, links: g.links.filter((l) => has(l.from[0]) && has(l.to[0])) } : null;
 }

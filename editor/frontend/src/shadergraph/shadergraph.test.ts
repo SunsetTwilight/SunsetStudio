@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { addPin, bodyOf, bringFuncs, BUILTIN, calledFuncs, expandFunction, funcsOf, funcText, makeFunction, parseFunc, prune, putFunc, registerFunc, removePin, renameFunc, withBody, wouldRecurse, type Doc, type ShaderFunc } from './functions';
 import { addTimeDecl, includesOf, parseDecls, parseVaryings } from './decls';
 import { generate, graphPathFor, isEdited, isGenerated, toHandwritten, usesLights } from './generate';
-import { addNode, canConnect, connect, copyNodes, linkId, OUT, parseGraph, pasteNodes, removeItems, setValue, type ShaderGraph, type ShaderNode } from './graph';
+import { addNode, canConnect, connect, copyNodes, IN, linkId, OUT, parseGraph, pasteNodes, removeItems, setValue, type ShaderGraph, type ShaderNode } from './graph';
 import { initialGraph } from './initial';
 import { inputPins, menuItems, OPS, type ShaderContext } from './nodes';
 import { convert } from './types';
@@ -33,7 +34,7 @@ struct PSOut { float4 color : SV_Target0; };
 const VS = `struct VSIn { float3 pos : POSITION; };
 struct VSOut { float4 pos : SV_Position; float3 normal : NORMAL; nointerpolation float2 uv : TEXCOORD0; };
 VSOut main(VSIn v) { VSOut o; return o; }`;
-const mesh: ShaderContext = { decls: parseDecls(IO), varyings: parseVaryings(VS), mesh: true, lights: [{ id: 'directional', label: '平行光源', params: [{ name: 'color', type: 'float3' }, { name: 'intensity', type: 'float' }] }, { id: 'point', label: 'ポイント', params: [{ name: 'range', type: 'float' }] }] };
+const mesh: ShaderContext = { decls: parseDecls(IO), varyings: parseVaryings(VS), mesh: true, funcs: BUILTIN, lights: [{ id: 'directional', label: '平行光源', params: [{ name: 'color', type: 'float3' }, { name: 'intensity', type: 'float' }] }, { id: 'point', label: 'ポイント', params: [{ name: 'range', type: 'float' }] }] };
 const head = { shader: 'shaders/a.ps.hlsl', io: 'shaders/a.io.hlsli', vs: 'shaders/a.vs.hlsl', entry: 'main', includes: ['common.hlsli'] };
 const empty = (): ShaderGraph => ({ version: 1, ...head, nodes: [{ id: OUT, kind: 'out', x: 0, y: 0 }], links: [] });
 const build = (list: Omit<ShaderNode, 'id' | 'x' | 'y'>[]) => list.reduce((g, n) => addNode(g, { ...n, x: 0, y: 0 }).graph, empty());
@@ -204,6 +205,106 @@ describe('光', () => {
     }
     const flat: ShaderContext = { ...world, varyings: world.varyings.filter((v) => v.name !== 'normal') };
     expect(() => initialGraph(head, flat, true)).toThrow();
+  });
+});
+
+describe('関数', () => {
+  const names = { typeOf: () => 'float3', inLabel: () => 'In', outLabel: () => 'Out', firstOut: () => 'v' };
+  // gColor → sin → cos → color
+  const chain = () => connect(connect(connect(build([{ kind: 'var', name: 'gColor' }, { kind: 'sin' }, { kind: 'cos' }]), ['n1', 'rgba'], ['n2', 'x']), ['n2', 'v'], ['n3', 'x']), ['n3', 'v'], [OUT, 'color']);
+  const typeIn = (g: ShaderGraph) => (p: [string, string]) => generate(g, mesh).info[p[0]].outs.find((o) => o.id === p[1])!.type;
+  const grouped = (): Doc => {
+    const g = chain();
+    const r = makeFunction(g, ['n2', 'n3'], 'Wave', { ...names, typeOf: typeIn(g) });
+    return { root: { ...r.graph, funcs: { Wave: r.func } }, lib: BUILTIN };
+  };
+
+  it('まとめると、外の線が入力と出力になり、HLSL の関数になる', () => {
+    const d = grouped();
+    const f = d.root.funcs!.Wave;
+    expect([f.inputs.map((p) => `${p.label}:${p.type}`), f.outputs.map((p) => p.label)]).toEqual([['In:float4'], ['Out']]);
+    expect(f.links.map(linkId).sort()).toEqual(['in.p1>n2.x', 'n2.v>n3.x', 'n3.v>out.p1']);
+    const { text, info } = generate(d.root, mesh);
+    expect(text).toContain('Fn_Wave fn_Wave(PSIn i, float4 a_p1)');
+    expect(text).toContain('const float4 n2 = sin(a_p1);');
+    expect(text).toMatch(/const Fn_Wave n\d+ = fn_Wave\(i, /);
+    expect(text).toMatch(/o\.color = n\d+\.p1;/);
+    expect(Object.values(info).every((i) => i.used && !i.error)).toBe(true);
+  });
+  it('解くと、元のつながりに戻る', () => {
+    const d = grouped();
+    const call = d.root.nodes.find((n) => n.kind === 'func')!;
+    const r = expandFunction(d.root, call.id, d.root.funcs!.Wave, () => 'float4');
+    const kinds = new Map(r.graph.nodes.map((n) => [n.id, n.kind]));
+    expect(r.graph.links.map((l) => `${kinds.get(l.from[0])}>${kinds.get(l.to[0])}`).sort()).toEqual(['cos>out', 'sin>cos', 'var>sin']);
+    // 型が違えば Convert、つないでいなければ Number
+    expect(expandFunction(d.root, call.id, d.root.funcs!.Wave, () => 'float').graph.nodes.some((n) => n.kind === 'convert' && n.type === 'float4')).toBe(true);
+    const cut = { ...d.root, links: d.root.links.filter((l) => l.to[0] !== call.id) };
+    expect(expandFunction(cut, call.id, d.root.funcs!.Wave, () => 'float').graph.nodes.find((n) => n.kind === 'number')?.values?.v).toEqual([0, 0, 0, 0]);
+  });
+  it('外へ出て戻る線があれば、まとめない', () => {
+    expect(() => makeFunction(chain(), ['n1', 'n3'], 'Bad', names)).toThrow();
+    expect(() => makeFunction(chain(), [OUT], 'Bad', names)).toThrow();
+  });
+  it('登録、名前の変更、使っていない関数の片付け', () => {
+    const d = grouped();
+    expect(() => registerFunc(d, 'Wave', 'toon')).toThrow(); // 大文字と小文字だけの違い
+    const r = registerFunc(d, 'Wave', 'Ripple');
+    expect([Object.keys(r.lib).sort(), Object.keys(r.root.funcs!)]).toEqual([['Ripple', 'Toon'], []]);
+    expect(r.root.nodes.find((n) => n.kind === 'func')?.name).toBe('Ripple');
+    expect(generate(r.root, { ...mesh, funcs: r.lib }).text).toContain('fn_Ripple(');
+    expect(prune(r.root, r.lib).funcs).toBeUndefined();
+    expect(Object.keys(prune(d.root, d.lib).funcs!)).toEqual(['Wave']);
+    expect(prune({ ...d.root, nodes: [] }, d.lib).funcs).toBeUndefined();
+    expect(() => renameFunc(d, 'Wave', 'Toon')).toThrow();
+    // 中で使っている関数が登録されていなければ、登録できない
+    const inner = makeFunction(bodyOf(d, [])!, [d.root.nodes.find((n) => n.kind === 'func')!.id], 'Outer', names);
+    const nested: Doc = { lib: d.lib, root: { ...inner.graph, funcs: { ...d.root.funcs, Outer: inner.func } } };
+    expect([...calledFuncs(nested.root.nodes, funcsOf(nested))]).toEqual(['Outer', 'Wave']);
+    expect(() => registerFunc(nested, 'Outer', 'Outer')).toThrow();
+    const { text } = generate(nested.root, mesh);
+    expect(text.indexOf('struct Fn_Wave')).toBeLessThan(text.indexOf('struct Fn_Outer'));
+    expect([wouldRecurse(['Wave'], 'Outer', funcsOf(nested)), wouldRecurse(['Outer'], 'Wave', funcsOf(nested))]).toEqual([true, false]);
+  });
+  it('〇を足す、消す。中のエラーは、呼ぶ側にも出す', () => {
+    let f = addPin(addPin(grouped().root.funcs!.Wave, 'in'), 'out');
+    expect([f.inputs.map((p) => p.id), f.outputs.map((p) => p.label)]).toEqual([['p1', 'p2'], ['Out', 'Out2']]);
+    f = removePin(f, 'in', 'p1');
+    expect(f.links.map(linkId)).not.toContain('in.p1>n2.x');
+    const bad = { ...f, nodes: f.nodes.map((n) => (n.id === 'n2' ? { ...n, kind: 'var', name: 'gone' } : n)) };
+    const d = putFunc(grouped(), bad);
+    const r = generate(d.root, mesh);
+    expect(r.info[d.root.nodes.find((n) => n.kind === 'func')!.id].error).toContain('gone');
+  });
+  it('自分を呼ぶ関数と、ない関数はエラーにして、止まらない', () => {
+    const self: ShaderFunc = { ...BUILTIN.Toon, name: 'Self', nodes: [...BUILTIN.Toon.nodes, { id: 'n9', kind: 'func', name: 'Self', x: 0, y: 0 }], links: [{ from: ['n9', 'v'], to: [OUT, 'v'] }] };
+    const use = (name: string) => connect(build([{ kind: 'func', name }]), ['n1', 'v'], [OUT, 'color']);
+    expect(generate({ ...use('Self'), funcs: { Self: self } }, mesh).info.n1.error).toBeTruthy();
+    expect(generate(use('Gone'), mesh).info.n1.error).toContain('Gone');
+  });
+  it('別のシェーダーへ貼ると、関数も持ち込む。中身が違えば名前を変える', () => {
+    const d = grouped();
+    const call = d.root.nodes.filter((n) => n.kind === 'func');
+    const other: Doc = { root: build([]), lib: BUILTIN };
+    const a = bringFuncs(other, call, funcsOf(d), false);
+    expect([Object.keys(a.doc.root.funcs!), a.nodes[0].name]).toEqual([['Wave'], 'Wave']);
+    const changed = putFunc(a.doc, addPin(a.doc.root.funcs!.Wave, 'in'));
+    expect(bringFuncs(changed, call, funcsOf(d), false).nodes[0].name).toBe('Wave2');
+    expect(Object.keys(bringFuncs(other, call, funcsOf(d), true).doc.lib).sort()).toEqual(['Toon', 'Wave']);
+  });
+  it('前の Toon ノードは、関数の Toon になる。直した Toon は登録した側に入る', () => {
+    const old = { ...empty(), nodes: [...empty().nodes, { id: 'n1', kind: 'toon', x: 0, y: 0, values: { edge: [0.3] } }], links: [{ from: ['n1', 'v'], to: [OUT, 'color'] }] };
+    const g = parseGraph(JSON.stringify(old));
+    const r = generate(g, mesh);
+    expect(r.text).toContain('fn_Toon(i, float(1), float(0.3), float(0.02), float(0.5))');
+    expect(r.info.n1.error).toBeUndefined();
+    const d: Doc = { root: g, lib: BUILTIN };
+    const next = withBody(d, ['Toon'], setValue(bodyOf(d, ['Toon'])!, 'n1', 'b', [0.1]));
+    expect(next.lib.Toon).not.toBe(BUILTIN.Toon);
+    expect(next.root.funcs).toBeUndefined();
+    expect(parseFunc(funcText(next.lib.Toon))).toEqual(next.lib.Toon);
+    expect(() => parseFunc('{"version":1}')).toThrow();
+    expect(bodyOf(d, ['Toon'])!.nodes.some((n) => n.id === IN)).toBe(true);
   });
 });
 

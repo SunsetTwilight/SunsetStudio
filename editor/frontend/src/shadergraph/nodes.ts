@@ -5,12 +5,14 @@
 //    光        外のノードエディターで Light の〇につないだライト。〇は cbuffer Lights の gLights に入っている値そのもの (種類と、その何番目か)
 //              Lighting (全部の合計) と Main Light (最初の平行光源) は前の形。一覧には出さないが、使っているグラフのために残す
 //    計算      四則、内積、混ぜる、範囲を切る …
+//    関数      いくつかの処理をまとめたもの (functions.ts)
 //    組み換え  成分に分ける、まとめる、型の変換
 //  1 つのノードは、HLSL の変数 1 つになる (generate.ts)。
 //  ノードと〇の名前は英語。日本語は一覧の説明 (hint) に書き、日本語でも探せるようにする。
 // ============================================================
 import type { ShaderDecls, Varying } from './decls';
 import type { ShaderNode } from './graph';
+import { BUILTIN, spread, wouldRecurse, type FuncMap, type ShaderFunc } from './functions';
 import { baseOf, convert, dimOf, floatN, literalOf, withDim } from './types';
 import { tr, type MsgId } from '../i18n';
 
@@ -19,10 +21,17 @@ export interface LightKind {
   label: string;
   params: { name: string; type: string }[]; // type は HLSL の型
 }
+export interface FuncSign {
+  outs: string[]; // 出力の型
+  error?: string;
+}
 export interface ShaderContext {
   decls: ShaderDecls;
   varyings: Varying[];
   mesh: boolean; // メッシュを描くノード (false = 全画面)
+  funcs?: FuncMap; // 呼べる関数
+  within?: ShaderFunc; // 中を開いている関数 (なければシェーダー)
+  sign?: (name: string) => FuncSign; // 関数の出力の型 (generate.ts が入れる)
   lights?: LightKind[]; // ライトの種類と、cbuffer Lights に入る値
 }
 export interface InPin {
@@ -81,13 +90,6 @@ export const OPS: Record<string, Op> = {
     expr: ([lo, hi, x]) => `smoothstep(${lo}, ${hi}, ${x})`,
   },
   step: { label: 'Step', hint: 'opStep', group: 'calc', pins: [pin('edge', 'Edge', 0.5), pin('x', 'In', 0)], expr: ([e, x]) => `step(${e}, ${x})` },
-  toon: {
-    label: 'Toon',
-    hint: 'opToon',
-    group: 'calc',
-    pins: [pin('x', 'Light', 1), pin('edge', 'Threshold', 0.4), pin('soft', 'Softness', 0.02), pin('shade', 'Shade', 0.5)],
-    expr: ([x, e, s, d]) => `lerp(${d}, 1, smoothstep(${e} - max(${s}, 0.001), ${e} + max(${s}, 0.001), ${x}))`,
-  },
   dot: { label: 'Dot Product', hint: 'opDot', group: 'calc', pins: AB(0, 0), result: 1, expr: ([a, b]) => `dot(${a}, ${b})` },
   cross: { label: 'Cross Product', hint: 'opCross', group: 'calc', pins: AB(0, 0), fixed: 3, expr: ([a, b]) => `cross(${a}, ${b})` },
   normalize: one('Normalize', 'opNormalize', 'normalize', 1),
@@ -107,7 +109,7 @@ export const OPS: Record<string, Op> = {
   cos: one('Cosine', 'opCos', 'cos'),
 };
 
-export type Group = 'input' | 'calc' | 'shape' | 'out';
+export type Group = 'func' | 'input' | 'calc' | 'shape' | 'out';
 export interface MenuItem {
   group: Group;
   section: string;
@@ -200,6 +202,9 @@ export function menuItems(c: ShaderContext): MenuItem[] {
   input(tr('catValue'), 'Time', { kind: 'time' }, tr('valTime'));
   for (const l of c.lights ?? []) input(tr('catLight'), `Light (${l.id})`, { kind: 'light', name: l.id }, tr('nodeLight', l.label));
   for (const v of c.decls.vars) if (v.name !== 'gTime') input(tr('constants'), varLabel(v.name), { kind: 'var', name: v.name }, withHint(varLabel(v.name), `${v.cbuffer}.${v.name} (${v.type})`));
+  const inside = c.within ? [c.within.name] : [];
+  for (const f of Object.values(c.funcs ?? {}))
+    if (!wouldRecurse(inside, f.name, c.funcs!)) out.push({ group: 'func', section: tr('catFunctions'), label: f.name, hint: f.note || (f === BUILTIN[f.name] ? tr('toonNote') : tr('functionHint', f.inputs.map((p) => p.label).join(', '))), node: { kind: 'func', name: f.name } });
   for (const [kind, op] of Object.entries(OPS)) out.push({ group: 'calc', section: tr('catMath'), label: op.label, hint: tr(op.hint), node: { kind } });
   out.push({ group: 'shape', section: tr('catShape'), label: 'Split', hint: tr('opSplit'), node: { kind: 'split' } });
   out.push({ group: 'shape', section: tr('catShape'), label: 'Combine', hint: tr('opCombine'), node: { kind: 'combine', type: 'float4', values: { w: [1] } } });
@@ -209,6 +214,7 @@ export function menuItems(c: ShaderContext): MenuItem[] {
 
 export function groupOf(kind: string): Group {
   if (kind === 'out') return 'out';
+  if (kind === 'func') return 'func';
   if (OPS[kind]) return 'calc';
   return kind === 'split' || kind === 'combine' || kind === 'convert' ? 'shape' : 'input';
 }
@@ -219,7 +225,9 @@ export const isLightNode = (n: Pick<ShaderNode, 'kind' | 'name'>) => LIGHT_KINDS
 
 export function titleOf(n: ShaderNode, c: ShaderContext): string {
   switch (n.kind) {
+    case 'in': return 'Input';
     case 'out': return 'Output';
+    case 'func': return n.name ?? 'Function';
     case 'varying': return varyingLabel(c.varyings.find((v) => v.name === n.name) ?? { name: n.name ?? '', type: '', semantic: '', modifier: '' });
     case 'worldPos': return 'World Position';
     case 'view': return 'View Direction';
@@ -240,7 +248,8 @@ export function titleOf(n: ShaderNode, c: ShaderContext): string {
 
 export function inputPins(n: ShaderNode, c: ShaderContext): InPin[] {
   switch (n.kind) {
-    case 'out': return c.decls.outputs.map((o) => pin(o.name, o.name));
+    case 'out': return c.within ? c.within.outputs.map((o) => pin(o.id, o.label)) : c.decls.outputs.map((o) => pin(o.name, o.name));
+    case 'func': return (c.funcs?.[n.name ?? '']?.inputs ?? []).map((p) => pin(p.id, p.label, p.def?.[0] ?? 0));
     case 'texture': return [pin('uv', 'UV')];
     case 'split':
     case 'convert': return [pin('x', 'In')];
@@ -262,6 +271,18 @@ export function evaluate(n: ShaderNode, c: ShaderContext, input: InputOf): Evalu
   const lost = (type: string, outs: OutPin[], error: string): Evaluated => ({ type, expr: `(${type})0`, outs, error });
   const val = (type: string, expr: string): Evaluated => ({ type, expr, outs: [whole(type)] });
   switch (n.kind) {
+    case 'in':
+      return { type: 'float', expr: '', outs: (c.within?.inputs ?? []).map((p) => ({ id: p.id, label: p.label, type: p.type, suffix: p.id })) };
+    case 'func': {
+      const f = c.funcs?.[n.name ?? ''];
+      if (!f) return { type: 'float', expr: 'float(0)', outs: [], error: tr('functionMissing', n.name) };
+      const s = c.sign?.(f.name) ?? { outs: [] };
+      const args = f.inputs.map((p) => {
+        const x = input(p.id);
+        return x ? convert(x.expr, x.type, p.type) : literalOf(spread(n.values?.[p.id] ?? p.def ?? [0], p.type), p.type);
+      });
+      return { type: `Fn_${f.name}`, expr: `fn_${f.name}(${['i', ...args].join(', ')})`, outs: f.outputs.map((o, k) => ({ id: o.id, label: o.label, type: s.outs[k] ?? 'float', suffix: `.${o.id}` })), error: s.error };
+    }
     case 'varying': {
       const v = c.varyings.find((x) => x.name === n.name);
       if (!v) return lost('float3', [whole('float3')], tr('vsDoesNotPass', n.name));

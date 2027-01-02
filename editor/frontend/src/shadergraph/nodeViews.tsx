@@ -1,11 +1,12 @@
 // ============================================================
 //  シェーダーのノードの見た目
 // ============================================================
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { NumberBox } from '../inspector/GraphEditors';
 import { fromHex, toHex } from '../state/scene';
-import type { ShaderNode } from './graph';
+import type { FuncInput, FuncOutput } from './functions';
+import { IN, type ShaderNode } from './graph';
 import { isLightNode, type Group, type InPin, type OutPin } from './nodes';
 import { dimOf, VALUE_TYPES } from './types';
 import { useTr } from '../i18n';
@@ -19,6 +20,8 @@ export interface ShaderNodeData extends Record<string, unknown> {
   linkedOuts: string[];
   samplers: string[];
   lights: string[]; // ライトの種類
+  pins?: (FuncInput | FuncOutput)[]; // 関数の入口 / 出口の〇 (名前や型を変えられる)
+  local?: boolean; // シェーダーの中だけの関数
   error?: string;
   used: boolean;
 }
@@ -26,8 +29,59 @@ export interface ShaderActions {
   value: (id: string, pin: string, value: number[]) => void;
   patch: (id: string, patch: Partial<ShaderNode>) => void;
   addOutput: () => void;
+  pin: (side: 'in' | 'out', id: string, patch: Partial<FuncInput> | null) => void; // 関数の〇を変える (null = 消す)
+  addPin: (side: 'in' | 'out') => void;
+  enter: (name: string) => void;
 }
-export const ShaderActionsContext = createContext<ShaderActions>({ value: () => {}, patch: () => {}, addOutput: () => {} });
+export const NEW_PIN = '+'; // ここにつなぐと、関数の〇が増える
+export const ShaderActionsContext = createContext<ShaderActions>({ value: () => {}, patch: () => {}, addOutput: () => {}, pin: () => {}, addPin: () => {}, enter: () => {} });
+
+function NameBox({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const commit = () => (text.trim() && text !== value ? onCommit(text.trim()) : setText(value));
+  return <input className="sg-name" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && commit()} />;
+}
+
+// 関数の入口と出口: 〇の名前、型、つながないときの値を変え、足し、消す
+function FuncPins({ side, data }: { side: 'in' | 'out'; data: ShaderNodeData }) {
+  const tr = useTr();
+  const act = useContext(ShaderActionsContext);
+  const handle = (id: string, type: string | undefined) => <Handle type={side === 'in' ? 'source' : 'target'} position={side === 'in' ? Position.Right : Position.Left} id={id} className={pinClass(type)} title={type} />;
+  return (
+    <div className="rf-rows">
+      {data.pins!.map((p) => (
+        <div key={p.id} className="rf-row sg-func-pin">
+          {side === 'out' && handle(p.id, data.ins.find((i) => i.id === p.id)?.type)}
+          <span className="nodrag">
+            <button className="rf-add" onClick={() => act.pin(side, p.id, null)} title={tr('removePinTitle')}>×</button>
+            <NameBox value={p.label} onCommit={(label) => act.pin(side, p.id, { label })} />
+            {side === 'in' && (
+              <>
+                <select value={(p as FuncInput).type} onChange={(e) => act.pin(side, p.id, { type: e.target.value })}>
+                  {VALUE_TYPES.map((t) => (
+                    <option key={t}>{t}</option>
+                  ))}
+                </select>
+                <span className="sg-inline" title={tr('pinDefaultTitle')}>
+                  <NumberBox value={(p as FuncInput).def?.[0] ?? 0} step={0.1} onCommit={(v) => act.pin(side, p.id, { def: [v] })} />
+                </span>
+              </>
+            )}
+          </span>
+          {side === 'in' && handle(p.id, (p as FuncInput).type)}
+        </div>
+      ))}
+      <div className="rf-row rf-new sg-func-pin">
+        {side === 'out' && handle(NEW_PIN, undefined)}
+        <span>
+          <button className="rf-add nodrag" onClick={() => act.addPin(side)} title={tr('addPinTitle')}>{tr(side === 'in' ? 'addFuncInput' : 'addFuncOutput')}</button>
+        </span>
+        {side === 'in' && handle(NEW_PIN, undefined)}
+      </div>
+    </div>
+  );
+}
 
 // 〇の色は、値の大きさで分ける
 const pinClass = (type: string | undefined) => `rf-handle sg-pin sg-d${type ? dimOf(type) : 0}`;
@@ -46,6 +100,7 @@ export function ShaderNodeView({ id, data, selected }: NodeProps & { data: Shade
       <div className="rf-head">
         <span className="rf-name">{data.title}</span>
         {data.error && <span className="rf-undrawn">⚠</span>}
+        {node.kind === 'func' && <button className="rf-add nodrag sg-open" onClick={() => act.enter(node.name ?? '')} title={tr(data.local ? 'openLocalFuncTitle' : 'openFuncTitle')}>{data.local ? 'ƒ' : 'ƒ★'}</button>}
       </div>
       {TYPES[node.kind] && (
         <div className="sg-setting nodrag">
@@ -95,7 +150,8 @@ export function ShaderNodeView({ id, data, selected }: NodeProps & { data: Shade
           </select>
         </div>
       )}
-      <div className="rf-rows">
+      {data.pins && <FuncPins side={id === IN ? 'in' : 'out'} data={data} />}
+      {!data.pins && <div className="rf-rows">
         {Array.from({ length: rows }, (_, i) => {
           const a = ins[i];
           const b = outs[i];
@@ -133,7 +189,7 @@ export function ShaderNodeView({ id, data, selected }: NodeProps & { data: Shade
             </span>
           </div>
         )}
-      </div>
+      </div>}
       {data.error && <div className="sg-error">{data.error}</div>}
     </div>
   );

@@ -3,6 +3,7 @@
 //
 //  変えると、少し待ってからファイルに書く。ノード (.graph.json) はいつも書き、HLSL はコンパイルできたときだけ書く
 //  (できない間は、前のシェーダーのまま描く)。元に戻す (Ctrl+Z) は、この画面だけの履歴。
+//  関数 (functions.ts) のノードは、ダブルクリックで中に入って同じように編集する。登録した関数を変えると、ほかのシェーダーも作り直す。
 //  入出力の宣言 (.io.hlsli) と頂点シェーダーが変わったら読み直す。
 // ============================================================
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -18,11 +19,13 @@ import { fileName } from '../state/assets';
 import { errorText } from '../state/graph';
 import { loadPortTypes, syncPorts } from '../state/portTypes';
 import { listenAll, windowOf } from '../state/windows';
-import { addTime, compileText, loadContext, loadGraphOf, readText, switchToHandwritten, writeText, type LoadedContext } from './files';
-import { generate, graphPathFor, isEdited, isGenerated, usesLights } from './generate';
-import { addNode, canConnect, connect, copyNodes, graphText, linkId, linkTo, OUT, pasteNodes, patchNode, removeItems, setValue, type PinRef, type ShaderClip, type ShaderGraph } from './graph';
+import { addTime, compileText, loadContext, loadGraphOf, readText, rebuildUsers, switchToHandwritten, writeText, type LoadedContext } from './files';
+import { addPin, bodyOf, bringFuncs, expandFunction, freeName, funcPath, funcsOf, funcText, inShared, isLocal, makeFunction, meaningOf, newFunc, patchPin, prune, putFunc, registerFunc, removePin, renameFunc, sameName, withBody, wouldRecurse, type Doc, type FuncMap } from './functions';
+import { FuncNameDialog, type FuncNameRequest } from './FuncNameDialog';
+import { generate, graphPathFor, isEdited, isGenerated, usesLights, withFuncs } from './generate';
+import { addNode, canConnect, connect, copyNodes, graphText, IN, linkId, linkTo, OUT, pasteNodes, patchNode, removeItems, setValue, type PinRef, type ShaderClip, type ShaderGraph } from './graph';
 import { evaluate, groupOf, inputPins, menuItems, oldPins, titleOf, type MenuItem } from './nodes';
-import { ShaderActionsContext, ShaderNodeView, type ShaderActions, type ShaderNodeData } from './nodeViews';
+import { NEW_PIN, ShaderActionsContext, ShaderNodeView, type ShaderActions, type ShaderNodeData } from './nodeViews';
 import { msg, useTr } from '../i18n';
 
 type XY = [number, number];
@@ -46,7 +49,7 @@ interface Props {
 
 const nodeTypes = { shader: ShaderNodeView };
 const FIT = { padding: { top: '56px', right: '48px', bottom: '48px', left: '56px' } } as const; // 右上の階層と、左下のボタンに隠れないように
-let clipboard: ShaderClip | null = null;
+let clipboard: (ShaderClip & { funcs: FuncMap }) | null = null;
 
 export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode, onLeave }: Props) {
   const tr = useTr();
@@ -54,7 +57,9 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
   const flowStore = useStoreApi();
   const wrapper = useRef<HTMLDivElement>(null);
   const lasso = useLasso(wrapper);
-  const [graph, setGraph] = useState<ShaderGraph | null>(null);
+  const [doc, setDoc] = useState<Doc | null>(null);
+  const [path, setPath] = useState<string[]>([]); // 中を開いている関数 (外側から)
+  const graph = useMemo(() => doc && bodyOf(doc, path), [doc, path]); // 今の画面のノードと線
   const [loaded, setLoaded] = useState<LoadedContext | null>(null);
   const [nodes, setNodes] = useState<FlowNode[]>([]);
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set());
@@ -63,12 +68,16 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
   const [status, setStatus] = useState<{ kind: 'idle' | 'busy' | 'ok' | 'error'; text: string }>({ kind: 'idle', text: '' });
   const [conflict, setConflict] = useState(false); // HLSL が手で書き換えられている
   const [leaving, setLeaving] = useState(false); // 手書きに切り替えるかの確認
+  const [naming, setNaming] = useState<FuncNameRequest | null>(null);
+  const [nodeMenu, setNodeMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [port, setPort] = useState<{ kind: PortKind; at: XY } | null>(null);
 
   // ---- 読み込みと保存 ----
-  const now = useRef({ graph: null as ShaderGraph | null, loaded: null as LoadedContext | null, conflict: false });
-  now.current = { graph, loaded, conflict };
-  const disk = useRef({ graph: '', hlsl: '' });
+  const now = useRef({ doc: null as Doc | null, path: [] as string[], loaded: null as LoadedContext | null, conflict: false });
+  now.current = { doc, path, loaded, conflict };
+  const body = () => now.current.doc && bodyOf(now.current.doc, now.current.path);
+  const disk = useRef({ graph: '', hlsl: '', funcs: {} as FuncMap });
+  const stale = useRef(new Set<string>()); // 直した登録済みの関数で、ほかのシェーダーをまだ作り直していないもの
   const saving = useRef({ timer: 0, busy: false, again: false });
   const leaveRef = useRef(onLeave);
   leaveRef.current = onLeave;
@@ -77,17 +86,34 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
     const s = saving.current;
     clearTimeout(s.timer);
     if (s.busy) return void (s.again = true);
-    const { graph: g, loaded: l, conflict: stop } = now.current;
-    if (!g || !l || stop) return;
+    const { doc: d, loaded: l, conflict: stop } = now.current;
+    if (!d || !l || stop) return;
+    const g = d.root;
     s.busy = true;
     try {
-      const json = graphText(g);
+      for (const [name, f] of Object.entries(d.lib)) {
+        const old = disk.current.funcs[name];
+        if (old === f || (old && funcText(old) === funcText(f))) continue;
+        await writeText(funcPath(name), funcText(f));
+        disk.current.funcs = { ...disk.current.funcs, [name]: f };
+        if (old && meaningOf(old) !== meaningOf(f)) stale.current.add(name);
+      }
+      const json = graphText(prune(g, d.lib));
       if (json !== disk.current.graph) {
         await writeText(graphPathFor(g.shader), json);
         disk.current.graph = json;
       }
-      const { text } = generate(g, l.context);
-      if (text === disk.current.hlsl) return setStatus((v) => (v.kind === 'error' ? { kind: 'idle', text: '' } : v));
+      const others = async () => {
+        if (stale.current.size === 0) return false;
+        const names = new Set(stale.current);
+        stale.current.clear();
+        const r = await rebuildUsers(names, g.shader);
+        if (r.failed.length > 0) setStatus({ kind: 'error', text: tr('otherShadersFailed', r.failed.join(', ')) });
+        else if (r.done > 0) setStatus({ kind: 'ok', text: tr('otherShadersRebuilt', r.done) });
+        return r.failed.length + r.done > 0;
+      };
+      const { text } = generate(g, { ...l.context, funcs: d.lib });
+      if (text === disk.current.hlsl) return (await others()) ? undefined : setStatus((v) => (v.kind === 'error' ? { kind: 'idle', text: '' } : v));
       const file = await readText(g.shader);
       if (!isGenerated(file)) return leaveRef.current(false, tr('nowHandWritten', fileName(g.shader)));
       if (isEdited(file)) return setConflict(true);
@@ -101,7 +127,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
       disk.current.hlsl = text;
       // ライトの定数をパイプラインとパスにつなぎ、外の Light の〇を合わせる
       if (lights) await syncPorts().then(loadPortTypes);
-      setStatus({ kind: 'ok', text: tr('savedAndApplied') });
+      if (!(await others())) setStatus({ kind: 'ok', text: tr('savedAndApplied') });
     } catch (e) {
       setStatus({ kind: 'error', text: errorText(e) });
     } finally {
@@ -123,13 +149,15 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
     void (async () => {
       try {
         const text = await readText(shader);
-        const g = { ...(await loadGraphOf(shader)), shader, vs };
+        const g = { ...(await loadGraphOf(shader)), shader, vs, mesh };
         const l = await loadContext(g, mesh);
         if (!alive) return;
-        disk.current = { graph: graphText(g), hlsl: text };
+        disk.current = { graph: graphText(g), hlsl: text.replace(/\r\n/g, '\n'), funcs: l.context.funcs! };
+        if (l.badFuncs.length > 0) setStatus({ kind: 'error', text: tr('functionFilesBad', l.badFuncs.join(', ')) });
         setConflict(isEdited(text));
         setLoaded(l);
-        setGraph(g);
+        setPath([]);
+        setDoc({ root: g, lib: l.context.funcs! });
       } catch (e) {
         if (alive) leaveRef.current(false, tr('shaderNodesOpenFailed', errorText(e)));
       }
@@ -138,7 +166,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
   }, [shader, vs, mesh]);
 
   const reload = useCallback(async () => {
-    const g = now.current.graph;
+    const g = now.current.doc?.root;
     if (!g) return null;
     const l = await loadContext(g, mesh);
     if (JSON.stringify(l) !== JSON.stringify(now.current.loaded)) setLoaded(l);
@@ -161,42 +189,57 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
   const portKey = JSON.stringify([ports?.inputs.map((x) => x.type), ports?.outputs.map((x) => [x.type, x.missing]), ports?.constants, ports?.samplers.map((x) => x.name)]);
   useEffect(() => void reload().catch(() => {}), [portKey, reload]);
 
-  const made = useMemo(() => (graph && loaded ? generate(graph, loaded.context) : null), [graph, loaded, tr]);
+  // 今の画面のノードの型とエラー。関数の中では、その関数だけを見る
+  const view = useMemo(() => {
+    if (!doc || !loaded || !graph) return null;
+    const name = path.at(-1);
+    const context = withFuncs(loaded.context, funcsOf(doc));
+    if (!name) return { context, ...generate(doc.root, { ...loaded.context, funcs: doc.lib }) };
+    return { context: { ...context, within: context.funcs![name] }, lostOutputs: [], ...context.body(name) };
+  }, [doc, path, graph, loaded, tr]);
+  const made = view;
   useEffect(() => {
-    if (made && !conflict) schedule();
-  }, [made, conflict, schedule]);
+    if (doc && loaded && !conflict) schedule();
+  }, [doc, loaded, conflict, schedule]);
 
   // ---- 編集と履歴 ----
-  const past = useRef<{ graph: ShaderGraph; label: string; time: number }[]>([]);
-  const future = useRef<ShaderGraph[]>([]);
-  const edit = useCallback((next: ShaderGraph, label: string, merge = false) => {
-    const g = now.current.graph;
-    if (!g || next === g) return;
+  const past = useRef<{ doc: Doc; label: string; time: number }[]>([]);
+  const future = useRef<Doc[]>([]);
+  const editDoc = useCallback((next: Doc, label: string, merge = false) => {
+    const d = now.current.doc;
+    if (!d || next === d) return;
     // 色のドラッグのように続けて変えるものは、1 回の操作にまとめる
     const last = past.current.at(-1);
     const time = Date.now();
     if (last && last.label === label && merge && time - last.time < 700) last.time = time;
-    else past.current.push({ graph: g, label, time });
+    else past.current.push({ doc: d, label, time });
     if (past.current.length > 200) past.current.shift();
     future.current = [];
-    now.current.graph = next;
-    setGraph(next);
+    now.current.doc = next;
+    setDoc(next);
   }, [tr]);
+  const edit = useCallback((next: ShaderGraph, label: string, merge = false) => {
+    const { doc: d, path: p } = now.current;
+    if (d && next !== bodyOf(d, p)) editDoc(withBody(d, p, next), label, merge);
+  }, [editDoc]);
   const undoRedo = (undo: boolean) => {
-    const g = now.current.graph;
-    const next = undo ? past.current.pop()?.graph : future.current.pop();
-    if (!g || !next) return setStatus({ kind: 'ok', text: undo ? tr('undoLimit') : tr('nothingToRedo') });
-    if (undo) future.current.push(g);
-    else past.current.push({ graph: g, label: '', time: 0 });
-    now.current.graph = next;
-    setGraph(next);
+    const d = now.current.doc;
+    const next = undo ? past.current.pop()?.doc : future.current.pop();
+    if (!d || !next) return setStatus({ kind: 'ok', text: undo ? tr('undoLimit') : tr('nothingToRedo') });
+    if (undo) future.current.push(d);
+    else past.current.push({ doc: d, label: '', time: 0 });
+    now.current.doc = next;
+    setDoc(next);
+    // 開いている関数がなくなったら、その外へ出る
+    const gone = path.findIndex((n) => !funcsOf(next)[n]);
+    if (gone >= 0) goTo(path.slice(0, gone));
   };
 
   const [toSelect, setToSelect] = useState<string[] | null>(null); // 足したノードを選ぶ
   const insert = useCallback(
     (item: MenuItem['node'], m: Pick<AddMenu, 'at' | 'from'>) => {
-      const g = now.current.graph;
-      const c = now.current.loaded?.context;
+      const g = body();
+      const c = viewRef.current?.context;
       if (!g || !c) return;
       const r = addNode(g, { ...item, x: Math.round(m.at[0]), y: Math.round(m.at[1]) });
       const node = r.graph.nodes.at(-1)!;
@@ -228,6 +271,94 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
     }
     insert(item.node, m);
   };
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  // ---- 関数 ----
+  const goTo = (next: string[]) => {
+    now.current.path = next;
+    setPath(next);
+    setNodes([]);
+    setSelectedEdges(new Set());
+    setMenu(null);
+    setNodeMenu(null);
+    flowStore.setState({ nodesSelectionActive: false });
+    fitted.current = false;
+  };
+  const enter = (name: string) => {
+    const d = now.current.doc;
+    if (d && funcsOf(d)[name]) goTo([...now.current.path, name]);
+  };
+  const typeOf = (from: PinRef) => view?.info[from[0]]?.outs.find((o) => o.id === from[1])?.type ?? 'float';
+  const groupNodes = (ids: string[]) => {
+    const d = now.current.doc;
+    const g = body();
+    const c = view?.context;
+    if (!d || !g || !c) return;
+    const picked = ids.filter((id) => id !== IN && id !== OUT);
+    if (picked.length === 0) return setStatus({ kind: 'error', text: tr('chooseNodesToGroup') });
+    const taken = (n: string) => sameName(Object.keys(funcsOf(d)), n);
+    setNaming({
+      title: tr('makeFunction'),
+      note: tr('makeFunctionNote'),
+      name: freeName('Function', taken),
+      ok: tr('groupVerb'),
+      run: (name) => {
+        if (taken(name)) throw new Error(tr('functionExists', name));
+        const r = makeFunction(g, picked, name, {
+          typeOf,
+          inLabel: ([id, pin]) => inputPins(g.nodes.find((n) => n.id === id)!, c).find((p) => p.id === pin)?.label ?? 'In',
+          outLabel: ([id, pin]) => view!.info[id]?.outs.find((o) => o.id === pin)?.label ?? 'Out',
+          firstOut: (id) => view!.info[id]?.outs[0]?.id,
+        });
+        const base = withBody(d, now.current.path, r.graph);
+        editDoc(newFunc(base, r.func, inShared(d, now.current.path)), tr('makeFunction'));
+        setToSelect([r.id]);
+      },
+    });
+  };
+  const ungroup = (ids: string[]) => {
+    const d = now.current.doc;
+    const first = body();
+    if (!d || !first) return;
+    let g: ShaderGraph = first;
+    const calls = g.nodes.filter((n) => ids.includes(n.id) && n.kind === 'func' && funcsOf(d)[n.name ?? '']);
+    if (calls.length === 0) return setStatus({ kind: 'error', text: tr('chooseFunction') });
+    const made: string[] = [];
+    for (const n of calls) {
+      const r: { graph: ShaderGraph; ids: string[] } = expandFunction(g, n.id, funcsOf(d)[n.name!], typeOf);
+      g = r.graph;
+      made.push(...r.ids);
+    }
+    edit(g, tr('expandFunction'));
+    setToSelect(made);
+  };
+  const renameTo = (name: string) =>
+    setNaming({
+      title: tr('renameFunction'),
+      note: tr('renameFunctionNote'),
+      name,
+      ok: tr('changeVerb'),
+      run: (to) => {
+        const d = now.current.doc;
+        if (d && to !== name) editDoc(renameFunc(d, name, to), tr('renameFunction'));
+      },
+    });
+  const register = (name: string) =>
+    setNaming({
+      title: tr('registerFunction'),
+      note: tr('registerFunctionNote'),
+      name,
+      ok: tr('registerVerb'),
+      run: (to) => {
+        const d = now.current.doc;
+        if (!d) return;
+        // 読めなかったファイルを上書きしない
+        if (loaded?.badFuncs.some((f) => f.toLowerCase() === funcPath(to).toLowerCase())) throw new Error(tr('functionExists', to));
+        editDoc(registerFunc(d, name, to), tr('registerFunction'));
+        setStatus({ kind: 'ok', text: tr('functionRegistered', to) });
+      },
+    });
   // 入出力を足したら、そのノードも置く
   const onPortAdded = async (text: string) => {
     const at = port!.at;
@@ -242,14 +373,14 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
   };
 
   // ---- 表示 ----
-  const context = loaded?.context;
+  const context = view?.context;
   useEffect(() => {
     if (!graph || !context || !made) return;
     setNodes((prev) => {
       const old = new Map(prev.map((n) => [n.id, n]));
       return graph.nodes.map((n) => {
         const pins: ShaderNodeData['ins'] = [...inputPins(n, context), ...oldPins(n).filter((p) => linkTo(graph, n.id, p.id))].map((p) => ({ ...p, linked: !!linkTo(graph, n.id, p.id), type: made.inTypes[`${n.id}.${p.id}`] }));
-        if (n.id === OUT) {
+        if (n.id === OUT && !context.within) {
           for (const p of pins) p.type = context.decls.outputs.find((o) => o.name === p.id)?.type;
           for (const id of made.lostOutputs) pins.push({ id, label: id, linked: true, lost: true });
         }
@@ -269,6 +400,8 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
             outs: info?.outs ?? [],
             linkedOuts: graph.links.filter((l) => l.from[0] === n.id).map((l) => l.from[1]),
             samplers: context.decls.samplers,
+            pins: !context.within ? undefined : n.id === IN ? context.within.inputs : n.id === OUT ? context.within.outputs : undefined,
+            local: n.kind === 'func' && !!doc?.root.funcs?.[n.name ?? ''],
             lights: (context.lights ?? []).map((l) => l.id),
             error: info?.error,
             used: info?.used ?? false,
@@ -304,13 +437,25 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
   // ---- 線 ----
   const reconnecting = useRef(false);
   const doConnect = (c: Connection, replaced?: Edge) => {
-    const g = now.current.graph;
-    if (!g) return;
+    let g = body();
+    const d = now.current.doc;
+    if (!g || !d) return;
     if (!canConnect(g, c.source, c.target)) return setStatus({ kind: 'error', text: tr('connectionCycle') });
+    // 「＋」につないだら、関数の〇を増やしてつなぐ
+    const name = now.current.path.at(-1);
+    const side = c.sourceHandle === NEW_PIN ? 'in' : c.targetHandle === NEW_PIN ? 'out' : null;
+    if (side && name) {
+      if (c.sourceHandle === c.targetHandle) return;
+      if (replaced) g = removeItems(g, [], [replaced.id]);
+      const f = addPin(funcsOf(d)[name], side);
+      const id = (side === 'in' ? f.inputs : f.outputs).at(-1)!.id;
+      g = connect(g, side === 'in' ? [IN, id] : [c.source, c.sourceHandle ?? ''], side === 'in' ? [c.target, c.targetHandle ?? ''] : [OUT, id]);
+      return editDoc(putFunc(d, { ...f, nodes: g.nodes, links: g.links }), tr('connect'));
+    }
     edit(connect(replaced ? removeItems(g, [], [replaced.id]) : g, [c.source, c.sourceHandle ?? ''], [c.target, c.targetHandle ?? '']), tr('connect'));
   };
   const cut = (ids: string[], label = tr('cutLineMenu')) => {
-    const g = now.current.graph;
+    const g = body();
     if (g && ids.length > 0) edit(removeItems(g, [], ids), label);
   };
   const localPoint = (e: MouseEvent | TouchEvent | React.MouseEvent) => {
@@ -329,8 +474,10 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
     if (s.toNode) return; // ノードの上 (〇の外) で離した
     const ref: PinRef = [s.fromNode.id, s.fromHandle.id];
     // つないである入力の〇を引き抜いた
-    const old = s.fromHandle.type === 'target' && now.current.graph && linkTo(now.current.graph, ...ref);
+    const g = body();
+    const old = s.fromHandle.type === 'target' && g && linkTo(g, ...ref);
     if (old) return cut([linkId(old)]);
+    if (ref[1] === NEW_PIN) return;
     const m: AddMenu = { ...localPoint(e), from: { ref, side: s.fromHandle.type } };
     setTimeout(() => openMenu(m)); // 続く click で閉じないように、あとで出す
   };
@@ -356,7 +503,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
   keys.current = (e) => {
     const t = e.target as HTMLElement | null;
     if (e.altKey || e.metaKey || t?.closest?.('input:not([type=checkbox]):not([type=color]), textarea, .monaco-editor, [contenteditable=true]')) return;
-    const g = now.current.graph;
+    const g = body();
     const key = e.key.toLowerCase();
     const take = () => {
       e.preventDefault();
@@ -364,9 +511,12 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
       return !e.repeat;
     };
     const picked = nodes.filter((n) => n.selected).map((n) => n.id);
-    if (!g) return;
+    if (!g || naming) return;
     if (!e.ctrlKey) {
-      if (key === 'escape') return setMenu(null);
+      if (key === 'escape') {
+        setMenu(null);
+        return setNodeMenu(null);
+      }
       if ((key !== 'delete' && key !== 'backspace') || !take()) return;
       const next = removeItems(g, picked, [...selectedEdges]);
       if (next.nodes.length === g.nodes.length && next.links.length === g.links.length) return;
@@ -379,20 +529,27 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
       take();
       return undoRedo(key === 'z' && !e.shiftKey);
     }
+    if (key === 'g') {
+      if (!take()) return;
+      return e.shiftKey ? ungroup(picked) : groupNodes(picked);
+    }
     if (e.shiftKey || (key !== 'c' && key !== 'v' && key !== 'd')) return;
     if (key === 'c' && windowOf(t).getSelection()?.toString()) return;
     if (!take()) return;
     if (key === 'v') {
       if (!clipboard) return;
       const p = pointer.current && flow.screenToFlowPosition(pointer.current);
-      const r = pasteNodes(g, clipboard, p ? [Math.round(p.x), Math.round(p.y)] : undefined);
-      edit(r.graph, tr('paste'));
+      const d = now.current.doc!;
+      const b = bringFuncs(d, clipboard.nodes, clipboard.funcs, inShared(d, path));
+      if (b.nodes.some((n) => n.kind === 'func' && wouldRecurse(path, n.name ?? '', funcsOf(b.doc)))) return setStatus({ kind: 'error', text: tr('functionWouldRecurse') });
+      const r = pasteNodes(g, { ...clipboard, nodes: b.nodes }, p ? [Math.round(p.x), Math.round(p.y)] : undefined);
+      editDoc(withBody(b.doc, path, r.graph), tr('paste'));
       return setToSelect(r.ids);
     }
     const clip = copyNodes(g, picked);
     if (!clip) return setStatus({ kind: 'error', text: tr('chooseNodesToCopy') });
     if (key === 'c') {
-      clipboard = clip;
+      clipboard = { ...clip, funcs: funcsOf(now.current.doc!) };
       return setStatus({ kind: 'ok', text: tr('nodesCopied', clip.nodes.length) });
     }
     const r = pasteNodes(g, clip);
@@ -408,14 +565,32 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
 
   const actions: ShaderActions = useMemo(
     () => ({
-      value: (id, pin, value) => now.current.graph && edit(setValue(now.current.graph, id, pin, value), msg('valuePin', id, pin), true),
-      patch: (id, patch) => now.current.graph && edit(patchNode(now.current.graph, id, patch), tr('changeSetting')),
+      value: (id, pin, value) => {
+        const g = body();
+        if (g) edit(setValue(g, id, pin, value), msg('valuePin', id, pin), true);
+      },
+      patch: (id, patch) => {
+        const g = body();
+        if (g) edit(patchNode(g, id, patch), tr('changeSetting'));
+      },
       addOutput: () => setPort({ kind: 'output', at: [0, 0] }),
+      pin: (side, id, patch) => {
+        const d = now.current.doc;
+        const f = d && funcsOf(d)[now.current.path.at(-1) ?? ''];
+        if (f) editDoc(putFunc(d, patch ? patchPin(f, side, id, patch) : removePin(f, side, id)), tr('changeSetting'));
+      },
+      addPin: (side) => {
+        const d = now.current.doc;
+        const f = d && funcsOf(d)[now.current.path.at(-1) ?? ''];
+        if (f) editDoc(putFunc(d, addPin(f, side)), tr('changeSetting'));
+      },
+      enter: (name) => enter(name),
     }),
-    [edit, tr],
+    [edit, editDoc, tr],
   );
 
-  const items = useMemo(() => (context ? menuItems(context) : []), [context, tr]);
+  // 登録した関数の中には、登録した関数だけを置ける
+  const items = useMemo(() => (context && doc ? menuItems(context).filter((m) => m.node.kind !== 'func' || !inShared(doc, path) || !isLocal(doc, m.node.name!)) : []), [context, doc, path, tr]);
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase();
     const side = menu?.from?.side;
@@ -439,7 +614,10 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
   };
 
   return (
-    <div className="panel node-editor shader-graph" ref={wrapper} onClick={() => menu && setMenu(null)}>
+    <div className="panel node-editor shader-graph" ref={wrapper} onClick={() => {
+        if (menu) setMenu(null);
+        if (nodeMenu) setNodeMenu(null);
+      }}>
       <header className="panel-header">
         <span className="panel-title">{pass}{tr('shaderOfPass')}</span>
         <span className="muted" title={graphPathFor(shader)}>{fileName(shader)}</span>
@@ -453,6 +631,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
         >
           {tr('addNode')}
         </button>
+        <button onClick={() => groupNodes(nodes.filter((n) => n.selected).map((n) => n.id))} disabled={!nodes.some((n) => n.selected && n.id !== IN && n.id !== OUT)} title={tr('makeFunctionTitle')}>{tr('makeFunction')}</button>
         <button onClick={() => openAssetTab(shader)} title={tr('viewHlslTitle')}>{tr('viewHlsl')}</button>
         <button onClick={() => setLeaving(true)} title={tr('takeOverHlslTitle')}>{tr('switchToHandEllipsis')}</button>
         <button onClick={() => void flow.fitView(FIT)}>{tr('fitView')}</button>
@@ -463,10 +642,9 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
           <button
             onClick={() => {
               void (async () => {
-                const g = now.current.graph;
-                const l = now.current.loaded;
-                if (!g || !l) return;
-                const { text } = generate(g, l.context);
+                const { doc: d, loaded: l } = now.current;
+                if (!d || !l) return;
+                const { text } = generate(d.root, { ...l.context, funcs: d.lib });
                 await writeText(shader, text);
                 disk.current.hlsl = text;
                 setConflict(false);
@@ -490,8 +668,15 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
           )}
           <button onClick={() => onLeave()} title={tr('leaveShader')}>{pass}</button>
           <span>›</span>
-          <span>{tr('shader')}</span>
+          {path.length === 0 ? <span>{tr('shader')}</span> : <button onClick={() => goTo([])}>{tr('shader')}</button>}
+          {path.map((name, i) => (
+            <span key={i} className="sg-crumb">
+              <span>›</span>
+              {i === path.length - 1 ? <span>{name}</span> : <button onClick={() => goTo(path.slice(0, i + 1))}>{name}</button>}
+            </span>
+          ))}
         </div>
+        {path.length > 0 && doc && !isLocal(doc, path.at(-1)!) && <div className="sg-shared">{tr('registeredFunctionNote')}</div>}
         {status.text && (
           <div className={`inspector-status node-editor-status ${status.kind}`} title={tr('clickToClose', status.text)} onClick={() => setStatus({ kind: 'idle', text: '' })}>
             {status.text.split('\n').slice(0, 2).join(' / ')}
@@ -514,7 +699,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
                 });
             }}
             onNodeDragStop={(_, __, moved) => {
-              const g = now.current.graph;
+              const g = body();
               if (!g) return;
               const to = new Map(moved.map((n) => [n.id, n.position]));
               if (!g.nodes.some((n) => to.has(n.id) && (to.get(n.id)!.x !== n.x || to.get(n.id)!.y !== n.y))) return;
@@ -537,7 +722,20 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
               e.preventDefault();
               cut([edge.id]);
             }}
-            onPaneClick={() => setMenu(null)}
+            onNodeDoubleClick={(e, n) => {
+              if (n.data.node.kind === 'func' && !(e.target as HTMLElement).closest('input, select, button')) enter(n.data.node.name ?? '');
+            }}
+            onNodeContextMenu={(e, n) => {
+              e.preventDefault();
+              if (!n.selected) setNodes((list) => list.map((x) => ({ ...x, selected: x.id === n.id })));
+              setMenu(null);
+              const { x, y } = localPoint(e);
+              setNodeMenu({ x, y, id: n.id });
+            }}
+            onPaneClick={() => {
+              setMenu(null);
+              setNodeMenu(null);
+            }}
             onPaneContextMenu={(e) => {
               e.preventDefault();
               openMenu(localPoint(e as React.MouseEvent));
@@ -558,6 +756,36 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
             <Controls showInteractive={false} />
           </ReactFlow>
         </ShaderActionsContext.Provider>
+        {nodeMenu && doc && (
+          <FloatingMenu className="rf-menu" x={nodeMenu.x} y={nodeMenu.y}>
+            {(() => {
+              const ids = nodes.filter((n) => n.selected || n.id === nodeMenu.id).map((n) => n.id);
+              const n = graph?.nodes.find((x) => x.id === nodeMenu.id);
+              const name = n?.kind === 'func' && funcsOf(doc)[n.name ?? ''] ? n.name! : '';
+              const item = (label: string, run: () => void, title?: string) => (
+                <button
+                  title={title}
+                  onClick={() => {
+                    setNodeMenu(null);
+                    run();
+                  }}
+                >
+                  {label}
+                </button>
+              );
+              return (
+                <>
+                  {ids.some((id) => id !== IN && id !== OUT) && item(tr('makeFunctionMenu'), () => groupNodes(ids), tr('makeFunctionTitle'))}
+                  {name && item(tr('openFunctionMenu'), () => enter(name))}
+                  {name && item(tr('expandFunctionMenu'), () => ungroup([nodeMenu.id]), tr('expandFunctionTitle'))}
+                  {name && isLocal(doc, name) && item(tr('renameFunctionMenu'), () => renameTo(name))}
+                  {name && isLocal(doc, name) && item(tr('registerFunctionMenu'), () => register(name), tr('registerFunctionNote'))}
+                  {ids.some((id) => id !== IN && id !== OUT) && item(tr('delete'), () => graph && edit(removeItems(graph, ids, []), tr('delete')))}
+                </>
+              );
+            })()}
+          </FloatingMenu>
+        )}
         {menu && (
           <FloatingMenu className="rf-menu sg-menu" x={menu.x} y={menu.y}>
             <input
@@ -581,7 +809,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
                 </div>
               ))}
               {shown.length === 0 && <div className="rf-menu-note">{tr('notFoundShort')}</div>}
-              {!menu.from && !filter && (
+              {!menu.from && !filter && path.length === 0 && (
                 <>
                   <div className="rf-menu-title">{tr('addIoHeading')}</div>
                   {(['input', 'constant', 'sampler', 'output'] as const).map((kind) => (
@@ -601,6 +829,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
           </FloatingMenu>
         )}
       </div>
+      {naming && <FuncNameDialog request={naming} onClose={() => setNaming(null)} />}
       {port && <AddPortDialog request={{ pass, kind: port.kind }} ports={ports} withNode={withNode} onDone={(text) => void onPortAdded(text)} onClose={() => setPort(null)} />}
       {leaving && (
         <div className="modal-backdrop" onClick={() => setLeaving(false)}>

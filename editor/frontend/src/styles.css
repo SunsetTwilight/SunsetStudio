@@ -1836,3 +1836,14 @@ input.faint {
   width: 40px;
   min-width: 0;
 }
+
+/* 関数のノードと、その中の入口 / 出口 */
+.sg-node.sg-func { background: #24323f; border-style: double; border-width: 3px; }
+.sg-open { margin-left: auto; font-size: 11px; }
+.sg-func-pin { position: relative; }
+.sg-func-pin > span { display: flex; flex: 1; align-items: center; gap: 4px; min-width: 0; }
+.sg-func-pin select { flex: none; width: 58px; font-size: 10px; }
+.sg-func-pin .sg-name { flex: 1; min-width: 0; width: 60px; padding: 1px 3px; font-size: 10px; }
+.sg-node:has(.sg-func-pin) { width: 250px; }
+.sg-crumb { display: contents; }
+.sg-shared { position: absolute; z-index: 5; bottom: 10px; left: 56px; padding: 4px 8px; border-radius: 4px; background: #24323f; color: var(--text); font-size: 11px; pointer-events: none; }

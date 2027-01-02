@@ -7,6 +7,8 @@
 //
 //    loadContext        宣言と、頂点シェーダーが渡す値を読む
 //    createNodeShader   今のシェーダーの宣言を引き継いで、ノードで作るシェーダーを新しく作る (元のファイルは変えない)
+//    loadFuncs          登録した関数 (shaders/functions/) を読む
+//    rebuildUsers       登録した関数を直したとき、それを使うほかのシェーダーを作り直す
 //    enableLights       ライトを使っていないシェーダーで、ライトを読めるようにする (外でライトをつないだとき)
 //    openShaderNodes    シェーダーのタブから、ノードの画面を開く
 // ============================================================
@@ -15,6 +17,7 @@ import { dirtyFiles, fileName } from '../state/assets';
 import { addTimeDecl, includesOf, parseCbuffers, parseDecls, parseVaryings, stripComments } from './decls';
 import { generate, graphPathFor, isEdited, isGenerated, lightsInclude, toHandwritten, usesLights } from './generate';
 import { loadPortTypes, syncPorts } from '../state/portTypes';
+import { BUILTIN, calledFuncs, FUNC_DIR, funcPath, parseFunc, validFuncName, type FuncMap } from './functions';
 import { addNode, graphText, parseGraph, type ShaderGraph } from './graph';
 import { initialGraph } from './initial';
 import { LIGHT_KINDS, type LightKind, type ShaderContext } from './nodes';
@@ -53,6 +56,25 @@ async function lightKinds(): Promise<LightKind[]> {
 export interface LoadedContext {
   context: ShaderContext;
   frameFile: string; // cbuffer Frame を書いてあるファイル (なければ空)
+  badFuncs: string[]; // 読めなかった関数のファイル
+}
+// 登録した関数。名前はファイルの名前に合わせる。最初から入っている関数は、同じ名前のファイルがあればそちらを使う
+async function loadFuncs(): Promise<{ funcs: FuncMap; bad: string[] }> {
+  const funcs: FuncMap = { ...BUILTIN };
+  const bad: string[] = [];
+  const { files } = await call('asset.list', { dir: '', extensions: ['.func.json'] });
+  await Promise.all(
+    files.filter((f) => f.startsWith(`${FUNC_DIR}/`)).map(async (f) => {
+      const name = fileName(f).replace(/\.func\.json$/i, '');
+      try {
+        if (!validFuncName(name) || f !== funcPath(name)) throw new Error(f);
+        funcs[name] = { ...parseFunc(await readText(f)), name };
+      } catch {
+        bad.push(f);
+      }
+    }),
+  );
+  return { funcs: Object.fromEntries(Object.entries(funcs).sort(([a], [b]) => a.localeCompare(b))), bad };
 }
 export async function loadContext(g: ShaderGraph, mesh: boolean): Promise<LoadedContext> {
   const seen = new Set<string>();
@@ -64,8 +86,10 @@ export async function loadContext(g: ShaderGraph, mesh: boolean): Promise<Loaded
   const decls = parseDecls(join(list));
   // 頂点シェーダーも同じレイアウトを使うので、番号が重ならないように一緒に数える
   decls.cbuffers = [...decls.cbuffers, ...parseCbuffers(join(vs))];
+  const { funcs, bad } = await loadFuncs();
   return {
-    context: { decls, varyings: parseVaryings(join(vs)), mesh, lights: await lightKinds() },
+    badFuncs: bad.sort(),
+    context: { funcs, decls, varyings: parseVaryings(join(vs)), mesh, lights: await lightKinds() },
     frameFile: list.find((x) => /\bcbuffer\s+Frame\b/.test(stripComments(x.text)))?.path ?? '',
   };
 }
@@ -118,6 +142,7 @@ export async function createNodeShader(o: NewNodeShader): Promise<string> {
     shader,
     io,
     vs: o.vs,
+    mesh: o.mesh,
     entry: usage?.entry || 'main',
     includes: includesOf(await readText(shader)).filter((i) => i !== fileName(io)),
   };
@@ -132,6 +157,40 @@ export async function createNodeShader(o: NewNodeShader): Promise<string> {
   await writeText(shader, text);
   if (usesLights(text)) await syncPorts(); // ライトの定数をパイプラインとパスにつなぐ
   return shader;
+}
+
+// 登録した関数 names を使うシェーダーを、except のほかは全部作り直す。手で書き換えたものと、コンパイルできないものは変えずに failed に入れる
+export async function rebuildUsers(names: Set<string>, except: string): Promise<{ done: number; failed: string[] }> {
+  const { files } = await call('asset.list', { dir: '', extensions: ['.graph.json'] });
+  let done = 0;
+  const failed: string[] = [];
+  let lib: FuncMap | null = null;
+  for (const file of files) {
+    let g: ShaderGraph;
+    try {
+      g = parseGraph(await readText(file));
+    } catch {
+      continue; // シェーダーのノードではない
+    }
+    if (g.shader === except || graphPathFor(g.shader) !== file) continue;
+    lib ??= (await loadFuncs()).funcs;
+    // シェーダーの中だけの同じ名前の関数があれば、そちらを使っている
+    if (![...calledFuncs(g.nodes, { ...lib, ...g.funcs })].some((n) => names.has(n) && !g.funcs?.[n])) continue;
+    try {
+      const old = await readText(g.shader);
+      if (!isGenerated(old)) continue; // 手書きに切り替えてある
+      if (isEdited(old)) throw new Error(g.shader);
+      const { text } = generate(g, (await loadContext(g, g.mesh ?? !/fullscreen/i.test(g.vs))).context);
+      if (text === old.replace(/\r\n/g, '\n')) continue;
+      if (!(await compileText(g, text)).ok) throw new Error(g.shader);
+      await writeText(g.shader, text);
+      if (usesLights(text) !== usesLights(old)) await syncPorts().then(loadPortTypes);
+      ++done;
+    } catch {
+      failed.push(fileName(g.shader));
+    }
+  }
+  return { done, failed };
 }
 
 // ノードで作ったシェーダーには、つないだライト (種類 type) の Light ノードを足し、手書きなら #include を足す。どちらも、中で使うまで絵は変わらない。
