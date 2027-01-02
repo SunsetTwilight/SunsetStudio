@@ -597,6 +597,7 @@ export function ShaderGraphView({ pass, group, shader, vs, mesh, ports, withNode
     return items.filter((m) => {
       // 出力の〇から引いたときは、入力の〇があるものだけ
       if (side === 'source' && m.group === 'input' && m.node.kind !== 'texture') return false;
+      if (side === 'target' && m.node.kind === 'clip') return false; // 出力の〇がない
       return !f || `${m.label} ${m.hint ?? ''} ${m.node.kind} ${m.node.name ?? ''}`.toLowerCase().includes(f);
     });
   }, [items, filter, menu]);

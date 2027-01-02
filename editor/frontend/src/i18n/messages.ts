@@ -991,6 +991,7 @@ export const MESSAGES = {
   opFrac: ['小数部', 'Fractional part'],
   opSqrt: ['平方根 (0 より小さい値は 0 にする)', 'Square root (values below 0 become 0)'],
   opSin: ['sin: ラジアン', 'sin: radians'],
+  opAlphaClip: ['透明な所を抜く (アルファ抜き): Alpha が Threshold より小さい所を描かない。どこにもつながなくても効く', 'Cut out transparent parts: pixels whose Alpha is below Threshold are not drawn. Works without connecting it to anything'],
   opCos: ['cos: ラジアン', 'cos: radians'],
   valNormal: ['法線', 'Normal'],
   valTangent: ['接線', 'Tangent'],

@@ -304,6 +304,20 @@ describe('関数', () => {
     expect(cut.funcs!.Five.inputs.map((p) => p.id)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
     expect(cut.links.filter((l) => l.to[0] === r.id).map((l) => l.to[1]).sort()).toEqual(['p1', 'p2', 'p2', 'p2']);
   });
+  it('Alpha Clip は、どこにもつながなくても書き、関数にまとめても効く', () => {
+    let g = build([{ kind: 'texture', name: 'baseColorMap' }, { kind: 'clip' }]);
+    g = connect(connect(g, ['n1', 'rgb'], [OUT, 'color']), ['n1', 'a'], ['n2', 'a']);
+    const text = generate(g, mesh).text;
+    expect(text).toContain('\tclip(n1.a - float(0.5));');
+    expect(text.indexOf('clip(')).toBeLessThan(text.indexOf('o.color'));
+    expect(generate(g, mesh).info.n2).toMatchObject({ used: true, outs: [] });
+    // 色をそのままつないだら、アルファを使う
+    expect(generate(connect(g, ['n1', 'rgba'], ['n2', 'a']), mesh).text).toContain('clip(n1.w - ');
+    const r = makeFunction(g, ['n2'], 'Cut', { ...names, typeOf: () => 'float', firstOut: () => undefined });
+    const made = generate({ ...r.graph, funcs: { Cut: r.func } }, mesh).text;
+    expect(made).toContain('clip(a_p1 - float(0.5));');
+    expect(made).toMatch(/fn_Cut\(i, n1\.a\)/);
+  });
   it('自分を呼ぶ関数と、ない関数はエラーにして、止まらない', () => {
     const self: ShaderFunc = { ...BUILTIN.Toon, name: 'Self', nodes: [...BUILTIN.Toon.nodes, { id: 'n9', kind: 'func', name: 'Self', x: 0, y: 0 }], links: [{ from: ['n9', 'v'], to: [OUT, 'v'] }] };
     const use = (name: string) => connect(build([{ kind: 'func', name }]), ['n1', 'v'], [OUT, 'color']);
@@ -377,7 +391,7 @@ describe('最初の形と一覧', () => {
     for (const m of menuItems(mesh)) {
       const g = build([m.node]);
       const r = generate(g, mesh);
-      expect(r.info.n1.outs.length, m.label).toBeGreaterThan(0);
+      if (m.node.kind !== 'clip') expect(r.info.n1.outs.length, m.label).toBeGreaterThan(0);
       if (m.node.kind !== 'time') expect(r.info.n1.error, m.label).toBeUndefined();
       for (const p of inputPins(g.nodes[1], mesh)) if (OPS[m.node.kind]) expect(p.def, m.label).toBeDefined();
     }

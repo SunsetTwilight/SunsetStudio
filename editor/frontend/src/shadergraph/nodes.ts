@@ -7,12 +7,13 @@
 //    計算      四則、内積、混ぜる、範囲を切る …
 //    関数      いくつかの処理をまとめたもの (functions.ts)
 //    組み換え  成分に分ける、まとめる、型の変換
+//    描かない  Alpha Clip。出力の〇がなく、置くだけで効く (isClip)
 //  1 つのノードは、HLSL の変数 1 つになる (generate.ts)。
 //  ノードと〇の名前は英語。日本語は一覧の説明 (hint) に書き、日本語でも探せるようにする。
 // ============================================================
 import type { ShaderDecls, Varying } from './decls';
 import type { ShaderNode } from './graph';
-import { BUILTIN, spread, wouldRecurse, type FuncMap, type ShaderFunc } from './functions';
+import { BUILTIN, calledFuncs, spread, wouldRecurse, type FuncMap, type ShaderFunc } from './functions';
 import { baseOf, convert, dimOf, floatN, literalOf, withDim } from './types';
 import { tr, type MsgId } from '../i18n';
 
@@ -49,6 +50,7 @@ export interface Evaluated {
   type: string; // 変数の型
   expr: string;
   before?: string[]; // 変数の前に書く行
+  statement?: string; // 変数にしない、そのまま書く行 (値を出さないノード)
   outs: OutPin[];
   error?: string;
 }
@@ -107,7 +109,12 @@ export const OPS: Record<string, Op> = {
   sqrt: one('Square Root', 'opSqrt', (x) => `sqrt(max(${x}, 0))`),
   sin: one('Sine', 'opSin', 'sin'),
   cos: one('Cosine', 'opCos', 'cos'),
+  clip: { label: 'Alpha Clip', hint: 'opAlphaClip', group: 'calc', pins: [pin('a', 'Alpha', 1), pin('t', 'Threshold', 0.5)], expr: ([a, t]) => `clip(${a} - ${t})` },
 };
+
+// 値を出さずに働くノード。出力につながっていなくても HLSL に書く。これを含む関数の呼び出しも同じ
+export const isClip = (n: Pick<ShaderNode, 'kind' | 'name'>, funcs: FuncMap = {}): boolean =>
+  n.kind === 'clip' || (n.kind === 'func' && [n.name ?? '', ...calledFuncs(funcs[n.name ?? '']?.nodes ?? [], funcs)].some((f) => !!funcs[f]?.nodes.some((x) => x.kind === 'clip')));
 
 export type Group = 'func' | 'input' | 'calc' | 'shape' | 'out';
 export interface MenuItem {
@@ -364,6 +371,14 @@ export function evaluate(n: ShaderNode, c: ShaderContext, input: InputOf): Evalu
   }
   const op = OPS[n.kind];
   if (!op) return lost('float', [whole('float')], tr('unknownNodeKind', n.kind));
+  if (n.kind === 'clip') {
+    // 色をそのままつないだら、アルファを使う
+    const of = (p: InPin) => {
+      const x = input(p.id);
+      return !x ? literalOf(n.values?.[p.id] ?? [p.def ?? 0], 'float') : dimOf(x.type) === 4 ? convert(`${x.expr}.w`, baseOf(x.type), 'float') : convert(x.expr, x.type, 'float');
+    };
+    return { type: '', expr: '', outs: [], statement: op.expr(op.pins.map(of)) };
+  }
   const got = op.pins.map((p) => input(p.id));
   const sizes = got.filter((x) => x !== null).map((x) => dimOf(x.type)).filter((d) => d > 1);
   const size = op.fixed ?? (sizes.length > 0 ? Math.min(...sizes) : 1);

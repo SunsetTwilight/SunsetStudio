@@ -7,7 +7,7 @@
 import type { FuncSign, ShaderContext, OutPin } from './nodes';
 import { calledFuncs, type FuncMap } from './functions';
 import { tr } from '../i18n';
-import { evaluate, inputPins, LIGHT_KINDS, titleOf } from './nodes';
+import { evaluate, inputPins, isClip, LIGHT_KINDS, titleOf } from './nodes';
 import { IN, OUT, type ShaderGraph } from './graph';
 import { convert } from './types';
 
@@ -167,14 +167,15 @@ function walk(g: Pick<ShaderGraph, 'nodes' | 'links'>, c: ShaderContext): Walked
   const calls: string[] = [];
   const nodeOf = new Map(g.nodes.map((n) => [n.id, n]));
 
-  // 使われているノード (出力からさかのぼる)
+  // 使われているノード (出力と、描かない所を決めるノードからさかのぼる)
   const used = new Set<string>();
   const mark = (id: string) => {
     if (used.has(id)) return;
     used.add(id);
     for (const l of g.links) if (l.to[0] === id) mark(l.from[0]);
   };
-  mark(OUT);
+  const clips = g.nodes.filter((n) => isClip(n, c.funcs)).map((n) => n.id);
+  [OUT, ...clips].forEach(mark);
 
   const visiting = new Set<string>();
   const linked = (id: string, pin: string) => g.links.find((l) => l.to[0] === id && l.to[1] === pin);
@@ -197,13 +198,14 @@ function walk(g: Pick<ShaderGraph, 'nodes' | 'links'>, c: ShaderContext): Walked
     info[id] = { outs: e.outs, error: e.error, used: used.has(id) };
     if (used.has(id) && id !== IN) {
       for (const b of e.before ?? []) lines.push(b);
-      lines.push(`const ${e.type} ${id} = ${e.expr};   // ${titleOf(n, c)}`);
+      lines.push(`${e.statement ?? `const ${e.type} ${id} = ${e.expr}`};   // ${titleOf(n, c)}`);
       if (n.kind === 'func' && c.funcs?.[n.name ?? '']) calls.push(n.name!);
     }
     return info[id];
   }
 
-  // 出力 (先にたどって、使うものを順番に書く)
+  // 描かない所を先に決めてから、出力 (たどって、使うものを順番に書く)
+  clips.forEach(visit);
   const tail: Walked['tail'] = [];
   for (const p of inputPins(nodeOf.get(OUT)!, c)) {
     const v = inputOf(OUT)(p.id);

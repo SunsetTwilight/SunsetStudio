@@ -8,18 +8,25 @@
   "layout": {
     "parameters": [
       { "parameterType": "CBV", "shaderRegister": 0 },
-      { "parameterType": "CBV", "shaderRegister": 1 }
+      { "parameterType": "CBV", "shaderRegister": 1 },
+      { "parameterType": "CBV", "shaderRegister": 3, "shaderVisibility": "Pixel" },
+      { "parameterType": "DescriptorTable", "shaderVisibility": "Pixel", "firstRange": 0, "numRanges": 1 }
     ],
-    "numParameters": 2,
+    "numParameters": 4,
+    "ranges": [ { "rangeType": "SRV", "numDescriptors": 1, "baseShaderRegister": 0, "flags": [ "DescriptorsVolatile" ] } ],
+    "numRanges": 1,
+    "staticSamplers": [ { "filter": "MinMagMipLinear", "shaderVisibility": "Pixel" } ],
+    "numStaticSamplers": 1,
     "flags": [ "AllowInputAssemblerInputLayout" ]
   },
   "state": {
     "rasterizerState": { "cullMode": "None", "frontCounterClockwise": true, "depthBias": 0, "slopeScaledDepthBias": 1.5 },
     "inputLayout": {
       "elements": [
-        { "semanticName": "POSITION", "format": "R32G32B32_Float", "alignedByteOffset": 0 }
+        { "semanticName": "POSITION", "format": "R32G32B32_Float", "alignedByteOffset": 0 },
+        { "semanticName": "TEXCOORD", "format": "R32G32_Float",    "alignedByteOffset": 40 }
       ],
-      "elementCount": 1
+      "elementCount": 2
     }
   }
 }
